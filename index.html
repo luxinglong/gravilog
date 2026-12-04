@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>重力日记 | Gravity Diary</title>
-<link rel="icon" type="image/svg+xml" href="./src/assets/favicon.svg">
+<link id="appIcon" rel="icon" type="image/svg+xml" href="./src/assets/symbol-light.svg?v=toolbar">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/github.min.css">
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.js"></script>
@@ -83,7 +83,7 @@
 
 <div class="mount-gate" id="mountGate">
   <div class="mount-panel" id="mountPanel">
-    <div class="mount-title">挂载同步文件</div>
+    <div class="mount-title"><img id="mountLogo" src="./src/assets/symbol-light.svg?v=toolbar" alt="" width="36" height="36">挂载同步文件</div>
     <div class="mount-copy">重力日记会先连接同步目录中的 diary.json，同步完成后再进入编辑模式，画布资源会保存到 resources/。</div>
     <div class="mount-file" id="mountFile">正在检查上次同步文件...</div>
     <div class="mount-actions">
@@ -224,7 +224,7 @@
 <input type="file" id="importPicker" accept=".json" style="display:none" data-change-action="handle-import-input">
 
 <script src="./src/core/date-bootstrap.js?v=20260524-calendar-room"></script>
-<script src="./src/core/state-shell.js?v=20260524-calendar-room"></script>
+<script src="./src/core/state-shell.js?v=20261204-toolbar-icon"></script>
 <script src="./src/storage/schema.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/local-store.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/conflict.js?v=20260524-calendar-room"></script>

@@ -24,6 +24,9 @@ function updateDarkBtn(){
   const dark=document.body.classList.contains('dark');
   btn.title=dark?'切换到日间模式':'切换到夜间模式';
   btn.setAttribute('aria-label',btn.title);
+  const symbol=`./src/assets/symbol-${dark?'dark':'light'}.svg?v=toolbar`;
+  document.getElementById('appIcon').href=symbol;
+  document.getElementById('mountLogo').src=symbol;
 }
 initDark();
 

@@ -23,7 +23,7 @@
 .mount-gate.hide{display:none}
 .mount-panel{width:min(92vw,380px);background:rgba(255,255,255,.92);border:1px solid rgba(226,232,240,.9);border-radius:14px;box-shadow:0 24px 70px rgba(15,23,42,.16);padding:22px}
 .mount-panel.merge-mode{width:min(96vw,1180px);max-height:92vh;overflow:hidden;display:flex;flex-direction:column}
-.mount-title{font-size:18px;font-weight:700;color:#111827;margin-bottom:8px}
+.mount-title{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700;color:#111827;margin-bottom:8px}
 .mount-copy{font-size:13px;line-height:1.7;color:#64748b;margin-bottom:16px}
 .mount-file{font-size:12px;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin-bottom:14px;word-break:break-all}
 .mount-actions{display:flex;gap:8px}

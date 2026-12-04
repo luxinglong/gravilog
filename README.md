@@ -2,7 +2,7 @@
 
 Gravilog 是一个离线优先的个人日记 / 笔记编辑器。它的核心目标是让内容可以长期保存在一个可携带、可备份、可放进云盘同步目录的 JSON 文件中，同时保留接近日常写作软件的富文本体验。
 
-当前版本保持原生 Web 实现：无需构建步骤，直接通过本地 HTTP 服务打开即可使用。代码已经按编辑器、演示、存储、日历、样式和 UI 事件等领域拆分，便于继续演进。
+Windows 桌面版和 Web 版共用同一套编辑器。Web 版可以通过本地 HTTP 服务打开。代码按编辑器、演示、存储、日历、样式和 UI 事件拆分。
 
 ## Recent updates
 
@@ -23,6 +23,16 @@ Gravilog 是一个离线优先的个人日记 / 笔记编辑器。它的核心�
 - 新增端到端回归覆盖代码块粘贴、高亮稳定性、空代码块回退、标题 Markdown 交互和待办勾选持久化。
 
 ## 快速开始
+
+### Windows 安装版
+
+双击 `Gravilog-Setup-x64.exe` 安装到当前用户，安装后从开始菜单打开 Gravilog。桌面版在自己的窗口中运行，内置 Electron、公式渲染和代码高亮资源，无需安装 Chrome 或 Node.js。程序、快捷方式和安装包使用原有的深色标志。启动页和 Web 标签页的标志随应用主题切换。
+
+Web 版和桌面版各自保存本地缓存。原先链接过 JSON 文件或同步目录的用户，可以在桌面版重新链接原位置；只在浏览器本地保存的内容，可以先在 Web 版导出 JSON，再在桌面版导入。
+
+重新打包前运行 `npm ci`。准备 Inno Setup 6.3 或以上的 `ISCC.exe`、Electron Windows x64 发行 ZIP、`rcedit-x64.exe`、`katex@0.16.10` 和 `@highlightjs/cdn-assets@11.9.0` 的 npm 发布归档，以及 Excalidraw 对应版本的 `LICENSE` 文件。运行 `scripts/windows/build.ps1` 并传入 `-InnoCompiler`、`-ElectronZip`、`-ResourceEditor`、`-KatexArchive`、`-HighlightArchive` 和 `-ExcalidrawLicense` 路径。安装包输出到 `dist/`。
+
+### 从源码运行
 
 Windows 上推荐双击：
 

@@ -147,8 +147,8 @@ function canvasImageFromHTML(html) {
 }
 
 function selectedCanvasImage() {
-  if (selImg && doc.contains(selImg) && selImg.getAttribute('data-canvas-id')) return selImg;
   const selection = window.getSelection();
+  if ((!selection || selection.isCollapsed) && selImg && doc.contains(selImg) && selImg.matches('img[data-canvas-id]')) return selImg;
   if (!selection || !selection.rangeCount) return null;
   const range = selection.getRangeAt(0);
   if (!doc.contains(range.commonAncestorContainer)) return null;
@@ -156,7 +156,8 @@ function selectedCanvasImage() {
   const direct = node && node.closest && node.closest('img[data-canvas-id]');
   if (direct && doc.contains(direct)) return direct;
   const fragment = range.cloneContents();
-  return fragment.querySelector && fragment.querySelector('img[data-canvas-id]');
+  const images = fragment.querySelectorAll('img');
+  return images.length === 1 && !fragment.textContent.trim() && images[0].matches('img[data-canvas-id]') ? images[0] : null;
 }
 
 function handleCanvasCopy(e) {
@@ -171,7 +172,7 @@ function handleCanvasCopy(e) {
 }
 
 function handleCanvasPaste(e) {
-  if (!e.clipboardData) return;
+  if (!e.clipboardData || e.clipboardData.getData(EDITOR_CLIPBOARD_TYPE)) return;
   let payload = null;
   const raw = e.clipboardData.getData('application/x-gravilog-canvas');
   if (raw) {
