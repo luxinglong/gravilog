@@ -1,6 +1,6 @@
 {
   "name": "gravilog",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A single-file-first personal journal and notes editor.",
   "scripts": {
@@ -11,10 +11,14 @@
     "test:e2e": "playwright test",
     "lint": "node scripts/check-js-syntax.cjs",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "package:mac": "node scripts/package-macos.mjs"
   },
   "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@highlightjs/cdn-assets": "11.9.0",
     "@playwright/test": "^1.44.0",
+    "katex": "0.16.10",
     "prettier": "^3.3.0",
     "vitest": "^1.6.0"
   },

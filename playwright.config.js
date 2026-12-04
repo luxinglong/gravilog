@@ -8,7 +8,8 @@ module.exports = defineConfig({
     trace: 'on-first-retry',
   },
   webServer: {
-    command: 'python -m http.server 8765 --bind 127.0.0.1',
+    command: 'node scripts/serve-static.cjs',
+    env: { GRAVILOG_NO_OPEN: '1', PORT: '8765' },
     url: 'http://127.0.0.1:8765/index.html',
     reuseExistingServer: true,
     timeout: 10000,

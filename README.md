@@ -2,7 +2,7 @@
 
 Gravilog 是一个离线优先的个人日记 / 笔记编辑器。它的核心目标是让内容可以长期保存在一个可携带、可备份、可放进云盘同步目录的 JSON 文件中，同时保留接近日常写作软件的富文本体验。
 
-当前版本保持原生 Web 实现：无需构建步骤，直接通过本地 HTTP 服务打开即可使用。代码已经按编辑器、演示、存储、日历、样式和 UI 事件等领域拆分，便于继续演进。
+macOS 客户端和网页版共用编辑器、日历、Excalidraw 画布和存储格式。macOS 客户端自带运行时、公式和代码高亮资源。网页版可以通过本地 HTTP 服务打开。
 
 ## Recent updates
 
@@ -24,31 +24,29 @@ Gravilog 是一个离线优先的个人日记 / 笔记编辑器。它的核心�
 
 ## 快速开始
 
-Windows 上推荐双击：
+### macOS 客户端
 
-```text
-start-gravilog.bat
-```
+在 Apple 芯片 Mac 上，打开 [GitHub Releases](https://github.com/luxinglong/gravilog/releases/latest)，下载 `.dmg`，把 `Gravilog` 拖进「应用程序」。之后可以用 Finder、Dock 或 Spotlight 启动，也可以在仓库里双击 `start-gravilog.command`。
 
-脚本会调用 `npm run serve`，在当前目录启动本地 HTTP 服务，并打开类似下面的地址：
+从 macOS 预览版升级时，客户端会沿用上次同步位置。首次从网页版切换时，在客户端中选择原来的同步目录即可读取 `diary.json` 和 `resources/`。
 
-```text
-http://127.0.0.1:8765/index.html
-```
+### 网页版
 
-也可以使用 npm：
+安装 Node.js 后，在项目目录运行：
 
 ```bash
 npm run serve
 ```
 
-然后在浏览器中打开：
+Windows 上也可以双击 `start-gravilog.bat`，macOS 上可以运行 `./start-gravilog.command --web`。
+
+服务器会自动打开浏览器，默认地址为：
 
 ```text
 http://127.0.0.1:8765/index.html
 ```
 
-如果 `8765` 已被占用，服务会自动尝试 `8766` 到 `8779`。Windows 机器需要先安装 Node.js LTS（自带 npm），不再要求安装 Python。
+如果 `8765` 已被占用，服务会自动尝试 `8766` 到 `8779`，以终端显示的地址为准。按 `Ctrl+C` 可以停止服务。
 
 直接用浏览器打开 `index.html` 也可以写作，但如果需要稳定使用“链接文件”能力，建议通过本地 HTTP 服务访问。
 
@@ -58,7 +56,7 @@ http://127.0.0.1:8765/index.html
 
 “链接文件”依赖 File System Access API，用于选择并持续写入本地 JSON 文件，适合把数据文件放在云盘同步目录中。Firefox 和 Safari 对该 API 的支持有限，可能只能使用本地缓存、导出和导入。
 
-首次加载需要联网获取：
+网页版首次加载需要联网获取：
 
 - KaTeX
 - highlight.js
@@ -186,7 +184,11 @@ gravilog/
   scripts/
     build-canvas.mjs
     check-js-syntax.cjs
+    package-macos.mjs
     serve-static.cjs
+  desktop/
+    main.cjs
+    Gravilog.icns
   docs/
     BACKUP_AND_RECOVERY.md
     REFACTOR_DESIGN.md
@@ -196,6 +198,7 @@ gravilog/
   README.md
   package.json
   start-gravilog.bat
+  start-gravilog.command
 ```
 
 职责划分：
@@ -210,7 +213,9 @@ gravilog/
 - `src/storage/*`：schema/migration、本地缓存、文件链接、IndexedDB、同步和冲突处理。
 - `src/calendar/*`：日历、日程、农历和写作统计渲染。
 - `scripts/build-canvas.mjs`：打包 Excalidraw React 入口为浏览器可直接加载的 bundle。
-- `scripts/serve-static.cjs`：开发和 Windows 双击启动使用的 Node 静态文件服务器。
+- `desktop/main.cjs`：macOS 客户端窗口和本地资源入口。
+- `scripts/package-macos.mjs`：把共享前端和运行时打包成 macOS 应用及安装镜像。
+- `scripts/serve-static.cjs`：网页版的 Node 静态文件服务器。
 - `tests/*`：存储单元测试和编辑器端到端回归测试。
 
 ## 开发命令
@@ -220,6 +225,7 @@ npm run serve
 npm run lint
 npm test
 npm run test:e2e
+npm run package:mac
 ```
 
 说明：
@@ -227,6 +233,7 @@ npm run test:e2e
 - `npm run lint` 会检查 JavaScript 语法。
 - `npm test` 会运行 Vitest 单元测试。
 - `npm run test:e2e` 会运行 Playwright 端到端测试，需要可用的浏览器环境。
+- 在 macOS 上运行 `npm ci` 后，`npm run package:mac` 会在 `dist/` 生成 Apple 芯片应用和 `.dmg`。
 
 ## 重构状态
 

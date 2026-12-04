@@ -100,7 +100,7 @@ async function main() {
     console.log('Keep this window open while using Gravilog.');
     console.log('Press Ctrl+C here to stop the local server.');
     console.log('');
-    openBrowser(url);
+    if (process.env.GRAVILOG_NO_OPEN !== '1') openBrowser(url);
   });
 }
 

@@ -8,7 +8,7 @@ test('loads the editor shell without console errors', async ({ page }) => {
   page.on('pageerror', (error) => errors.push(error.message));
 
   await page.goto('/index.html');
-  await expect(page).toHaveTitle('Gravilog');
+  await expect(page).toHaveTitle('重力日记 | Gravity Diary');
   await expect(page.locator('#doc')).toBeVisible();
   await expect(page.locator('#mountGate')).toBeVisible();
   expect(errors).toEqual([]);

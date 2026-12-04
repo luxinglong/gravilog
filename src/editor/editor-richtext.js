@@ -25,6 +25,7 @@ function createCodeBlock(lang){
   pre.appendChild(code);
   const sel=document.createElement('select');
   sel.className='code-lang';
+  sel.setAttribute('aria-label','代码语言');
   sel.setAttribute('contenteditable','false');
   sel.innerHTML=codeLangOptions(active);
   pre.appendChild(sel);
@@ -65,6 +66,7 @@ function ensureCodeBlock(pre){
     select.innerHTML=codeLangOptions(oldLang);
     if(oldLabel)oldLabel.replaceWith(select);else pre.appendChild(select);
   }
+  select.setAttribute('aria-label','代码语言');
   syncCodeSelect(select,active);
   if(!pre.querySelector('.code-dots')){
     const dots=document.createElement('span');

@@ -2,7 +2,7 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const roots = ['src', 'tests', 'scripts'];
+const roots = ['src', 'tests', 'scripts', 'desktop'];
 const extraFiles = ['playwright.config.js'];
 const files = [];
 
