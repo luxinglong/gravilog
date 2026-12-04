@@ -26,6 +26,8 @@ Windows 桌面版和 Web 版共用同一套编辑器。Web 版可以通过本地
 
 ### Windows 安装版
 
+从 [GitHub Releases](https://github.com/luxinglong/gravilog/releases/latest) 下载 `Gravilog-Setup-x64.exe`。
+
 双击 `Gravilog-Setup-x64.exe` 安装到当前用户，安装后从开始菜单打开 Gravilog。桌面版在自己的窗口中运行，内置 Electron、公式渲染和代码高亮资源，无需安装 Chrome 或 Node.js。程序、快捷方式和安装包使用原有的深色标志。启动页和 Web 标签页的标志随应用主题切换。
 
 Web 版和桌面版各自保存本地缓存。原先链接过 JSON 文件或同步目录的用户，可以在桌面版重新链接原位置；只在浏览器本地保存的内容，可以先在 Web 版导出 JSON，再在桌面版导入。
