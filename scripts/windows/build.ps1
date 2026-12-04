@@ -1,0 +1,93 @@
+param(
+    [Parameter(Mandatory = $true)][string]$InnoCompiler,
+    [Parameter(Mandatory = $true)][string]$ElectronZip,
+    [Parameter(Mandatory = $true)][string]$ResourceEditor,
+    [Parameter(Mandatory = $true)][string]$KatexArchive,
+    [Parameter(Mandatory = $true)][string]$HighlightArchive,
+    [Parameter(Mandatory = $true)][string]$ExcalidrawLicense,
+    [string]$UnpackedDirectory
+)
+
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$output = Join-Path $root 'dist'
+$compiler = (Resolve-Path -LiteralPath $InnoCompiler).Path
+$electron = (Resolve-Path -LiteralPath $ElectronZip).Path
+$rcedit = (Resolve-Path -LiteralPath $ResourceEditor).Path
+$katex = (Resolve-Path -LiteralPath $KatexArchive).Path
+$highlight = (Resolve-Path -LiteralPath $HighlightArchive).Path
+$canvasLicense = (Resolve-Path -LiteralPath $ExcalidrawLicense).Path
+$version = (Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
+$utf8 = [System.Text.UTF8Encoding]::new($false)
+
+$stage = Join-Path $output ('windows-stage-' + [guid]::NewGuid().ToString('N'))
+$runtime = Join-Path $stage 'runtime'
+$app = Join-Path $runtime 'resources/app'
+$web = Join-Path $app 'web'
+New-Item -ItemType Directory -Path $runtime -Force | Out-Null
+try {
+    & tar.exe -xf $electron -C $runtime
+    if ($LASTEXITCODE -ne 0) { throw 'Electron extraction failed.' }
+    New-Item -ItemType Directory -Path $web -Force | Out-Null
+    $manifest = @{ name = 'gravilog'; productName = 'Gravilog'; version = $version; main = 'main.cjs' }
+    Copy-Item -LiteralPath (Join-Path $root 'index.html'), (Join-Path $root 'src') -Destination $web -Recurse
+
+    $vendor = Join-Path $web 'vendor'
+    $katexFiles = Join-Path $vendor 'katex'
+    $highlightFiles = Join-Path $vendor 'highlight'
+    New-Item -ItemType Directory -Path $katexFiles, $highlightFiles -Force | Out-Null
+    & tar.exe -xf $katex -C $katexFiles --strip-components 2 package/dist/katex.min.js package/dist/katex.min.css package/dist/fonts
+    if ($LASTEXITCODE -ne 0) { throw 'KaTeX extraction failed.' }
+    & tar.exe -xf $katex -C $katexFiles --strip-components 1 package/LICENSE
+    if ($LASTEXITCODE -ne 0) { throw 'KaTeX license extraction failed.' }
+    & tar.exe -xf $highlight -C $highlightFiles --strip-components 1 package/highlight.min.js package/styles/github.min.css package/languages package/LICENSE
+    if ($LASTEXITCODE -ne 0) { throw 'highlight.js extraction failed.' }
+
+    $excalidraw = Join-Path $root 'node_modules/@excalidraw/excalidraw'
+    $canvasFiles = Join-Path $vendor 'excalidraw'
+    New-Item -ItemType Directory -Path $canvasFiles | Out-Null
+    Copy-Item -LiteralPath (Join-Path $excalidraw 'dist/prod/fonts') -Destination $canvasFiles -Recurse
+    Copy-Item -LiteralPath $canvasLicense -Destination (Join-Path $canvasFiles 'LICENSE')
+    $htmlPath = Join-Path $web 'index.html'
+    $html = [IO.File]::ReadAllText($htmlPath)
+    $html = $html.Replace('https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/', './vendor/katex/')
+    $html = $html.Replace('https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/', './vendor/highlight/')
+    $html = $html.Replace('</head>', '<script>window.EXCALIDRAW_ASSET_PATH = new URL("./vendor/excalidraw/", location.href).href;</script></head>')
+    [IO.File]::WriteAllText($htmlPath, $html, $utf8)
+
+    $launcher = Join-Path $runtime 'electron.exe'
+    $icon = Join-Path $app 'gravilog.ico'
+    $symbol = Join-Path $web 'src/assets/symbol-dark.svg'
+    $iconProfile = Join-Path $stage 'icon-profile'
+    $iconManifest = @{ name = 'gravilog-icon-builder'; main = 'build-icon.cjs' }
+    $manifestPath = Join-Path $app 'package.json'
+    [IO.File]::WriteAllText($manifestPath, ($iconManifest | ConvertTo-Json), $utf8)
+    $iconScript = Join-Path $app 'build-icon.cjs'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'build-icon.cjs') -Destination $iconScript
+    $iconArgs = @(('--icon-svg="' + $symbol + '"'), ('--icon-ico="' + $icon + '"'), ('--user-data-dir="' + $iconProfile + '"'))
+    $iconProcess = Start-Process -FilePath $launcher -ArgumentList $iconArgs -WindowStyle Hidden -PassThru
+    if (!$iconProcess.WaitForExit(30000)) {
+        $iconProcess.Kill()
+        throw 'Icon generation timed out.'
+    }
+    if ($iconProcess.ExitCode -ne 0 -or !(Test-Path -LiteralPath $icon)) { throw 'Icon generation failed.' }
+    Remove-Item -LiteralPath $iconScript
+    [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), $utf8)
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'main.cjs') -Destination $app
+    & $rcedit $launcher --set-icon $icon --set-version-string FileDescription 'Gravilog' --set-version-string ProductName 'Gravilog' --set-version-string OriginalFilename 'Gravilog.exe' --set-file-version $version --set-product-version $version
+    if ($LASTEXITCODE -ne 0) { throw 'Electron executable metadata update failed.' }
+    Rename-Item -LiteralPath $launcher -NewName 'Gravilog.exe'
+    if ($UnpackedDirectory) {
+        if (Test-Path -LiteralPath $UnpackedDirectory) { throw 'Unpacked output directory already exists.' }
+        Copy-Item -LiteralPath $runtime -Destination $UnpackedDirectory -Recurse
+    }
+
+    & $compiler "/DAppVersion=$version" "/DStageDir=$runtime" "/O$stage" (Join-Path $PSScriptRoot 'gravilog.iss')
+    if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
+    Move-Item -LiteralPath (Join-Path $stage 'Gravilog-Setup-x64.exe') -Destination $output -Force
+} finally {
+    $resolvedStage = (Resolve-Path -LiteralPath $stage).Path
+    if ((Split-Path -Parent $resolvedStage) -eq (Resolve-Path -LiteralPath $output).Path) {
+        Remove-Item -LiteralPath $resolvedStage -Recurse -Force
+    }
+}

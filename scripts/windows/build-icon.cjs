@@ -1,0 +1,77 @@
+const { app, BrowserWindow } = require('electron');
+const fs = require('node:fs/promises');
+
+async function buildIcon(svgPath, icoPath) {
+  const svg = await fs.readFile(svgPath);
+  const source = `data:image/svg+xml;base64,${svg.toString('base64')}`;
+  const sizes = [16, 24, 32, 48, 64, 128, 256];
+  const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+  await window.loadURL('about:blank');
+  const images = await window.webContents.executeJavaScript(`(async () => {
+    const image = new Image();
+    image.src = ${JSON.stringify(source)};
+    await image.decode();
+    return ${JSON.stringify(sizes)}.map((size) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0, size, size);
+      if (size === 256) return canvas.toDataURL('image/png').split(',')[1];
+      return Array.from(context.getImageData(0, 0, size, size).data);
+    });
+  })()`);
+
+  const directory = Buffer.alloc(6 + sizes.length * 16);
+  directory.writeUInt16LE(1, 2);
+  directory.writeUInt16LE(sizes.length, 4);
+  const bitmaps = images.map((image, index) => {
+    const size = sizes[index];
+    if (typeof image === 'string') return Buffer.from(image, 'base64');
+    const pixelBytes = size * size * 4;
+    const maskStride = Math.ceil(size / 32) * 4;
+    const bitmap = Buffer.alloc(40 + pixelBytes + maskStride * size);
+    bitmap.writeUInt32LE(40, 0);
+    bitmap.writeInt32LE(size, 4);
+    bitmap.writeInt32LE(size * 2, 8);
+    bitmap.writeUInt16LE(1, 12);
+    bitmap.writeUInt16LE(32, 14);
+    bitmap.writeUInt32LE(pixelBytes, 20);
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const sourceOffset = (y * size + x) * 4;
+        const row = size - 1 - y;
+        const target = 40 + (row * size + x) * 4;
+        bitmap[target] = image[sourceOffset + 2];
+        bitmap[target + 1] = image[sourceOffset + 1];
+        bitmap[target + 2] = image[sourceOffset];
+        bitmap[target + 3] = image[sourceOffset + 3];
+        if (!bitmap[target + 3]) {
+          bitmap[40 + pixelBytes + row * maskStride + Math.floor(x / 8)] |= 0x80 >> (x % 8);
+        }
+      }
+    }
+    return bitmap;
+  });
+  let offset = directory.length;
+  bitmaps.forEach((bitmap, index) => {
+    const entry = 6 + index * 16;
+    directory[entry] = directory[entry + 1] = sizes[index] % 256;
+    directory.writeUInt16LE(1, entry + 4);
+    directory.writeUInt16LE(32, entry + 6);
+    directory.writeUInt32LE(bitmap.length, entry + 8);
+    directory.writeUInt32LE(offset, entry + 12);
+    offset += bitmap.length;
+  });
+  await fs.writeFile(icoPath, Buffer.concat([directory, ...bitmaps]));
+}
+
+app.disableHardwareAcceleration();
+app.whenReady().then(async () => {
+  try {
+    await buildIcon(app.commandLine.getSwitchValue('icon-svg'), app.commandLine.getSwitchValue('icon-ico'));
+    app.exit(0);
+  } catch (error) {
+    console.error(error);
+    app.exit(1);
+  }
+});

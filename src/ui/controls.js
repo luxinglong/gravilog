@@ -205,41 +205,145 @@ function handleCodePaste(inCode,text){
   pushUndo();save();
   return true;
 }
-doc.addEventListener('beforeinput',function(e){
-  if(e.inputType!=='insertFromPaste'||!e.dataTransfer)return;
-  const target=e.target;
-  const inCode=target.closest&&target.closest('pre code:not(.code-highlight-layer)');
-  const text=e.dataTransfer.getData('text/plain')||plainTextFromHTML(e.dataTransfer.getData('text/html')||'');
-  if(!text)return;
+const EDITOR_CLIPBOARD_TYPE='application/x-gravilog-editor-selection';
+const EDITOR_CLIPBOARD_BLOCKS='p,div,h1,h2,h3,h4,h5,h6,ul,ol,blockquote,pre,table,hr';
+let editorClipboard=null;
+
+function editorClipboardRange(){
+  const selection=window.getSelection();
+  if(!selection||!selection.rangeCount)return null;
+  const range=selection.getRangeAt(0);
+  return doc.contains(range.commonAncestorContainer)?range:null;
+}
+
+function clipboardBlockEdge(range,block,start){
+  const edge=document.createRange();
+  edge.selectNodeContents(block);
+  if(start)edge.setEnd(range.startContainer,range.startOffset);
+  else edge.setStart(range.endContainer,range.endOffset);
+  const fragment=edge.cloneContents();
+  fragment.querySelectorAll('.code-highlight-layer').forEach(layer=>layer.remove());
+  return !fragment.textContent&&!fragment.querySelector('br,img,input,hr,.tex,.tex-display');
+}
+
+function writeEditorClipboard(e){
+  if(e.defaultPrevented||!e.clipboardData||!doc.isContentEditable)return;
+  const range=editorClipboardRange();
+  if(!range||range.collapsed)return;
+
+  const contents=document.createElement('div');
+  contents.append(range.cloneContents());
+  let ancestor=range.commonAncestorContainer;
+  if(ancestor.nodeType!==Node.ELEMENT_NODE)ancestor=ancestor.parentElement;
+  const block=editorBlockRootFromNode(ancestor);
+  while(ancestor&&ancestor!==doc&&ancestor!==block&&!ancestor.matches('p,div,li,td,th,pre')){
+    const wrapper=ancestor.cloneNode(false);
+    wrapper.append(...contents.childNodes);
+    contents.append(wrapper);
+    ancestor=ancestor.parentElement;
+  }
+  if(block&&block.matches(EDITOR_CLIPBOARD_BLOCKS)&&
+      ((clipboardBlockEdge(range,block,true)&&clipboardBlockEdge(range,block,false))||
+       (ancestor===block&&range.commonAncestorContainer===block&&block.matches('ul,ol')))){
+    const wrapper=block.cloneNode(false);
+    wrapper.append(...contents.childNodes);
+    contents.append(wrapper);
+  }
+  contents.querySelectorAll('.code-highlight-layer').forEach(layer=>layer.remove());
+  const token=crypto.getRandomValues(new Uint32Array(4)).join('-');
+  editorClipboard={token,html:contents.innerHTML};
+  e.clipboardData.setData(EDITOR_CLIPBOARD_TYPE,token);
+  e.clipboardData.setData('text/html',contents.innerHTML);
+  e.clipboardData.setData('text/plain',window.getSelection().toString());
   e.preventDefault();
-  if(inCode){
-    handleCodePaste(inCode,text);
+  if(e.type==='cut'){
+    pushUndo();
+    const cut=range.cloneRange();
+    const first=editorBlockRootFromNode(cut.startContainer);
+    const last=editorBlockRootFromNode(cut.endContainer);
+    if(first&&clipboardBlockEdge(cut,first,true))cut.setStartBefore(first);
+    if(last&&clipboardBlockEdge(cut,last,false))cut.setEndAfter(last);
+    if(cut.startContainer===doc&&cut.endContainer===doc){
+      // Deleting complete siblings avoids leaving an empty heading or list for the typing handlers to rewrite.
+      cut.deleteContents();
+      const selection=window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(cut);
+    }else{
+      document.execCommand('delete');
+    }
+    pushUndo();
+    rememberEditorSelection();
+    save();
+  }
+}
+
+function pasteEditorSelection(range){
+  const template=document.createElement('template');
+  template.innerHTML=editorClipboard.html;
+  const fragment=template.content;
+  fragment.querySelectorAll('[data-block-id]').forEach(el=>el.removeAttribute('data-block-id'));
+  const canvasIds=new Set(Array.from(doc.querySelectorAll('img[data-canvas-id]'),img=>img.dataset.canvasId));
+  fragment.querySelectorAll('img[data-canvas-id]').forEach(img=>{
+    if(canvasIds.has(img.dataset.canvasId))img.dataset.canvasId=canvasId();
+    canvasIds.add(img.dataset.canvasId);
+  });
+  pushUndo();
+  const block=editorBlockRootFromNode(range.startContainer);
+  // At a block boundary, insert sibling blocks so Chromium does not merge the first one into the destination.
+  if(range.collapsed&&fragment.querySelector(EDITOR_CLIPBOARD_BLOCKS)&&
+      (range.startContainer===doc||(block&&clipboardBlockEdge(range,block,true)))){
+    if(block)range.setStartBefore(block);
+    const last=fragment.lastChild;
+    range.insertNode(fragment);
+    if(last)range.setStartAfter(last);
+    range.collapse(true);
+    const selection=window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
   }else{
+    document.execCommand('insertHTML',false,template.innerHTML);
+  }
+  renderAllContent();
+  pushUndo();
+  rememberEditorSelection();
+  save();
+}
+
+function pasteEditorContent(e,clipboard){
+  if(e.defaultPrevented||!clipboard)return;
+  const inCode=e.target.closest&&e.target.closest('pre code:not(.code-highlight-layer)');
+  const html=clipboard.getData('text/html')||'';
+  const text=clipboard.getData('text/plain')||plainTextFromHTML(html);
+  const range=editorClipboardRange();
+  if(!inCode&&range&&editorClipboard&&clipboard.getData(EDITOR_CLIPBOARD_TYPE)===editorClipboard.token){
+    e.preventDefault();
+    pasteEditorSelection(range);
+  }else if(inCode){
+    e.preventDefault();
+    handleCodePaste(inCode,text);
+  }else if(text){
+    e.preventDefault();
     insertPlainEditorText(text);
     pushUndo();save();
   }
+}
+
+doc.addEventListener('copy',writeEditorClipboard);
+doc.addEventListener('cut',writeEditorClipboard);
+doc.addEventListener('beforeinput',function(e){
+  if(e.inputType==='insertFromPaste')pasteEditorContent(e,e.dataTransfer);
 });
 doc.addEventListener('paste',function(e){
+  if(e.defaultPrevented||!e.clipboardData)return;
   const items=e.clipboardData.items;
   for(let i=0;i<items.length;i++){
-    if(items[i].type.indexOf('image')!==-1){
+    if(items[i].kind==='file'&&items[i].type.startsWith('image/')){
       e.preventDefault();insertImageFile(items[i].getAsFile());return;
     }
   }
-  const inCode=e.target.closest&&e.target.closest('pre code:not(.code-highlight-layer)');
-  if(inCode){
-    e.preventDefault();
-    handleCodePaste(inCode,e.clipboardData.getData('text/plain')||plainTextFromHTML(e.clipboardData.getData('text/html')||''));
-    return;
-  }
-  const html=e.clipboardData.getData('text/html')||'';
-  const text=e.clipboardData.getData('text/plain')||plainTextFromHTML(html);
-  if(text){
-    e.preventDefault();
-    insertPlainEditorText(text);
-    pushUndo();save();
-    return;
-  }
+  pasteEditorContent(e,e.clipboardData);
+  if(e.defaultPrevented)return;
   // Paste text into code block → highlight handled by input event listener
   const td=e.target.closest&&e.target.closest('td,th');
   if(!td&&!e.target.closest('pre code'))setTimeout(()=>{doc.querySelectorAll('pre').forEach(pre=>{ensureCodeBlock(pre);const code=pre.querySelector(':scope > code:not(.code-highlight-layer)');if(document.activeElement!==code)rehighlightCode(code,false)})},100);

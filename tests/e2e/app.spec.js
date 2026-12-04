@@ -14,6 +14,38 @@ test('loads the editor shell without console errors', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('keeps diary blocks when cutting a section and pasting at the start', async ({ page }) => {
+  await page.goto('/index.html');
+  const result = await page.evaluate(() => {
+    const editor = document.getElementById('doc');
+    window.unlockEditor();
+    editor.innerHTML = '<p>Opening</p><h2>Section</h2><p>Some <strong>bold</strong> text</p>' +
+      '<ul><li>First<ul><li>Nested</li></ul></li><li>Last</li></ul>';
+    editor.focus();
+    const selection = getSelection();
+    selection.setBaseAndExtent(editor.querySelector('h2').firstChild, 0, editor.querySelector('ul').lastElementChild.firstChild, 4);
+    const clipboard = new DataTransfer();
+    editor.dispatchEvent(new ClipboardEvent('cut', { clipboardData: clipboard, bubbles: true, cancelable: true }));
+    const afterCut = Array.from(editor.children, (el) => el.textContent);
+    const start = editor.querySelector('p').firstChild;
+    selection.setBaseAndExtent(start, 0, start, 0);
+    editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }));
+    const restored = Array.from(editor.children, (el) => [el.tagName, el.textContent]);
+    const bold = editor.querySelector('p strong')?.textContent;
+    const nested = editor.querySelector('ul ul li')?.textContent;
+    window.doUndo();
+    return { afterCut, restored, bold, nested, openingAfterUndo: editor.firstElementChild.textContent };
+  });
+
+  expect(result.afterCut).toEqual(['Opening']);
+  expect(result.restored).toEqual([
+    ['H2', 'Section'], ['P', 'Some bold text'], ['UL', 'FirstNestedLast'], ['P', 'Opening'],
+  ]);
+  expect(result.bold).toBe('bold');
+  expect(result.nested).toBe('Nested');
+  expect(result.openingAfterUndo).toBe('Opening');
+});
+
 test('renders complete python syntax highlighting from plain code text', async ({ page }) => {
   await page.goto('/index.html');
   await page.waitForFunction(() => window.hljs && window.hljs.getLanguage('python') && window.rehighlightCode);

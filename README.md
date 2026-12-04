@@ -2,7 +2,7 @@
 
 Gravilog 是一个离线优先的个人日记 / 笔记编辑器。它的核心目标是让内容可以长期保存在一个可携带、可备份、可放进云盘同步目录的 JSON 文件中，同时保留接近日常写作软件的富文本体验。
 
-macOS 客户端和网页版共用编辑器、日历、Excalidraw 画布和存储格式。macOS 客户端自带运行时、公式和代码高亮资源。网页版可以通过本地 HTTP 服务打开。
+macOS 客户端、Windows 安装版和网页版共用编辑器、日历、Excalidraw 画布和存储格式。桌面版自带运行时、公式和代码高亮资源。网页版可以通过本地 HTTP 服务打开。
 
 ## Recent updates
 
@@ -26,9 +26,19 @@ macOS 客户端和网页版共用编辑器、日历、Excalidraw 画布和存储
 
 ### macOS 客户端
 
-在 Apple 芯片 Mac 上，打开 [GitHub Releases](https://github.com/luxinglong/gravilog/releases/latest)，下载 `.dmg`，把 `Gravilog` 拖进「应用程序」。之后可以用 Finder、Dock 或 Spotlight 启动，也可以在仓库里双击 `start-gravilog.command`。
+在 Apple 芯片 Mac 上，可以从 [GitHub Releases](https://github.com/luxinglong/gravilog/releases) 下载包含 macOS `.dmg` 的版本，也可以从源码打包。打开 `.dmg` 后把 `Gravilog` 拖进「应用程序」，再用 Finder、Dock 或 Spotlight 启动。仓库里的 `start-gravilog.command` 也会打开客户端。
 
 从 macOS 预览版升级时，客户端会沿用上次同步位置。首次从网页版切换时，在客户端中选择原来的同步目录即可读取 `diary.json` 和 `resources/`。
+
+### Windows 安装版
+
+从 [GitHub Releases](https://github.com/luxinglong/gravilog/releases) 下载 `Gravilog-Setup-x64.exe`。
+
+双击 `Gravilog-Setup-x64.exe` 安装到当前用户，安装后从开始菜单打开 Gravilog。桌面版在自己的窗口中运行，内置 Electron、公式渲染和代码高亮资源，无需安装 Chrome 或 Node.js。程序、快捷方式和安装包使用原有的深色标志。启动页和 Web 标签页的标志随应用主题切换。
+
+网页版和桌面版各自保存本地缓存。原先链接过 JSON 文件或同步目录时，可以在桌面版重新链接原位置。只保存在浏览器缓存中的内容，可以先在网页版导出 JSON，再在桌面版导入。
+
+重新打包前运行 `npm ci`。准备 Inno Setup 6.3 或以上的 `ISCC.exe`、Electron Windows x64 发行 ZIP、`rcedit-x64.exe`、`katex@0.16.10` 和 `@highlightjs/cdn-assets@11.9.0` 的 npm 发布归档，以及 Excalidraw 对应版本的 `LICENSE` 文件。运行 `scripts/windows/build.ps1` 并传入 `-InnoCompiler`、`-ElectronZip`、`-ResourceEditor`、`-KatexArchive`、`-HighlightArchive` 和 `-ExcalidrawLicense` 路径。安装包输出到 `dist/`。
 
 ### 网页版
 
@@ -186,6 +196,7 @@ gravilog/
     check-js-syntax.cjs
     package-macos.mjs
     serve-static.cjs
+    windows/
   desktop/
     main.cjs
     Gravilog.icns
@@ -215,6 +226,7 @@ gravilog/
 - `scripts/build-canvas.mjs`：打包 Excalidraw React 入口为浏览器可直接加载的 bundle。
 - `desktop/main.cjs`：macOS 客户端窗口和本地资源入口。
 - `scripts/package-macos.mjs`：把共享前端和运行时打包成 macOS 应用及安装镜像。
+- `scripts/windows/`：生成 Windows 客户端和安装程序。
 - `scripts/serve-static.cjs`：网页版的 Node 静态文件服务器。
 - `tests/*`：存储单元测试和编辑器端到端回归测试。
 
