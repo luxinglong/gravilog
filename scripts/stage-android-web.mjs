@@ -38,8 +38,10 @@ const header = `<header class="phone-header">
   <details class="phone-files" id="phoneFiles">
     <summary>文件</summary>
     <div>
+      <button type="button" id="phoneLinkOneDrive">连接 OneDrive</button>
       <button type="button" id="phoneLinkFolder">链接手机文件夹</button>
       <button type="button" id="phoneReloadFolder" hidden>读取目录更新</button>
+      <button type="button" id="phoneDisconnectOneDrive" hidden>断开 OneDrive</button>
       <button type="button" data-action="import-file">导入日记</button>
       <button type="button" data-action="export-file">导出备份</button>
       <button type="button" data-action="toggle-dark">切换日夜模式</button>
@@ -51,7 +53,7 @@ html = html
   .replace('<body>', '<body class="android-app">\n' + header)
   .replace('挂载同步文件</div>', '打开本机日记</div>')
   .replace('重力日记会先连接同步目录中的 diary.json，同步完成后再进入编辑模式，画布资源会保存到 resources/。',
-    '请检查 FolderSync 已同步手机目录。也可以重新选择已下载的目录，或导出当前日记备份。')
-  .replace('<div class="mount-conflict"', '<div class="mount-actions android-recovery"><button type="button" id="phoneRelinkFolder">重新选择目录</button><button type="button" data-action="export-file">导出当前备份</button></div>\n    <div class="mount-conflict"')
+    '可以重新连接 OneDrive、选择已下载的手机目录，或导出当前日记备份。')
+  .replace('<div class="mount-conflict"', '<div class="mount-actions android-recovery"><button type="button" id="phoneRelinkOneDrive">重新连接 OneDrive</button><button type="button" id="phoneRelinkFolder">重新选择目录</button><button type="button" data-action="export-file">导出当前备份</button></div>\n    <div class="mount-conflict"')
   .replace('<script src="./src/core/boot.js', '<script src="./mobile.js"></script>\n<script src="./src/core/boot.js');
 await writeFile(path.join(destination, 'index.html'), html);

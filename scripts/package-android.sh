@@ -18,6 +18,14 @@ trap 'rm -rf "$stage"' EXIT
 version=$(node -p 'require("node:fs").readFileSync("android/version.txt", "utf8").trim()')
 version_code=$(node -p 'require("node:fs").readFileSync("android/version.txt", "utf8").trim().split(".").map(Number).reduce((code, part) => code * 1000 + part, 0)')
 mkdir -p "$stage/assets" "$stage/classes" "$stage/dex" dist
+client_id=${GRAVILOG_ONEDRIVE_CLIENT_ID:-}
+if [[ -n "$client_id" ]]; then
+  if [[ ! "$client_id" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]; then
+    printf '%s\n' 'GRAVILOG_ONEDRIVE_CLIENT_ID must be a Microsoft application (client) ID.' >&2
+    exit 1
+  fi
+  printf '%s' "$client_id" > "$stage/assets/onedrive-client-id"
+fi
 node scripts/stage-android-web.mjs "$stage/assets/web"
 "$build_tools/aapt2" compile --dir android/res -o "$stage/resources.zip"
 debug=()

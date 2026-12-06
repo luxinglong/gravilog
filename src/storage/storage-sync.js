@@ -285,7 +285,8 @@ async function mountNativeLocation(link,{remember=false,initialize=false,protect
     fileWritable=false;
     updateStorStatus(false);
     setMountFileText('同步目录：'+link.name);
-    setMountMsg('同步文件或画布资源暂不可用。请等云盘同步完成后重试，或重新选择原目录。',true);
+    setMountMsg(desktopDirectoryAPI.syncError?.(link.id,error)||
+      '同步文件或画布资源暂不可用。请等云盘同步完成后重试，或重新选择原目录。',true);
     return false;
   }
 }
@@ -582,6 +583,9 @@ async function writeToHandle(snapshot){
     const ok=fileWritable||await verifyHandle(false);
     if(!ok){updateStorStatus(false);return false}
     const target=snapshot||getLocalSnapshot();
+    if(directoryHandle?.nativeSync&&desktopDirectoryAPI.beforeWrite){
+      await desktopDirectoryAPI.beforeWrite(directoryHandle.id,target);
+    }
     if(usingDirectoryStorage())await writeSnapshotToDirectoryHandle(directoryHandle,target);
     else await writeSnapshotToHandle(fileHandle,target);
     if(directoryHandle?.nativeSync){
@@ -609,7 +613,8 @@ async function writeToHandle(snapshot){
       }
       fileWritable=false;
       updateStorStatus(false);
-      setMountMsg('同步已暂停。请确认目录可用后重试。',true);
+      setMountMsg(desktopDirectoryAPI.syncError?.(directoryHandle.id,e)||
+        '同步已暂停。请确认目录可用后重试。',true);
       return false;
     }
     if(e&&['NotAllowedError','SecurityError'].includes(e.name))fileWritable=false;

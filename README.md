@@ -50,11 +50,17 @@ macOS 客户端会记住你选定的同步目录，之后启动时自动连接�
 
 日记自动保存在本机。「文件 → 导入日记 / 导出备份」用同桌面端兼容的 JSON 格式交换数据。导入会替换当前本机日记，可先导出备份。
 
-使用 **FolderSync** 同步个人 OneDrive 时，先在手机内部存储里创建 `Documents/Gravilog`。在 FolderSync 中登录 OneDrive，建立这两个目录的双向同步，并包含子文件夹。建议关闭同步删除和同步隐藏文件，双方都改过的文件选择「跳过」。首次下载完成后，在 Gravilog 中打开「文件 → 链接手机文件夹」，选择包含 `diary.json` 和相应 `resources/` 的手机目录。
+配置了微软应用注册的 Android 版可以在「文件 → 连接 OneDrive」中登录个人微软账号。登录后填写已有日记目录的 OneDrive 路径，例如 `Gravilog`。该目录需要有 `diary.json`，画布附件保存在同目录的 `resources/`。应用会记住目录，并在打开时检查云端更新。也可以点击「文件 → 读取目录更新」。
+
+直连模式需要联网打开日记。写入前会在所选目录创建并清理一个临时测试文件，检查 OneDrive 能否拒绝过期版本的写入。检查失败、遇到同步冲突或写入中断时，应用会保留本机草稿。可以重新连接同一个 OneDrive 帐号，或从恢复界面导出备份。
+
+也可以继续使用 **FolderSync**。先在手机内部存储里创建 `Documents/Gravilog`。在 FolderSync 中登录 OneDrive，建立这两个目录的双向同步，并包含子文件夹。建议关闭同步删除和同步隐藏文件，双方都改过的文件选择「跳过」。首次下载完成后，在 Gravilog 中打开「文件 → 链接手机文件夹」，选择包含 `diary.json` 和相应 `resources/` 的手机目录。
 
 Gravilog 会记住所选目录，打开应用后检查手机目录中的更新，也可以手动点「文件 → 读取目录更新」。「已保存到手机同步目录」表示文件已写到手机，OneDrive 上传进度看 FolderSync。在另一台设备开始编辑前，等上一台同步完成。
 
 构建使用 JDK 17、Android SDK Platform 35、Build Tools 35.0.0 和 Node.js。运行 `npm ci`，再提供 `JAVA_HOME`、`ANDROID_HOME`、`GRAVILOG_ANDROID_KEYSTORE` 和 `GRAVILOG_ANDROID_KEY_PASSWORD`，用 `npm run package:android` 在 `dist/` 生成签名 APK。签名密钥的别名为 `gravilog`，后续更新同一应用时应沿用同一密钥。
+
+要启用直连，请在微软平台注册支持个人 Microsoft 帐号的应用。在「移动和桌面应用程序」平台中注册重定向 URI `app.gravilog.mobile://oauth2redirect`，并配置 Microsoft Graph 委托权限 `Files.ReadWrite`。构建时把公开的应用程序（客户端）ID 传给 `GRAVILOG_ONEDRIVE_CLIENT_ID`。手机端使用浏览器和 PKCE 登录，普通使用者只需要个人 Microsoft 帐号。发布前请先用测试 OneDrive 目录验证登录、画布资源和双设备编辑冲突。[微软应用注册说明](https://learn.microsoft.com/graph/auth-register-app-v2) [微软重定向 URI 说明](https://learn.microsoft.com/entra/identity-platform/how-to-add-redirect-uri)
 
 ### 网页版
 

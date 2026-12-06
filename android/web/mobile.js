@@ -9,11 +9,14 @@
   const content = document.querySelector('.main');
   const previousVisibility = { narrow: false, wide: true };
   const reloadButton = document.getElementById('phoneReloadFolder');
+  const connectButton = document.getElementById('phoneLinkOneDrive');
+  const disconnectButton = document.getElementById('phoneDisconnectOneDrive');
   let folderBusy = false;
   let composing = false;
   doc.addEventListener('compositionstart', () => { composing = true; });
   doc.addEventListener('compositionend', () => { composing = false; });
-  const linked = () => directoryHandle?.id.startsWith('folder-') === true;
+  const cloudLinked = () => directoryHandle?.id.startsWith('onedrive-') === true;
+  const linked = () => cloudLinked() || directoryHandle?.id.startsWith('folder-') === true;
   const key = () => wide.matches ? 'wide' : 'narrow';
 
   function adaptCalendar() {
@@ -41,8 +44,11 @@
   });
   function updateStatus() {
     reloadButton.hidden = !linked();
-    appStatus.textContent = !syncReady ? '正在打开日记' :
-      hasPendingSync() ? '保存中' : linked() ? '已保存到手机同步目录' : '已保存在此设备';
+    disconnectButton.hidden = !cloudLinked();
+    connectButton.textContent = cloudLinked() ? '重新连接 OneDrive' : '连接 OneDrive';
+    appStatus.textContent = !syncReady ? (hasPendingSync() ? '同步已暂停' : '正在打开日记') :
+      hasPendingSync() ? '保存中' : cloudLinked() ? '已保存到 OneDrive' :
+        linked() ? '已保存到手机同步目录' : '已保存在此设备';
   }
   new MutationObserver(updateStatus).observe(cloudStatus, { childList: true });
 
@@ -52,7 +58,7 @@
     try {
       flushEditorDraft();
       await fileWritePromise;
-      if (mountConflict || (syncReady && hasPendingSync())) {
+      if (mountConflict || ((syncReady || cloudLinked()) && hasPendingSync())) {
         alert('请先保存日记或处理当前冲突，再更换同步目录。');
         return;
       }
@@ -68,6 +74,82 @@
       updateStatus();
     }
   }
+
+  async function connectOneDrive() {
+    if (folderBusy) return;
+    if (!desktopDirectoryAPI.oneDriveConfigured()) {
+      alert('此安装包尚未配置 Gravilog 的微软应用，暂时无法登录 OneDrive。');
+      return;
+    }
+    try {
+      if (mountConflict) {
+        alert('请先处理当前日记冲突。');
+        return;
+      }
+      await desktopDirectoryAPI.authorizeOneDrive();
+    } catch (error) {
+      alert(error.message);
+    }
+  }
+
+  window.gravilogOneDriveSignIn = async (_result, error) => {
+    if (error) {
+      alert(error.message);
+      return;
+    }
+    if (mountConflict) return;
+    const checkInProgress = folderBusy;
+    if (checkInProgress) {
+      alert('正在检查同步目录，请稍后重新连接 OneDrive。');
+      return;
+    }
+    folderBusy = true;
+    try {
+      flushEditorDraft();
+      await fileWritePromise;
+      if (mountConflict) return;
+      const recovering = cloudLinked() && !syncReady;
+      if (recovering) {
+        await mountNativeLocation(directoryHandle);
+        return;
+      }
+      if (hasPendingSync()) {
+        alert('请先保存日记或处理当前冲突，再更换同步目录。');
+        return;
+      }
+      const path = prompt('输入包含 diary.json 的 OneDrive 文件夹路径，例如 Gravilog 或 Documents/Gravilog。OneDrive 根目录请填写 /。', 'Gravilog');
+      if (!path?.trim()) return;
+      const selection = await desktopDirectoryAPI.selectOneDrive(path.trim());
+      await readSnapshotFromDirectoryHandle(nativeSyncDirectory(selection), { requireDiary: true });
+      await mountNativeLocation(selection, { remember: true, protectLocal: directoryHandle?.id !== selection.id });
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      folderBusy = false;
+      updateStatus();
+    }
+  };
+
+  disconnectButton.addEventListener('click', async () => {
+    if (folderBusy) return;
+    folderBusy = true;
+    try {
+      flushEditorDraft();
+      await fileWritePromise;
+      if (mountConflict || hasPendingSync()) {
+        alert('请先保存日记或处理当前冲突，再断开 OneDrive。');
+        return;
+      }
+      if (!confirm('断开 OneDrive 并打开原来的手机日记？')) return;
+      await desktopDirectoryAPI.disconnectOneDrive();
+      await mountNativeLocation(await desktopDirectoryAPI.restore(), { protectLocal: true });
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      folderBusy = false;
+      updateStatus();
+    }
+  });
 
   window.gravilogCheckFolder = async (manual = false) => {
     if (folderBusy || !linked() || !syncReady || document.hidden) return;
@@ -85,7 +167,7 @@
         if (clean() && current === directoryHandle) await mountNativeLocation(current);
       }
     } catch (error) {
-      if (manual) alert('暂时无法读取目录更新。请先查看 FolderSync 的同步状态，再重试。');
+      if (manual) alert(cloudLinked() ? error.message : '暂时无法读取目录更新。请先查看 FolderSync 的同步状态，再重试。');
     } finally {
       folderBusy = false;
       updateStatus();
@@ -93,6 +175,8 @@
   };
   document.getElementById('phoneLinkFolder').addEventListener('click', chooseFolder);
   document.getElementById('phoneRelinkFolder').addEventListener('click', chooseFolder);
+  connectButton.addEventListener('click', connectOneDrive);
+  document.getElementById('phoneRelinkOneDrive').addEventListener('click', connectOneDrive);
   reloadButton.addEventListener('click', () => gravilogCheckFolder(true));
   setInterval(() => gravilogCheckFolder(false), 20000);
   // Finger scrolling uses the platform's native momentum.
@@ -105,11 +189,14 @@
     if (snapshotHasContent({ doc: doc.innerHTML, dates: getDates(), stats: getStats(), todos: getTodos() }) &&
         !confirm('导入会替换这台设备上的日记。请先导出备份，再继续导入。确定继续吗？')) event.preventDefault();
   });
-  exportFile = () => {
+  exportFile = async () => {
     flushEditorDraft();
-    const snapshot = snapshotToV2({
+    const draft = cloudLinked() && !syncReady
+      ? await desktopDirectoryAPI.readDraft(directoryHandle.id).catch(() => null)
+      : null;
+    const snapshot = snapshotToV2(draft || (!syncReady && cloudLinked() ? getLocalSnapshot() : {
       doc: doc.innerHTML, dates: getDates(), stats: getStats(), todos: getTodos(), savedAt: new Date().toISOString(),
-    });
+    }));
     window.GravilogDevice.exportBackup('diary_' + todayStr() + '.json', JSON.stringify(snapshot, null, 2));
   };
   window.gravilogBack = () => {
