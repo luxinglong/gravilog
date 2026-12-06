@@ -4,6 +4,7 @@ function nativeSyncDirectory({id,name}){
   let revision;
   const directory=(prefix='')=>({
     id,name,kind:'directory',nativeSync:true,
+    async hasExternalChange(){return (await desktopDirectoryAPI.revision(id))!==revision},
     async getDirectoryHandle(child){return directory(prefix+child+'/')},
     async getFileHandle(child,{create=false}={}){
       const file=prefix+child;

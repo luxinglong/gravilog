@@ -246,7 +246,7 @@ async function restoreNativeMount(){
     return false;
   }
 }
-async function mountNativeLocation(link,{remember=false,initialize=false}={}){
+async function mountNativeLocation(link,{remember=false,initialize=false,protectLocal=false}={}){
   lockEditorForSync();
   directoryHandle=nativeSyncDirectory(link);
   fileHandle=null;
@@ -266,11 +266,14 @@ async function mountNativeLocation(link,{remember=false,initialize=false}={}){
       fileWritable=true;
       if(!await writeToHandle(remote))return false;
     }
-    if(remember)await desktopDirectoryAPI.remember(link.id);
-    fileWritable=true;
     const different=snapshotsDiffer(local,remote);
     const baseline=getLastSyncedSnapshot();
-    if(different&&(recoveryDraft||hasPendingSync()||snapshotHasContent(local)&&snapshotChangedSinceBaseline(local,baseline))){
+    const conflict=different&&(recoveryDraft||hasPendingSync()||snapshotHasContent(local)&&
+      (protectLocal||snapshotChangedSinceBaseline(local,baseline)));
+    if(conflict&&protectLocal)await desktopDirectoryAPI.saveDraft(link.id,local);
+    if(remember)await desktopDirectoryAPI.remember(link.id);
+    fileWritable=true;
+    if(conflict){
       showMountConflict(local,remote);
       return false;
     }

@@ -8,6 +8,12 @@
   const toolbar = document.getElementById('fbar');
   const content = document.querySelector('.main');
   const previousVisibility = { narrow: false, wide: true };
+  const reloadButton = document.getElementById('phoneReloadFolder');
+  let folderBusy = false;
+  let composing = false;
+  doc.addEventListener('compositionstart', () => { composing = true; });
+  doc.addEventListener('compositionend', () => { composing = false; });
+  const linked = () => directoryHandle?.id.startsWith('folder-') === true;
   const key = () => wide.matches ? 'wide' : 'narrow';
 
   function adaptCalendar() {
@@ -33,10 +39,62 @@
   files.addEventListener('click', event => {
     if (event.target.closest('button')) files.open = false;
   });
-  new MutationObserver(() => {
+  function updateStatus() {
+    reloadButton.hidden = !linked();
     appStatus.textContent = !syncReady ? '正在打开日记' :
-      hasPendingSync() ? '保存中' : '已保存在此设备';
-  }).observe(cloudStatus, { childList: true });
+      hasPendingSync() ? '保存中' : linked() ? '已保存到手机同步目录' : '已保存在此设备';
+  }
+  new MutationObserver(updateStatus).observe(cloudStatus, { childList: true });
+
+  async function chooseFolder() {
+    if (folderBusy) return;
+    folderBusy = true;
+    try {
+      flushEditorDraft();
+      await fileWritePromise;
+      if (mountConflict || (syncReady && hasPendingSync())) {
+        alert('请先保存日记或处理当前冲突，再更换同步目录。');
+        return;
+      }
+      const selection = await desktopDirectoryAPI.choose();
+      if (!selection) return;
+      await readSnapshotFromDirectoryHandle(nativeSyncDirectory(selection), { requireDiary: true });
+      await mountNativeLocation(selection, { remember: true, protectLocal: directoryHandle?.id !== selection.id });
+    } catch (error) {
+      console.error('无法链接 Android 同步目录', error);
+      alert('这个目录中的日记暂不可读。请在 FolderSync 完成首次下载后，选择包含 diary.json 的手机目录。');
+    } finally {
+      folderBusy = false;
+      updateStatus();
+    }
+  }
+
+  window.gravilogCheckFolder = async (manual = false) => {
+    if (folderBusy || !linked() || !syncReady || document.hidden) return;
+    folderBusy = true;
+    const clean = () => syncReady && !composing && !saveTimer && !localSaveTimer && !latestFileSnapshot && !hasPendingSync();
+    try {
+      if (manual) {
+        flushEditorDraft();
+        await fileWritePromise;
+      }
+      if (!clean()) return;
+      const current = directoryHandle;
+      if (await current.hasExternalChange()) {
+        await readSnapshotFromDirectoryHandle(nativeSyncDirectory(current), { requireDiary: true });
+        if (clean() && current === directoryHandle) await mountNativeLocation(current);
+      }
+    } catch (error) {
+      if (manual) alert('暂时无法读取目录更新。请先查看 FolderSync 的同步状态，再重试。');
+    } finally {
+      folderBusy = false;
+      updateStatus();
+    }
+  };
+  document.getElementById('phoneLinkFolder').addEventListener('click', chooseFolder);
+  document.getElementById('phoneRelinkFolder').addEventListener('click', chooseFolder);
+  reloadButton.addEventListener('click', () => gravilogCheckFolder(true));
+  setInterval(() => gravilogCheckFolder(false), 20000);
   // Finger scrolling uses the platform's native momentum.
   docWrap.removeEventListener('wheel', handleEditorWheel);
   toolbar.addEventListener('pointerdown', event => {

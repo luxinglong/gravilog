@@ -24,6 +24,7 @@ import java.io.OutputStream;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -31,11 +32,12 @@ public final class MainActivity extends Activity {
     private static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
             + "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; "
             + "worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
-    private static final int OPEN = 1, SAVE = 2;
+    private static final int OPEN = 1, SAVE = 2, FOLDER = 3;
     private FrameLayout root;
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private byte[] pendingExport;
+    private DiaryFiles diaryFiles;
 
     @Override
     public void onCreate(Bundle state) {
@@ -59,7 +61,8 @@ public final class MainActivity extends Activity {
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             WebView.setWebContentsDebuggingEnabled(true);
         }
-        web.addJavascriptInterface(new DiaryFiles(getFilesDir()), "GravilogDiary");
+        diaryFiles = new DiaryFiles(this);
+        web.addJavascriptInterface(diaryFiles, "GravilogDiary");
         web.addJavascriptInterface(new DeviceUi(), "GravilogDevice");
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -137,6 +140,20 @@ public final class MainActivity extends Activity {
 
     public final class DeviceUi {
         @JavascriptInterface
+        public void selectFolder() {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                try {
+                    startActivityForResult(intent, FOLDER);
+                } catch (ActivityNotFoundException error) {
+                    notifyFolder("{\"error\":\"无法打开系统目录选择器\"}");
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void setDarkMode(boolean dark) {
             runOnUiThread(() -> setDark(dark));
         }
@@ -164,11 +181,21 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void notifyFolder(String result) {
+        web.evaluateJavascript("window.gravilogFolderSelected && gravilogFolderSelected(" + JSONObject.quote(result) + ")", null);
+    }
+
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
-        if (request == OPEN && fileCallback != null) {
+        if (request == FOLDER) {
+            if (uri == null) notifyFolder("null");
+            else new Thread(() -> {
+                String selection = diaryFiles.select(uri, data.getFlags());
+                runOnUiThread(() -> notifyFolder(selection));
+            }).start();
+        } else if (request == OPEN && fileCallback != null) {
             ValueCallback<Uri[]> callback = fileCallback;
             fileCallback = null;
             callback.onReceiveValue(uri == null ? null : new Uri[]{uri});
@@ -195,6 +222,12 @@ public final class MainActivity extends Activity {
     protected void onPause() {
         if (web != null) web.evaluateJavascript("window.flushEditorDraft && flushEditorDraft()", null);
         super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.evaluateJavascript("window.gravilogCheckFolder && gravilogCheckFolder(false)", null);
     }
 
     @Override

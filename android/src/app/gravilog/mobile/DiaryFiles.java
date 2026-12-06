@@ -1,5 +1,9 @@
 package app.gravilog.mobile;
 
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
 import android.util.AtomicFile;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -15,13 +19,82 @@ import java.util.Locale;
 public final class DiaryFiles {
     static final int LIMIT = 64 * 1024 * 1024;
     private final File root;
+    private final Context context;
+    private final SharedPreferences settings;
+    private Uri candidate;
 
-    DiaryFiles(File appFiles) {
-        root = new File(appFiles, "journal");
+    DiaryFiles(Context context) {
+        this.context = context;
+        root = new File(context.getFilesDir(), "journal");
+        settings = context.getSharedPreferences("diary-folder", Context.MODE_PRIVATE);
+    }
+
+    private Uri savedFolder() {
+        String value = settings.getString("folder", "");
+        return value.isEmpty() ? null : Uri.parse(value);
+    }
+
+    private String id(Uri uri) throws Exception {
+        return "folder-" + revision(uri.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private Uri folder(String id) throws Exception {
+        if ("android-local".equals(id)) return null;
+        if (candidate != null && id(candidate).equals(id)) return candidate;
+        Uri saved = savedFolder();
+        if (saved != null && id(saved).equals(id)) return saved;
+        throw new IOException("Folder changed");
+    }
+
+    private String folderRecord(Uri uri, boolean verify) throws Exception {
+        if (uri == null) return "null";
+        String name = verify ? new LinkedFolder(context, uri).name() : settings.getString("name", "同步目录");
+        return new JSONObject().put("id", id(uri)).put("name", name).toString();
+    }
+
+    synchronized String select(Uri uri, int flags) {
+        try {
+            if (!"com.android.externalstorage.documents".equals(uri.getAuthority())) {
+                return "{\"error\":\"请选择手机内部存储中的 FolderSync 本地目录。\"}";
+            }
+            int access = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+            if ((flags & access) != access) return "{\"error\":\"需要允许读写这个目录。\"}";
+            context.getContentResolver().takePersistableUriPermission(uri, access);
+            String result = folderRecord(uri, true);
+            candidate = uri;
+            return result;
+        } catch (Exception error) {
+            return "{\"error\":\"无法保存目录访问权限\"}";
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized String restoreFolder() {
+        try {
+            return folderRecord(savedFolder(), false);
+        } catch (Exception error) {
+            return "{\"error\":\"无法读取目录设置\"}";
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized String rememberFolder(String id) {
+        try {
+            Uri dir = folder(id);
+            if (dir == null) return "";
+            String name = new LinkedFolder(context, dir).name();
+            if (!settings.edit().putString("folder", dir.toString()).putString("name", name).commit()) {
+                throw new IOException("Cannot save folder");
+            }
+            candidate = null;
+            return "";
+        } catch (Exception error) {
+            return "无法记住同步目录";
+        }
     }
 
     private AtomicFile diaryFile(String name) throws IOException {
-        if (!name.equals("diary.json") && !name.equals("draft.json") &&
+        if (!name.equals("diary.json") && !name.equals("draft.json") && !name.matches("draft-folder-[a-f0-9]{64}\\.json") &&
                 !name.matches("resources/[A-Za-z0-9_-]+/(preview\\.png|scene\\.excalidraw\\.json)")) {
             throw new IOException("Invalid diary path");
         }
@@ -53,7 +126,7 @@ public final class DiaryFiles {
         }
     }
 
-    private static String revision(byte[] data) throws Exception {
+    static String revision(byte[] data) throws Exception {
         if (data == null) return "";
         byte[] hash = MessageDigest.getInstance("SHA-256").digest(data);
         StringBuilder result = new StringBuilder();
@@ -77,9 +150,24 @@ public final class DiaryFiles {
     }
 
     @JavascriptInterface
-    public synchronized String readFile(String name) {
+    public synchronized String readRevision(String id) {
         try {
-            byte[] data = read(name);
+            Uri dir = folder(id);
+            if (dir == null) return "{\"error\":\"尚未链接同步目录\"}";
+            String value = revision(new LinkedFolder(context, dir).read("diary.json"));
+            return new JSONObject().put("revision", value).toString();
+        } catch (Exception error) {
+            return "{\"error\":\"无法读取同步目录\"}";
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized String readFile(String id, String name) {
+        try {
+            Uri dir = folder(id);
+            diaryFile(name);
+            byte[] data = dir == null ? read(name) : name.equals("draft.json") ? read("draft-" + id + ".json") :
+                    new LinkedFolder(context, dir).read(name);
             return new JSONObject().put("revision", name.equals("diary.json") ? revision(data) : "")
                     .put("data", data == null ? JSONObject.NULL : Base64.encodeToString(data, Base64.NO_WRAP)).toString();
         } catch (Exception error) {
@@ -88,14 +176,22 @@ public final class DiaryFiles {
     }
 
     @JavascriptInterface
-    public synchronized String writeFile(String name, String data, String expectedRevision) {
+    public synchronized String writeFile(String id, String name, String data, String expectedRevision) {
         try {
-            if (name.equals("diary.json") && !revision(read(name)).equals(expectedRevision)) {
-                return "{\"changed\":true}";
-            }
+            Uri dir = folder(id);
+            diaryFile(name);
             if (data.length() > LIMIT * 4L / 3 + 4) throw new IOException("Diary file is too large");
             byte[] decoded = Base64.decode(data, Base64.DEFAULT);
-            write(name, decoded);
+            if (dir != null && !name.equals("draft.json")) {
+                if (!new LinkedFolder(context, dir).write(name, decoded, expectedRevision)) {
+                    return "{\"changed\":true}";
+                }
+            } else {
+                if (name.equals("diary.json") && !revision(read(name)).equals(expectedRevision)) {
+                    return "{\"changed\":true}";
+                }
+                write(dir == null ? name : "draft-" + id + ".json", decoded);
+            }
             return new JSONObject().put("revision", name.equals("diary.json") ? revision(decoded) : "").toString();
         } catch (Exception error) {
             return "{\"error\":\"无法保存日记文件\"}";
@@ -103,11 +199,12 @@ public final class DiaryFiles {
     }
 
     @JavascriptInterface
-    public synchronized void clearDraft() {
+    public synchronized void clearDraft(String id) {
         try {
-            diaryFile("draft.json").delete();
-        } catch (IOException ignored) {
-            // The draft path is an internal constant.
+            Uri dir = folder(id);
+            diaryFile(dir == null ? "draft.json" : "draft-" + id + ".json").delete();
+        } catch (Exception ignored) {
+            // An unavailable folder keeps its recovery copy.
         }
     }
 }

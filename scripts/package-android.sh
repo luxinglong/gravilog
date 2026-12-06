@@ -15,8 +15,8 @@ platform="$sdk/platforms/android-35/android.jar"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/gravilog-android.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
-version=$(node -p 'require("./package.json").version')
-version_code=$(node -p 'require("./package.json").version.split(".").map(Number).reduce((code, part) => code * 1000 + part, 0)')
+version=$(node -p 'require("node:fs").readFileSync("android/version.txt", "utf8").trim()')
+version_code=$(node -p 'require("node:fs").readFileSync("android/version.txt", "utf8").trim().split(".").map(Number).reduce((code, part) => code * 1000 + part, 0)')
 mkdir -p "$stage/assets" "$stage/classes" "$stage/dex" dist
 node scripts/stage-android-web.mjs "$stage/assets/web"
 "$build_tools/aapt2" compile --dir android/res -o "$stage/resources.zip"

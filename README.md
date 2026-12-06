@@ -46,9 +46,13 @@ macOS 客户端会记住你选定的同步目录，之后启动时自动连接�
 
 ### Android 客户端
 
-从 [GitHub Releases](https://github.com/luxinglong/gravilog/releases/tag/v0.2.6-android) 下载 `Gravilog-0.2.6-android.apk`（Android 11 或以上）。Galaxy Z Fold7 和 Z Fold8 Ultra 的外屏可用单栏正文随手记，点顶部「日历」打开日历。展开到内屏后，正文和日历可并排显示。布局跟随应用窗口的可用宽度，分屏或调整显示大小后也会重新布局。
+从 [GitHub Releases](https://github.com/luxinglong/gravilog/releases) 下载 Android 安装包（Android 11 或以上）。Galaxy Z Fold7 和 Z Fold8 Ultra 的外屏可用单栏正文随手记，点顶部「日历」打开日历。展开到内屏后，正文和日历可并排显示。布局跟随应用窗口的可用宽度，分屏或调整显示大小后也会重新布局。
 
 日记自动保存在本机。「文件 → 导入日记 / 导出备份」用同桌面端兼容的 JSON 格式交换数据。导入会替换当前本机日记，可先导出备份。
+
+使用 **FolderSync** 同步个人 OneDrive 时，先在手机内部存储里创建 `Documents/Gravilog`。在 FolderSync 中登录 OneDrive，建立这两个目录的双向同步，并包含子文件夹。建议关闭同步删除和同步隐藏文件，双方都改过的文件选择「跳过」。首次下载完成后，在 Gravilog 中打开「文件 → 链接手机文件夹」，选择包含 `diary.json` 和相应 `resources/` 的手机目录。
+
+Gravilog 会记住所选目录，打开应用后检查手机目录中的更新，也可以手动点「文件 → 读取目录更新」。「已保存到手机同步目录」表示文件已写到手机，OneDrive 上传进度看 FolderSync。在另一台设备开始编辑前，等上一台同步完成。
 
 构建使用 JDK 17、Android SDK Platform 35、Build Tools 35.0.0 和 Node.js。运行 `npm ci`，再提供 `JAVA_HOME`、`ANDROID_HOME`、`GRAVILOG_ANDROID_KEYSTORE` 和 `GRAVILOG_ANDROID_KEY_PASSWORD`，用 `npm run package:android` 在 `dist/` 生成签名 APK。签名密钥的别名为 `gravilog`，后续更新同一应用时应沿用同一密钥。
 
