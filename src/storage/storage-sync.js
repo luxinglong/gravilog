@@ -235,6 +235,7 @@ async function restoreNativeMount(){
   try{
     const link=await desktopDirectoryAPI.restore();
     if(link)return await mountNativeLocation(link);
+    if(desktopDirectoryAPI.legacyFallback)return await restoreHandle();
     prepareMountGate(false);
     setMountFileText('选择包含 diary.json 的同步目录');
     setMountMsg(localStorage.getItem(HANDLE_NAME_KEY)?'升级后请选择一次原同步目录，以后会自动连接。':'');
@@ -246,7 +247,7 @@ async function restoreNativeMount(){
     return false;
   }
 }
-async function mountNativeLocation(link,{remember=false,initialize=false,protectLocal=false}={}){
+async function mountNativeLocation(link,{remember=false,initialize=false,protectLocal=false,copyExistingDiary=false}={}){
   lockEditorForSync();
   directoryHandle=nativeSyncDirectory(link);
   fileHandle=null;
@@ -261,8 +262,8 @@ async function mountNativeLocation(link,{remember=false,initialize=false,protect
     let remote;
     try{remote=await readFileSnapshot({reconcile:true})}
     catch(error){
-      if(!initialize||error.name!=='NotFoundError'||snapshotHasContent(local)||hasPendingSync())throw error;
-      remote=createEmptySnapshot();
+      if(!initialize||error.name!=='NotFoundError'||(!copyExistingDiary&&(snapshotHasContent(local)||hasPendingSync())))throw error;
+      remote=copyExistingDiary?local:createEmptySnapshot();
       fileWritable=true;
       if(!await writeToHandle(remote))return false;
     }
@@ -405,8 +406,8 @@ async function mountStartupFile(){
   try{
     setMountBusy(true);
     if(desktopDirectoryAPI){
-      if(directoryHandle)return await mountNativeLocation(directoryHandle);
-      return await chooseAndMountFile();
+      if(directoryHandle?.nativeSync)return await mountNativeLocation(directoryHandle);
+      if(!desktopDirectoryAPI.legacyFallback||(!directoryHandle&&!fileHandle))return await chooseAndMountFile();
     }
     setMountMsg((fileHandle||directoryHandle)?'正在恢复上次同步位置...':'请选择包含 diary.json 的同步目录。');
     if((fileHandle||directoryHandle)&&!fileWritable){
@@ -441,6 +442,11 @@ async function chooseAndMountFile(){
     setMountBusy(true);
     if(desktopDirectoryAPI){
       const link=await desktopDirectoryAPI.choose();
+      if(link&&desktopDirectoryAPI.legacyFallback){
+        const copyExistingDiary=!link.existing&&snapshotHasContent(getLocalSnapshot());
+        if(copyExistingDiary&&!confirm('这个目录里还没有日记。将当前日记保存到这个目录吗？'))return false;
+        return await mountNativeLocation(link,{remember:true,initialize:!link.existing,protectLocal:true,copyExistingDiary});
+      }
       return link?await mountNativeLocation(link,{remember:true,initialize:!link.existing}):false;
     }
     if('showDirectoryPicker' in window){
@@ -534,8 +540,7 @@ async function syncFromLinkedFile(){
       return false;
     }
     const useLocal=decision.action==='local';
-    await applyMountedSnapshot(useLocal?local:remote,useLocal);
-    return true;
+    return await applyMountedSnapshot(useLocal?local:remote,useLocal);
   }catch(e){
     console.error('同步链接文件失败',e);
     fileWritable=false;
