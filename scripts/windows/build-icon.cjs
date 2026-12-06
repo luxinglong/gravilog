@@ -1,21 +1,7 @@
 const { app, BrowserWindow } = require('electron');
 const fs = require('node:fs/promises');
 
-function getMacIcon(container) {
-  if (container.length < 8 || container.toString('ascii', 0, 4) !== 'icns' || container.readUInt32BE(4) !== container.length) {
-    throw new Error('Invalid macOS icon');
-  }
-  for (let entry = 8; entry + 8 <= container.length;) {
-    const length = container.readUInt32BE(entry + 4);
-    if (length < 8 || entry + length > container.length) break;
-    if (container.toString('ascii', entry, entry + 4) === 'ic08' &&
-        container.subarray(entry + 8, entry + 16).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
-      return container.subarray(entry + 8, entry + length);
-    }
-    entry += length;
-  }
-  throw new Error('macOS icon has no 256×256 PNG');
-}
+const { getMacIcon } = require('./mac-icon.cjs');
 
 async function buildIcon(icnsPath, icoPath, pngPath) {
   const png = getMacIcon(await fs.readFile(icnsPath));
@@ -27,12 +13,32 @@ async function buildIcon(icnsPath, icoPath, pngPath) {
     const image = new Image();
     image.src = ${JSON.stringify(source)};
     await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+    // Center the opaque artwork and leave a small edge for the original shadow.
+    let left = width, top = height, right = -1, bottom = -1;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (data[(y * width + x) * 4 + 3] < 96) continue;
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x);
+        bottom = Math.max(bottom, y);
+      }
+    }
+    if (right < left) throw new Error('The app icon has no visible pixels');
+    const artworkSize = Math.max(right - left + 1, bottom - top + 1);
+    const centerX = (left + right + 1) / 2;
+    const centerY = (top + bottom + 1) / 2;
     return ${JSON.stringify(sizes)}.map((size) => {
-      const canvas = document.createElement('canvas');
       canvas.width = canvas.height = size;
-      const context = canvas.getContext('2d');
-      context.drawImage(image, 0, 0, size, size);
-      if (size === 256) return null;
+      const scale = size * 0.94 / artworkSize;
+      context.drawImage(image, size / 2 - centerX * scale, size / 2 - centerY * scale, width * scale, height * scale);
+      if (size === 256) return canvas.toDataURL('image/png').split(',')[1];
       return Array.from(context.getImageData(0, 0, size, size).data);
     });
   })()`);
@@ -42,7 +48,7 @@ async function buildIcon(icnsPath, icoPath, pngPath) {
   directory.writeUInt16LE(sizes.length, 4);
   const bitmaps = images.map((image, index) => {
     const size = sizes[index];
-    if (image === null) return png;
+    if (typeof image === 'string') return Buffer.from(image, 'base64');
     const pixelBytes = size * size * 4;
     const maskStride = Math.ceil(size / 32) * 4;
     const bitmap = Buffer.alloc(40 + pixelBytes + maskStride * size);
@@ -80,7 +86,7 @@ async function buildIcon(icnsPath, icoPath, pngPath) {
   });
   await Promise.all([
     fs.writeFile(icoPath, Buffer.concat([directory, ...bitmaps])),
-    fs.writeFile(pngPath, png),
+    fs.writeFile(pngPath, bitmaps.at(-1)),
   ]);
 }
 

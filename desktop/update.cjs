@@ -93,9 +93,18 @@ function registerUpdate(entry, showWindow) {
   let installing = false;
   let restartApproved = false;
 
+  function sendToEditor(channel) {
+    const contents = showWindow().webContents;
+    const send = () => contents.send(channel);
+    if (contents.isLoadingMainFrame()) contents.once('did-finish-load', send);
+    else send();
+  }
+
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: app.name, submenu: [
       { role: 'about' },
+      { id: 'settings', label: '设置…', accelerator: 'Command+,',
+        click: () => sendToEditor('gravilog-settings:open') },
       { id: 'release-notes', label: '本次更新…', click: () => {
         dialog.showMessageBox(showWindow(), {
           type: 'info',
@@ -104,12 +113,7 @@ function registerUpdate(entry, showWindow) {
           buttons: ['好'],
         }).catch(console.error);
       } },
-      { id: 'check-for-updates', label: '检查更新…', click: () => {
-        const contents = showWindow().webContents;
-        const check = () => contents.send('gravilog-update:check');
-        if (contents.isLoadingMainFrame()) contents.once('did-finish-load', check);
-        else check();
-      } },
+      { id: 'check-for-updates', label: '检查更新…', click: () => sendToEditor('gravilog-update:check') },
       { type: 'separator' }, { role: 'services' }, { type: 'separator' },
       { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
       { type: 'separator' }, { role: 'quit' },

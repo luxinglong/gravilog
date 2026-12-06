@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('gravilogAppearance', {
 });
 
 contextBridge.exposeInMainWorld('desktopDiarySync', {
+  confirmCopyToEmpty: true,
   restore: () => ipcRenderer.invoke('diary-sync:restore'),
   choose: () => ipcRenderer.invoke('diary-sync:choose'),
   remember: id => ipcRenderer.invoke('diary-sync:remember', id),
@@ -19,4 +20,10 @@ contextBridge.exposeInMainWorld('gravilogUpdater', {
   onCheck: callback => { ipcRenderer.on('gravilog-update:check', () => callback()); },
   prepare: () => ipcRenderer.invoke('gravilog-update:prepare'),
   install: () => ipcRenderer.invoke('gravilog-update:install'),
+});
+
+contextBridge.exposeInMainWorld('gravilogSettings', {
+  platform: 'darwin',
+  versionInfo: () => ipcRenderer.invoke('gravilog-settings:version'),
+  onOpen: callback => { ipcRenderer.on('gravilog-settings:open', () => callback()); },
 });

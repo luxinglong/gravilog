@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('gravilogAppearance', {
 
 contextBridge.exposeInMainWorld('desktopDiarySync', {
   legacyFallback: true,
+  confirmCopyToEmpty: true,
   restore: () => ipcRenderer.invoke('diary-sync:restore'),
   choose: () => ipcRenderer.invoke('diary-sync:choose'),
   remember: id => ipcRenderer.invoke('diary-sync:remember', id),
@@ -16,7 +17,8 @@ contextBridge.exposeInMainWorld('desktopDiarySync', {
   write: (id, file, data, revision) => ipcRenderer.invoke('diary-sync:write', id, file, data, revision),
 });
 
-contextBridge.exposeInMainWorld('gravilogWindows', {
+contextBridge.exposeInMainWorld('gravilogSettings', {
+  platform: 'win32',
   versionInfo: () => ipcRenderer.invoke('gravilog-windows:version'),
   checkForUpdates: () => ipcRenderer.invoke('gravilog-windows:check-update'),
   openUpdate: () => ipcRenderer.invoke('gravilog-windows:open-update'),

@@ -52,7 +52,7 @@ try {
     $html = [IO.File]::ReadAllText($htmlPath)
     $html = $html.Replace('https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/', './vendor/katex/')
     $html = $html.Replace('https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/', './vendor/highlight/')
-    $html = $html.Replace('</head>', '<link rel="stylesheet" href="./titlebar.css"><script>window.EXCALIDRAW_ASSET_PATH = new URL("./vendor/excalidraw/", location.href).href;</script></head>')
+    $html = $html.Replace('</head>', '<link rel="stylesheet" href="./settings.css"><script>window.EXCALIDRAW_ASSET_PATH = new URL("./vendor/excalidraw/", location.href).href;</script></head>')
     $html = $html.Replace('</body>', '<script src="./settings.js"></script></body>')
     [IO.File]::WriteAllText($htmlPath, $html, $utf8)
 
@@ -66,6 +66,8 @@ try {
     [IO.File]::WriteAllText($manifestPath, ($iconManifest | ConvertTo-Json), $utf8)
     $iconScript = Join-Path $app 'build-icon.cjs'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'build-icon.cjs') -Destination $iconScript
+    $iconSource = Join-Path $app 'mac-icon.cjs'
+    Copy-Item -LiteralPath (Join-Path $root 'desktop/mac-icon.cjs') -Destination $iconSource
     $iconArgs = @(('--icon-icns="' + $macIcon + '"'), ('--icon-ico="' + $icon + '"'), ('--icon-png="' + $webIcon + '"'), ('--user-data-dir="' + $iconProfile + '"'))
     $iconProcess = Start-Process -FilePath $launcher -ArgumentList $iconArgs -WindowStyle Hidden -PassThru
     if (!$iconProcess.WaitForExit(30000)) {
@@ -73,10 +75,10 @@ try {
         throw 'Icon generation timed out.'
     }
     if ($iconProcess.ExitCode -ne 0 -or !(Test-Path -LiteralPath $icon) -or !(Test-Path -LiteralPath $webIcon)) { throw 'Icon generation failed.' }
-    Remove-Item -LiteralPath $iconScript
+    Remove-Item -LiteralPath $iconScript, $iconSource
     [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), $utf8)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'main.cjs'), (Join-Path $PSScriptRoot 'preload.cjs'), (Join-Path $PSScriptRoot 'release.json'), (Join-Path $root 'desktop/release-info.cjs'), (Join-Path $root 'desktop/sync-directory.cjs') -Destination $app
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'titlebar.css'), (Join-Path $PSScriptRoot 'settings.js') -Destination $web
+    Copy-Item -LiteralPath (Join-Path $root 'desktop/settings.css'), (Join-Path $root 'desktop/settings.js') -Destination $web
     & $rcedit $launcher --set-icon $icon --set-version-string FileDescription 'Gravilog' --set-version-string ProductName 'Gravilog' --set-version-string OriginalFilename 'Gravilog.exe' --set-file-version $version --set-product-version $version
     if ($LASTEXITCODE -ne 0) { throw 'Electron executable metadata update failed.' }
     Rename-Item -LiteralPath $launcher -NewName 'Gravilog.exe'

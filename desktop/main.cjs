@@ -4,6 +4,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { registerSyncDirectory } = require('./sync-directory.cjs');
 const { registerUpdate } = require('./update.cjs');
+const releaseNotes = require('./release-notes.json');
 
 const scheme = 'gravilog-preview';
 const host = 'app';
@@ -50,6 +51,8 @@ function showWindow() {
   const window = new BrowserWindow({
     title,
     show: false,
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 14, y: 12 },
     width: 1260,
     height: 860,
     minWidth: 800,
@@ -85,6 +88,11 @@ if (!app.requestSingleInstanceLock()) {
       const frame = event.senderFrame;
       if (!frame || frame.parent || frame.url !== entry || typeof dark !== 'boolean') return;
       nativeTheme.themeSource = dark ? 'dark' : 'light';
+    });
+    ipcMain.handle('gravilog-settings:version', event => {
+      const frame = event.senderFrame;
+      if (!frame || frame.parent || frame.url !== entry) throw new Error('Invalid settings request');
+      return { version: app.getVersion(), notes: releaseNotes };
     });
     registerSyncDirectory(entry, userData);
     registerUpdate(entry, showWindow);

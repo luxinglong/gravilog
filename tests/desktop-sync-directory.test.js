@@ -36,6 +36,8 @@ test('remembers the selected directory across restarts and refuses to write over
     const restarted = await setupDesktop(profile, directory);
     const restored = await restarted('restore');
     expect(restored.name).toBe(path.basename(directory));
+    expect(chosen.displayPath).toBe(await fs.realpath(directory));
+    expect(restored.displayPath).toBe(chosen.displayPath);
     expect(restored.id).not.toBe(chosen.id);
     const { data, revision } = await restarted('read', restored.id, 'diary.json');
     expect(data.toString()).toBe('{"doc":"first"}');

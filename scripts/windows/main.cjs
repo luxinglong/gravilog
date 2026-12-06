@@ -9,7 +9,7 @@ const appHost = 'gravilog://app';
 const entry = `${appHost}/index.html`;
 const webRoot = path.join(__dirname, 'web');
 const appIcon = path.join(__dirname, 'gravilog.ico');
-const titleBarHeight = 36;
+const titleBarHeight = 38;
 const contentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
@@ -151,7 +151,7 @@ if (!app.requestSingleInstanceLock()) {
       source.setTitleBarOverlay(titleBar(dark));
     });
     registerSettings();
-    registerSyncDirectory(entry, app.getPath('userData'), { showPath: true });
+    registerSyncDirectory(entry, app.getPath('userData'), { windows: true });
     window = createWindow();
   });
   app.on('window-all-closed', () => app.quit());

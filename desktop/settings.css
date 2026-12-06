@@ -1,8 +1,15 @@
-.windows-titlebar {
+.desktop-client {
+  --desktop-titlebar-height: max(38px, env(titlebar-area-height, 0px));
+  --desktop-controls-end: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+  --desktop-tools-top: calc(var(--desktop-titlebar-height) + 12px);
+}
+.desktop-client.macos-client { --desktop-controls-end: 0px; }
+
+.desktop-titlebar {
   color-scheme: light;
   display: flex;
   align-items: center;
-  flex: 0 0 36px;
+  flex: 0 0 var(--desktop-titlebar-height);
   position: relative;
   z-index: 901;
   background: #f6f5f3;
@@ -11,13 +18,13 @@
   -webkit-app-region: drag;
 }
 
-body.dark .windows-titlebar {
+body.dark .desktop-titlebar {
   color-scheme: dark;
   background: #181818;
   color: #f1efec;
 }
 
-.windows-titlebar-content {
+.desktop-titlebar-content {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -26,24 +33,26 @@ body.dark .windows-titlebar {
   padding: 0 8px 0 12px;
 }
 
-.windows-brand,
-.windows-profile-button {
+.macos-client .desktop-titlebar-content { padding-left: 86px; width: 100%; }
+
+.desktop-brand,
+.desktop-profile-button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   font: 600 13px var(--editor-font-family);
 }
 
-.windows-brand {
+.desktop-brand {
   white-space: nowrap;
 }
 
-.windows-brand img {
-  width: 24px;
-  height: 24px;
+.desktop-brand img {
+  width: 26px;
+  height: 26px;
 }
 
-.windows-profile-button {
+.desktop-profile-button {
   display: grid;
   place-items: center;
   width: 27px;
@@ -57,26 +66,26 @@ body.dark .windows-titlebar {
   -webkit-app-region: no-drag;
 }
 
-.windows-profile-button:hover {
+.desktop-profile-button:hover {
   background: color-mix(in srgb, currentColor 16%, transparent);
 }
 
-.windows-profile-button:focus-visible {
+.desktop-profile-button:focus-visible {
   outline: 2px solid #4988ca;
   outline-offset: 2px;
 }
 
-.windows-profile-button img {
+.desktop-profile-button img {
   width: 100%;
   height: 100%;
 }
 
-.windows-client :is(.mount-gate, .canvas-overlay, .presenter) {
-  top: 36px;
+.desktop-client :is(.mount-gate, .canvas-overlay, .presenter) {
+  top: var(--desktop-titlebar-height);
 }
 
-.windows-settings,
-.windows-profile-menu {
+.desktop-settings,
+.desktop-profile-menu {
   color-scheme: light;
   --settings-bg: #fff;
   --settings-text: #262524;
@@ -89,7 +98,7 @@ body.dark .windows-titlebar {
   border: 1px solid var(--settings-line);
 }
 
-.windows-settings {
+.desktop-settings {
   border-radius: 13px;
   box-shadow: 0 18px 64px #0003;
   width: min(520px, calc(100% - 40px));
@@ -100,7 +109,7 @@ body.dark .windows-titlebar {
   font-size: 14px;
 }
 
-body.dark :is(.windows-settings, .windows-profile-menu) {
+body.dark :is(.desktop-settings, .desktop-profile-menu) {
   color-scheme: dark;
   --settings-bg: #202020;
   --settings-text: #f1efec;
@@ -110,11 +119,11 @@ body.dark :is(.windows-settings, .windows-profile-menu) {
   --settings-hover: #393632;
 }
 
-.windows-settings::backdrop { background: #0005; }
+.desktop-settings::backdrop { background: #0005; }
 
-.windows-profile-menu {
+.desktop-profile-menu {
   position: fixed;
-  inset: 38px calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 8px) auto auto;
+  inset: calc(var(--desktop-titlebar-height) + 2px) calc(var(--desktop-controls-end) + 8px) auto auto;
   margin: 0;
   width: 202px;
   padding: 5px;
@@ -123,7 +132,7 @@ body.dark :is(.windows-settings, .windows-profile-menu) {
   font-size: 14px;
 }
 
-.windows-profile-heading {
+.desktop-profile-heading {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -132,13 +141,13 @@ body.dark :is(.windows-settings, .windows-profile-menu) {
   border-bottom: 1px solid var(--settings-line);
 }
 
-.windows-profile-name {
+.desktop-profile-name {
   min-width: 0;
   overflow-wrap: anywhere;
   font-weight: 600;
 }
 
-.windows-profile-menu button {
+.desktop-profile-menu button {
   display: block;
   width: 100%;
   padding: 7px 9px;
@@ -151,18 +160,18 @@ body.dark :is(.windows-settings, .windows-profile-menu) {
   cursor: pointer;
 }
 
-.windows-profile-menu button:hover, .windows-profile-menu button:focus-visible {
+.desktop-profile-menu button:hover, .desktop-profile-menu button:focus-visible {
   background: var(--settings-hover);
 }
 
-.windows-settings-header,
-.windows-setting-row {
+.desktop-settings-header,
+.desktop-setting-row {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.windows-settings-header {
+.desktop-settings-header {
   position: sticky;
   top: 0;
   justify-content: space-between;
@@ -172,27 +181,27 @@ body.dark :is(.windows-settings, .windows-profile-menu) {
   z-index: 1;
 }
 
-.windows-settings h1 { font-size: 20px; }
-.windows-settings h2 { margin-bottom: 10px; font-size: 14px; }
-.windows-settings section { padding: 16px 22px; }
-.windows-settings section + section { border-top: 1px solid var(--settings-line); }
+.desktop-settings h1 { font-size: 20px; }
+.desktop-settings h2 { margin-bottom: 10px; font-size: 14px; }
+.desktop-settings section { padding: 16px 22px; }
+.desktop-settings section + section { border-top: 1px solid var(--settings-line); }
 
-.windows-setting-copy {
+.desktop-setting-copy {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.windows-directory-label {
+.desktop-directory-label {
   display: block;
   margin-bottom: 3px;
   color: var(--settings-muted);
   font-size: 12px;
 }
 
-#windowsDirectoryName { user-select: text; }
+#desktopDirectoryName { user-select: text; }
 
-.windows-settings button {
+.desktop-settings button {
   flex-shrink: 0;
   padding: 6px 11px;
   min-height: 32px;
@@ -204,13 +213,13 @@ body.dark :is(.windows-settings, .windows-profile-menu) {
   cursor: pointer;
 }
 
-.windows-settings button:hover { background: var(--settings-hover); }
-.windows-settings button:disabled { opacity: .55; cursor: default; }
-.windows-settings button:focus-visible, .windows-settings summary:focus-visible { outline: 2px solid #4988ca; outline-offset: 2px; }
-.windows-settings button.windows-settings-close { font-size: 20px; line-height: 1; }
-.windows-setting-actions { display: flex; gap: 7px; }
+.desktop-settings button:hover { background: var(--settings-hover); }
+.desktop-settings button:disabled { opacity: .55; cursor: default; }
+.desktop-settings button:focus-visible, .desktop-settings summary:focus-visible { outline: 2px solid #4988ca; outline-offset: 2px; }
+.desktop-settings button.desktop-settings-close { font-size: 20px; line-height: 1; }
+.desktop-setting-actions { display: flex; gap: 7px; }
 
-.windows-avatar {
+.desktop-avatar {
   display: grid;
   place-items: center;
   width: 40px;
@@ -223,10 +232,10 @@ body.dark :is(.windows-settings, .windows-profile-menu) {
   overflow: hidden;
 }
 
-.windows-avatar img { width: 100%; height: 100%; }
-.windows-name-form { margin-top: 12px; }
-.windows-name-form label { display: block; margin-bottom: 4px; color: var(--settings-muted); }
-.windows-name-form input {
+.desktop-avatar img { width: 100%; height: 100%; }
+.desktop-name-form { margin-top: 12px; }
+.desktop-name-form label { display: block; margin-bottom: 4px; color: var(--settings-muted); }
+.desktop-name-form input {
   flex: 1;
   min-width: 0;
   min-height: 32px;
@@ -237,9 +246,26 @@ body.dark :is(.windows-settings, .windows-profile-menu) {
   background: var(--settings-bg);
   font: inherit;
 }
-.windows-settings p:empty { display: none; }
-.windows-settings p { margin-top: 8px; color: var(--settings-muted); font-size: 13px; line-height: 1.5; }
-#windowsUpdateDownload { margin-top: 9px; }
-.windows-settings details { margin-top: 12px; }
-.windows-settings summary { cursor: pointer; font-weight: 600; }
-.windows-settings ul { margin: 8px 0 0; padding-left: 22px; color: var(--settings-muted); line-height: 1.6; }
+.desktop-settings p:empty { display: none; }
+.desktop-settings p { margin-top: 8px; color: var(--settings-muted); font-size: 13px; line-height: 1.5; }
+#desktopUpdateDownload { margin-top: 9px; }
+.desktop-settings details { margin-top: 12px; }
+.desktop-settings summary { cursor: pointer; font-weight: 600; }
+.desktop-settings ul { margin: 8px 0 0; padding-left: 22px; color: var(--settings-muted); line-height: 1.6; }
+
+/* Reserve the same row for the calendar whether it is closed, open or pinned. */
+.desktop-client .fbar {
+  top: var(--desktop-tools-top);
+  left: 12px;
+  right: 116px;
+  width: max-content;
+  max-width: calc(100% - 128px);
+  margin-inline: auto;
+  transform: none;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.desktop-client .fbar > * { flex-shrink: 0; }
+.desktop-client .cal-trigger { top: var(--desktop-tools-top); }
+.desktop-client .sidebar { --cal-top: calc(var(--desktop-titlebar-height) + 64px); }
+.desktop-client .doc { padding-top: 68px; }

@@ -4,7 +4,7 @@ const { constants } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-function registerSyncDirectory(entry, profile, { showPath = false } = {}) {
+function registerSyncDirectory(entry, profile, { windows = false } = {}) {
   const settings = path.join(profile, 'sync-directory.json');
   let linked;
   let candidate;
@@ -50,7 +50,7 @@ function registerSyncDirectory(entry, profile, { showPath = false } = {}) {
   async function readRegular(file) {
     let handle;
     try {
-      const beforeOpen = showPath ? await fs.lstat(file) : null;
+      const beforeOpen = windows ? await fs.lstat(file) : null;
       if (beforeOpen && !beforeOpen.isFile()) throw new Error('Expected a regular diary file');
       handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       const opened = await handle.stat();
@@ -82,7 +82,7 @@ function registerSyncDirectory(entry, profile, { showPath = false } = {}) {
   }
 
   function describe(link) {
-    return { id: link.id, name: path.basename(link.root) || link.root, ...(showPath ? { displayPath: link.root } : {}) };
+    return { id: link.id, name: path.basename(link.root) || link.root, displayPath: link.root };
   }
 
   handle('restore', async () => {
@@ -103,7 +103,7 @@ function registerSyncDirectory(entry, profile, { showPath = false } = {}) {
     const sameDirectory = linked?.root === root;
     const data = await readRegular(path.join(root, 'diary.json'));
     candidate = { root, dev, ino, id: randomUUID() };
-    return { ...describe(candidate), existing: showPath ? !!data?.length : sameDirectory || data !== null };
+    return { ...describe(candidate), existing: windows ? !!data?.length : sameDirectory || data !== null };
   });
 
   handle('remember', async (_event, id) => {
@@ -131,7 +131,7 @@ function registerSyncDirectory(entry, profile, { showPath = false } = {}) {
   handle('read', async (_event, id, relative) => {
     const root = await activeRoot(id);
     const data = await readRegular(await filePath(root, relative, false));
-    if (showPath && relative === 'diary.json' && data?.length === 0) {
+    if (windows && relative === 'diary.json' && data?.length === 0) {
       return { data: null, revision: revision(data) };
     }
     return { data, revision: relative === 'diary.json' ? revision(data) : undefined };

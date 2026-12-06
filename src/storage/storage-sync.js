@@ -442,7 +442,7 @@ async function chooseAndMountFile(){
     setMountBusy(true);
     if(desktopDirectoryAPI){
       const link=await desktopDirectoryAPI.choose();
-      if(link&&desktopDirectoryAPI.legacyFallback){
+      if(link&&desktopDirectoryAPI.confirmCopyToEmpty){
         const copyExistingDiary=!link.existing&&snapshotHasContent(getLocalSnapshot());
         if(copyExistingDiary&&!confirm('这个目录里还没有日记。将当前日记保存到这个目录吗？'))return false;
         return await mountNativeLocation(link,{remember:true,initialize:!link.existing,protectLocal:true,copyExistingDiary});

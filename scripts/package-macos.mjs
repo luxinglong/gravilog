@@ -3,6 +3,7 @@ import { copyFile, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from '
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { packager } from '@electron/packager';
+import macIcon from '../desktop/mac-icon.cjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
@@ -46,7 +47,12 @@ try {
     html = html.replaceAll(cdn, `./vendor/${name}/`);
   }
   await cp(path.join(katex, 'dist', 'fonts'), path.join(web, 'vendor', 'katex', 'fonts'), { recursive: true });
+  html = html.replace('</head>', '<link rel="stylesheet" href="./settings.css"></head>')
+    .replace('</body>', '<script src="./settings.js"></script></body>');
   await writeFile(entry, html);
+  await Promise.all(['settings.css', 'settings.js'].map(file =>
+    copyFile(path.join(root, 'desktop', file), path.join(web, file))));
+  await writeFile(path.join(web, 'gravilog.png'), macIcon.getMacIcon(await readFile(path.join(root, 'desktop/Gravilog.icns'))));
 
   for (const file of ['main.cjs', 'sync-directory.cjs', 'sync-preload.cjs', 'update.cjs', 'release-info.cjs', 'release-notes.json']) {
     await copyFile(path.join(root, 'desktop', file), path.join(appSource, file));
