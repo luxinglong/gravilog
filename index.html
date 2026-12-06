@@ -25,7 +25,7 @@
 <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/languages/markdown.min.js"></script>
 <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/languages/plaintext.min.js"></script>
 <link rel="stylesheet" href="./src/canvas/excalidraw.bundle.css?v=20260528-excalidraw">
-<link rel="stylesheet" href="./src/styles/main.css?v=20260524-calendar-room">
+<link rel="stylesheet" href="./src/styles/main.css?v=0.2.5">
 </head>
 <body>
 <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
@@ -49,27 +49,36 @@
   <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M8 2.5v4"/><path d="M16 2.5v4"/><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="m15 4 5 5"/><path d="M14 5.5 8.5 11l-3-.5 8 8-.5-3L18.5 10"/><path d="M9 15 4 20"/></symbol>
 </svg>
-<button class="cal-trigger" id="calTrigger" data-action="toggle-calendar" aria-label="打开日历" title="打开日历">
+<button class="cal-trigger" id="calTrigger" data-action="toggle-calendar" aria-label="打开日历" aria-controls="calendarPanel" aria-expanded="false" title="打开日历">
   <svg><use href="#i-calendar"></use></svg><span class="mini-date" id="miniDate"></span>
 </button>
 <div class="main">
   <div class="doc-wrap" id="docWrap">
     <div class="doc gravity-flow" id="doc" contenteditable="true"></div>
   </div>
-  <div class="sidebar" id="calendarPanel">
-    <div class="cal-hd">
-      <div class="cal-nav">
-        <button data-action="calendar-prev">&#8249;</button>
-        <span class="cal-title" id="calTitle"></span>
-        <div class="cal-actions">
-          <button class="cal-today" data-action="calendar-today" title="回到今天" aria-label="回到今天">今</button>
-          <button class="cal-pin" id="calPin" data-action="toggle-calendar-pin" title="固定在右侧" aria-label="固定在右侧"><svg><use href="#i-pin"></use></svg></button>
-          <button data-action="calendar-next">&#8250;</button>
-        </div>
+  <section class="sidebar" id="calendarPanel" aria-label="写作日历" hidden>
+    <header class="cal-hd">
+      <h2 class="cal-title" id="calTitle"></h2>
+      <div class="cal-nav" role="group" aria-label="日期导航">
+        <button type="button" class="cal-icon" data-action="calendar-prev" title="上一页（Page Up）" aria-label="上一页">‹</button>
+        <button type="button" data-action="calendar-today" title="回到今天">今天</button>
+        <button type="button" class="cal-icon" data-action="calendar-next" title="下一页（Page Down）" aria-label="下一页">›</button>
+        <button type="button" class="cal-pin" id="calPin" data-action="toggle-calendar-pin" title="固定在右侧" aria-label="固定在右侧" aria-pressed="false"><svg aria-hidden="true"><use href="#i-pin"></use></svg></button>
+        <button type="button" class="cal-icon" data-action="close-calendar" title="关闭日历（Esc）" aria-label="关闭日历">×</button>
       </div>
+    </header>
+    <div class="cal-views" role="group" aria-label="日历视图">
+      <button type="button" data-cal-view="day" title="日视图（1）" aria-keyshortcuts="1" aria-pressed="false">日</button>
+      <button type="button" data-cal-view="week" title="周视图（2）" aria-keyshortcuts="2" aria-pressed="false">周</button>
+      <button type="button" data-cal-view="month" title="月视图（3）" aria-keyshortcuts="3" aria-pressed="true">月</button>
+      <button type="button" data-cal-view="year" title="年视图（4）" aria-keyshortcuts="4" aria-pressed="false">年</button>
     </div>
     <div class="cal-body" id="calBody"></div>
-  </div>
+    <div class="cal-details" aria-live="polite" aria-atomic="true">
+      <div><div class="cal-date" id="calDate"></div><div class="cal-lunar" id="calLunar"></div></div>
+      <span class="cal-record" id="calRecord"></span>
+    </div>
+  </section>
 </div>
 <div class="stor">
   <div class="stor-title">存储与同步</div>
@@ -212,19 +221,11 @@
 <div class="color-picker" id="textColorPicker">
   <div class="color-grid" id="textColors"></div>
 </div>
-<div class="todo-editor" id="todoEditor">
-  <input id="todoEditText" placeholder="事项内容" data-enter-action="save-todo-editor">
-  <select id="todoEditCategory"></select>
-  <div class="todo-editor-actions">
-    <button data-action="close-todo-editor">取消</button>
-    <button class="primary" data-action="save-todo-editor">保存</button>
-  </div>
-</div>
 <input type="file" id="imgPicker" accept="image/*" style="display:none" data-change-action="handle-image-input">
 <input type="file" id="importPicker" accept=".json" style="display:none" data-change-action="handle-import-input">
 
 <script src="./src/core/date-bootstrap.js?v=20260524-calendar-room"></script>
-<script src="./src/core/state-shell.js?v=20261206-native-appearance"></script>
+<script src="./src/core/state-shell.js?v=0.2.5"></script>
 <script src="./src/storage/schema.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/local-store.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/conflict.js?v=20260524-calendar-room"></script>
@@ -232,13 +233,13 @@
 <script src="./src/storage/native-sync.js?v=20261205"></script>
 <script src="./src/storage/file-store.js?v=20261205"></script>
 <script src="./src/canvas/excalidraw.bundle.js?v=20260528-excalidraw"></script>
-<script src="./src/editor/editor-richtext.js?v=20261205"></script>
+<script src="./src/editor/editor-richtext.js?v=0.2.5"></script>
 <script src="./src/presenter/presenter.js?v=20260524-calendar-room"></script>
 <script src="./src/ui/controls.js?v=20260524-calendar-room"></script>
 <script src="./src/canvas/canvas.js?v=20260528-excalidraw"></script>
-<script src="./src/storage/storage-sync.js?v=20261205"></script>
-<script src="./src/calendar/calendar.js?v=20260524-calendar-room"></script>
-<script src="./src/ui/events.js?v=20260524-calendar-room"></script>
+<script src="./src/storage/storage-sync.js?v=0.2.5"></script>
+<script src="./src/calendar/calendar.js?v=0.2.5"></script>
+<script src="./src/ui/events.js?v=0.2.5"></script>
 <script src="./src/ui/desktop-update.js?v=20261205"></script>
 <script src="./src/core/boot.js?v=20260524-calendar-room"></script>
 </body>

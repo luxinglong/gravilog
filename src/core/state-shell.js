@@ -1,12 +1,11 @@
 const STORAGE_KEY='diary_doc',DATES_KEY='diary_edit_dates',STATS_KEY='diary_daily_stats',TODOS_KEY='diary_calendar_todos',META_KEY='diary_meta',HANDLE_NAME_KEY='diary_file_name',PENDING_SYNC_KEY='diary_pending_sync',LAST_SYNC_KEY='diary_last_synced_snapshot',CONFLICT_BACKUP_KEY='diary_conflict_backup';
 const LOCAL_SAVE_DELAY=450;
 const FILE_WRITE_DELAY=5000;
-let calView='month',calYear=new Date().getFullYear(),calMonth=new Date().getMonth(),calWeekStart=getMon(new Date()),selectedDate=null,saveTimer=null,localSaveTimer=null;
+let saveTimer=null,localSaveTimer=null;
 let texDisplay=false,fileHandle=null,directoryHandle=null,storageMode='file',selImg=null,fileWritable=false,fileWritePromise=Promise.resolve(),fileWritePending=false,syncReady=false;
 let latestFileSnapshot=null,fileRetryTimer=null,mountConflict=null,localSaveErrorShown=false;
 let pendingCharDelta=0,pendingDateMark=false;
 let editorSavedRange=null;
-let activeTodoEdit=null,pendingTodoEditor=null;
 
 const DARK_KEY='diary_dark';
 const CAL_PIN_KEY='diary_calendar_pinned';
@@ -39,29 +38,35 @@ function updateMiniDate(){
 }
 function updateCalendarShell(){
   const trigger=document.getElementById('calTrigger'),pin=document.getElementById('calPin');
+  const panel=document.getElementById('calendarPanel');
   const pinned=document.body.classList.contains('calendar-pinned');
-  const open=document.body.classList.contains('calendar-open')||pinned;
-  if(trigger){
-    trigger.classList.toggle('active',open);
-    trigger.title=open&&!pinned?'收起日历':'打开日历';
-    trigger.setAttribute('aria-label',trigger.title);
-  }
-  if(pin){
-    pin.title=pinned?'取消固定':'固定在右侧';
-    pin.setAttribute('aria-label',pin.title);
-  }
+  const open=document.body.classList.contains('calendar-open');
+  panel.hidden=!open;
+  trigger.setAttribute('aria-expanded',String(open));
+  pin.title=pinned?'取消固定':'固定在右侧';
+  pin.setAttribute('aria-label',pin.title);
+  pin.setAttribute('aria-pressed',String(pinned));
 }
-function toggleCalendar(e){
-  if(e)e.stopPropagation();
-  if(document.body.classList.contains('calendar-pinned'))return;
-  document.body.classList.toggle('calendar-open');
+function openCalendar(){
+  document.body.classList.add('calendar-open');
   updateCalendarShell();
+  renderCal();
+  document.querySelector('#calendarPanel [data-cal-view][aria-pressed="true"]').focus();
+}
+function closeCalendar(restoreFocus=true){
+  if(document.body.classList.contains('calendar-pinned')){
+    document.body.classList.remove('calendar-pinned');
+    localStorage.setItem(CAL_PIN_KEY,'0');
+    queueGravityUI();
+  }
+  document.body.classList.remove('calendar-open');
+  updateCalendarShell();
+  if(restoreFocus)document.getElementById('calTrigger').focus();
 }
 function toggleCalendarPin(e){
   if(e)e.stopPropagation();
   const pinned=!document.body.classList.contains('calendar-pinned');
   document.body.classList.toggle('calendar-pinned',pinned);
-  document.body.classList.toggle('calendar-open',pinned);
   localStorage.setItem(CAL_PIN_KEY,pinned?'1':'0');
   updateCalendarShell();
   queueGravityUI();
@@ -75,10 +80,7 @@ function initCalendarShell(){
   if(panel)panel.addEventListener('click',e=>e.stopPropagation());
   document.addEventListener('click',()=>{
     if(document.body.classList.contains('calendar-pinned'))return;
-    if(document.body.classList.contains('calendar-open')){
-      document.body.classList.remove('calendar-open');
-      updateCalendarShell();
-    }
+    if(document.body.classList.contains('calendar-open'))closeCalendar(false);
   });
   setInterval(updateMiniDate,60000);
   updateCalendarShell();

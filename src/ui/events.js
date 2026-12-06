@@ -1,9 +1,10 @@
 const actionHandlers={
-  'toggle-calendar':event=>toggleCalendar(event),
-  'calendar-prev':()=>navPrev(),
+  'toggle-calendar':event=>{event.stopPropagation();openCalendar()},
+  'close-calendar':()=>closeCalendar(),
+  'calendar-prev':()=>turnCalendarPage(-1),
   'calendar-today':()=>goToday(),
   'toggle-calendar-pin':event=>toggleCalendarPin(event),
-  'calendar-next':()=>navNext(),
+  'calendar-next':()=>turnCalendarPage(1),
   'link-file':()=>linkFile(),
   'restore-calendar-from-cloud':()=>restoreCalendarFromCloud(),
   'export-file':()=>exportFile(),
@@ -44,9 +45,7 @@ const actionHandlers={
   'hide-table-dialog':()=>hideTableDlg(),
   'insert-table':()=>insertTable(),
   'hide-tex-input':()=>hideTexInput(),
-  'confirm-tex':()=>confirmTex(),
-  'close-todo-editor':()=>closeTodoEditor(),
-  'save-todo-editor':()=>saveTodoEditor()
+  'confirm-tex':()=>confirmTex()
 };
 
 const changeHandlers={

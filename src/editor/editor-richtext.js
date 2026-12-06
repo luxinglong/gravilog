@@ -552,7 +552,7 @@ function save(){
   clearTimeout(localSaveTimer);
   localSaveTimer=null;
   const snapshot=saveLocalDraft(true);
-  renderCal({animate:false});
+  renderCal();
   queueFileWrite(snapshot);
 }
 function scheduleLocalDraftSave(){
@@ -561,7 +561,7 @@ function scheduleLocalDraftSave(){
   localSaveTimer=setTimeout(()=>{
     localSaveTimer=null;
     latestFileSnapshot=saveLocalDraft(true,{normalize:false});
-    renderCal({animate:false});
+    renderCal();
   },LOCAL_SAVE_DELAY);
 }
 function saveLocalDraft(pending,options={}){
@@ -585,7 +585,6 @@ function saveLocalDraft(pending,options={}){
 }
 function showSt(s){const e=document.getElementById('st');e.textContent=s==='saving'?'...':'OK';if(s==='saved')setTimeout(()=>{e.textContent=''},1500)}
 function markDate(){const d=getDates();const t=todayStr();if(!d.includes(t)){d.push(t);saveDates(d)}}
-function markCalendarDate(s){const d=getDates();if(!d.includes(s)){d.push(s);saveDates(d)}}
 function writingLength(){return (doc.innerText||'').replace(/\s+/g,'').replace(/\u200b/g,'').length}
 function resetWritingBaseline(){lastWritingLen=writingLength()}
 function trackDailyWriting(){
@@ -604,22 +603,12 @@ function flushDailyWriting(){
     pendingCharDelta=0;
   }
 }
-function saveTodos(todos){
-  const snapshot={doc:doc.innerHTML,dates:getDates(),stats:getStats(),todos:normalizeTodos(todos),savedAt:new Date().toISOString()};
-  trySaveLocalSnapshot(snapshot);
-  setPendingSync(true);
-  latestFileSnapshot=snapshot;
-  renderCal();
-  queueFileWrite(latestFileSnapshot);
-}
 function addDailyChars(n){
   const stats=getStats(),t=todayStr();
   stats[t]=(stats[t]||0)+n;
   saveStats(stats);
   markDate();
 }
-function fmtAmt(n){return n>=1000?Math.floor(n/1000)+'k':String(n)}
-function statLevel(n){return n>=1200?4:n>=500?3:n>=120?2:n>0?1:0}
 
 // ===== Toolbar show/hide =====
 doc.addEventListener('focus',()=>document.getElementById('fbar').classList.add('show'));

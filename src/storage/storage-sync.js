@@ -507,7 +507,7 @@ async function restoreCalendarFromCloud(){
     };
     trySaveLocalSnapshot(snapshot);
     latestFileSnapshot=snapshot;
-    renderCal({animate:false});
+    renderCal();
     queueFileWrite(snapshot);
     setMountMsg('Calendar todos restored from the linked cloud file.');
     return true;
