@@ -2,8 +2,8 @@ const { test, expect } = require('@playwright/test');
 
 test.use({ timezoneId: 'Asia/Shanghai' });
 
-async function openDiary(page, snapshot) {
-  await page.clock.setFixedTime(new Date('2026-12-06T12:00:00+08:00'));
+async function openDiary(page, snapshot, time = '2026-12-06T12:00:00+08:00') {
+  if (time) await page.clock.setFixedTime(new Date(time));
   await page.goto('/index.html');
   await page.evaluate(data => {
     if (data) window.saveLocalSnapshot(data);
@@ -48,6 +48,84 @@ test('navigates all four views using the keyboard without moving focus into the 
   await page.keyboard.press('Escape');
   await expect(calendar).toBeHidden();
   await expect(trigger).toBeFocused();
+});
+
+test('shows the current hour and minute on a full-day scale with rest hours folded', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-06T14:36:05+08:00') });
+  await openDiary(page, undefined, null);
+  await page.getByRole('button', { name: '打开日历' }).click();
+  const calendar = page.getByRole('region', { name: '写作日历' });
+  await calendar.getByRole('button', { name: '日', exact: true }).click();
+  await expect(calendar.locator('time')).toHaveText('14:36');
+  await expect(calendar.locator('.cal-clock-hour')).toHaveText('下午 · 14:00–15:00');
+  await expect(calendar.locator('.cal-tick[data-active]')).toHaveText('14:00');
+  await expect(calendar.locator('.cal-rest .cal-track')).toBeHidden();
+  await expect(calendar.locator('.cal-track[data-start="6"] .cal-tick')).toHaveCount(18);
+  await expect(calendar.locator('.cal-day-end')).toHaveText('24:00');
+  const minuteLine = calendar.locator('.cal-track[data-current] .cal-now-line');
+  const position = () => minuteLine.evaluate(line => parseFloat(getComputedStyle(line).top));
+  const before = await position();
+  await page.clock.fastForward(60_000);
+  await expect(calendar.locator('time')).toHaveText('14:37');
+  expect(await position()).toBeGreaterThan(before);
+
+  await calendar.getByRole('button', { name: '上一页' }).click();
+  await expect(calendar.locator('time')).toBeHidden();
+  await expect(calendar.locator('.cal-clock-hour')).toHaveText('00:00–24:00');
+  await expect(calendar.locator('.cal-track[data-current]')).toHaveCount(0);
+});
+
+test('indicates the current hour overnight and locates it when the rest strip is opened', async ({ page }) => {
+  await openDiary(page, undefined, '2026-12-06T02:18:00+08:00');
+  await page.getByRole('button', { name: '打开日历' }).click();
+  const calendar = page.getByRole('region', { name: '写作日历' });
+  await calendar.getByRole('button', { name: '日', exact: true }).click();
+  await expect(calendar.locator('time')).toHaveText('02:18');
+  await expect(calendar.locator('.cal-clock-hour')).toHaveText('休息时段 · 02:00–03:00');
+  const rest = calendar.locator('.cal-rest');
+  await expect(rest).toHaveAttribute('data-current', '');
+  await expect(rest.locator('.cal-now-line')).toBeHidden();
+  await rest.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(rest.locator('.cal-now-line')).toBeVisible();
+  await expect(rest.locator('.cal-tick')).toHaveCount(6);
+  await expect(rest.locator('.cal-tick[data-active]')).toHaveText('02:00');
+  await expect(calendar.locator('.cal-track[data-start="6"] .cal-now-line')).toBeHidden();
+});
+
+test('opens and pins in the same right-side position without shifting or defocusing the editor', async ({ page }) => {
+  await page.setViewportSize({ width: 1700, height: 820 });
+  await openDiary(page);
+  const editor = page.locator('#doc');
+  await editor.evaluate(doc => {
+    for (let index = 0; index < 100; index++) doc.append(Object.assign(document.createElement('p'), { textContent: `日记 ${index}` }));
+    doc.focus();
+    getSelection().collapse(doc.children[20].firstChild, 2);
+    doc.scrollTop = 400;
+  });
+  const measure = () => editor.evaluate(doc => {
+    const { x, width } = doc.getBoundingClientRect();
+    return { x, width, scroll: doc.scrollTop, caret: getSelection().anchorOffset };
+  });
+  const before = await measure();
+  const calendar = page.getByRole('region', { name: '写作日历' });
+  await page.getByRole('button', { name: '打开日历' }).click();
+  const floating = await calendar.boundingBox();
+  expect(floating.x).toBeGreaterThan(before.x + before.width);
+  expect(floating.x + floating.width).toBe(1682);
+  expect(await measure()).toEqual(before);
+  await expect(editor).toBeFocused();
+
+  await calendar.getByRole('button', { name: '固定在右侧' }).click();
+  const pinned = await calendar.boundingBox();
+  expect([pinned.x, pinned.y, pinned.width]).toEqual([floating.x, floating.y, floating.width]);
+  expect(await measure()).toEqual(before);
+  await expect(editor).toBeFocused();
+  await page.reload();
+  await page.evaluate(() => window.unlockEditor());
+  await expect(calendar.getByRole('button', { name: '取消固定' })).toHaveAttribute('aria-pressed', 'true');
+  const restored = await calendar.boundingBox();
+  expect([restored.x, restored.y, restored.width]).toEqual([floating.x, floating.y, floating.width]);
 });
 
 test('separates writing marks and lunar details, and preserves legacy schedules', async ({ page }) => {

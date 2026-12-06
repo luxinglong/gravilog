@@ -8,6 +8,9 @@ const calendarLongDateFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric
 const calendarShortDateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' });
 const calendarLunarFormat = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { month: 'long', day: 'numeric' });
 const calendarNumberFormat = new Intl.NumberFormat('zh-CN');
+const calendarDayStages = [
+  [6, '休息时段'], [9, '清晨'], [12, '上午'], [14, '午间'], [18, '下午'], [20, '傍晚'], [24, '夜间'],
+];
 const calendarSolarFestivals = {
   '01-01': '元旦', '02-14': '情人节', '03-08': '妇女节', '05-01': '劳动节',
   '05-04': '青年节', '06-01': '儿童节', '10-01': '国庆节', '12-25': '圣诞节',
@@ -130,26 +133,88 @@ function calendarYearGrid(written) {
   return `<div class="cal-grid cal-year">${cells.join('')}</div>`;
 }
 
-function calendarDayView(record, entries, legacyOpen) {
-  const schedule = entries.slice().sort((a, b) => a.start - b.start).map(item => {
-    const time = minutes => [Math.floor(minutes / 60), minutes % 60]
-      .map(value => String(value).padStart(2, '0')).join(':');
-    return `<li><span>${time(item.start)}–${time(item.start + item.duration)}</span><span>${escHTML(item.text)}</span></li>`;
+function calendarTime(minutes) {
+  return [Math.floor(minutes / 60), minutes % 60].map(value => String(value).padStart(2, '0')).join(':');
+}
+
+function calendarDayTrack(start, end, labelEvery) {
+  const ticks = Array.from({ length: end - start }, (_, index) => {
+    const hour = index + start;
+    return `<div class="cal-tick" data-hour="${hour}"${hour % labelEvery === 0 ? ' data-major' : ''}>
+      <span>${calendarTime(hour * 60)}</span></div>`;
   });
-  return `<div class="cal-day" tabindex="-1"><p>${record}</p>${
+  return `<div class="cal-track" data-start="${start}" data-end="${end}" aria-hidden="true">
+    <span class="cal-hour-window"></span>${ticks.join('')}<span class="cal-now-line"></span>
+  </div>`;
+}
+
+function calendarDayView(entries, legacyOpen, restOpen) {
+  const schedule = entries.slice().sort((a, b) => a.start - b.start).map(item =>
+    `<li><span>${calendarTime(item.start)}–${calendarTime(item.start + item.duration)}</span><span>${escHTML(item.text)}</span></li>`);
+  return `<div class="cal-day" tabindex="-1">
+    <div class="cal-clock">
+      <div class="cal-clock-current"><span class="cal-clock-label"></span> <time></time></div>
+      <div class="cal-clock-hour"></div>
+    </div>
+    <section class="cal-timeline" aria-label="24 小时时间轴">
+      <details class="cal-rest"${restOpen ? ' open' : ''}>
+        <summary><span class="cal-rest-arrow" aria-hidden="true">›</span><strong>00:00–06:00</strong><span>休息时段</span></summary>
+        ${calendarDayTrack(0, 6, 1)}
+      </details>
+      ${calendarDayTrack(6, 24, 3)}
+      <div class="cal-day-end" aria-hidden="true">24:00</div>
+    </section>${
     schedule.length
       ? `<details class="cal-legacy"${legacyOpen ? ' open' : ''}><summary>旧日程（${schedule.length}）</summary><ul>${schedule.join('')}</ul></details>`
       : ''
   }</div>`;
 }
 
+function updateCalendarClock() {
+  if (calendarPanel.hidden || calView !== 'day') return;
+  const clock = calendarBody.querySelector('.cal-clock');
+  if (!clock) return;
+  const now = new Date();
+  const today = calendarBody.dataset.date === calendarDateKey(now);
+  const hour = now.getHours();
+  const minute = hour * 60 + now.getMinutes();
+  const clockKey = today ? String(minute) : '';
+  if (clock.dataset.minute === clockKey) return;
+  clock.dataset.minute = clockKey;
+
+  const time = clock.querySelector('time');
+  time.hidden = !today;
+  const timeText = today ? calendarTime(minute) : '';
+  time.dateTime = timeText;
+  time.textContent = timeText;
+  clock.querySelector('.cal-clock-label').textContent = today ? '现在' : '全天';
+  const stage = calendarDayStages.find(([end]) => hour < end)[1];
+  clock.querySelector('.cal-clock-hour').textContent = today
+    ? `${stage} · ${calendarTime(hour * 60)}–${calendarTime((hour + 1) * 60)}`
+    : '00:00–24:00';
+  calendarBody.querySelector('.cal-rest').toggleAttribute('data-current', today && hour < 6);
+
+  for (const track of calendarBody.querySelectorAll('.cal-track')) {
+    const start = Number(track.dataset.start);
+    const end = Number(track.dataset.end);
+    const active = today && hour >= start && hour < end;
+    track.toggleAttribute('data-current', active);
+    track.querySelector('[data-active]')?.removeAttribute('data-active');
+    if (active) {
+      track.querySelector(`[data-hour="${hour}"]`).setAttribute('data-active', '');
+      track.style.setProperty('--active-hour', hour - start);
+      track.style.setProperty('--exact-hour', minute / 60 - start);
+    }
+  }
+}
+
 function renderCal({ focus = false } = {}) {
   if (calendarPanel.hidden) return;
   const active = document.activeElement;
   const restoreFocus = calendarBody.contains(active);
-  const legacyOpen = calendarBody.dataset.date === calendarDateKey(calendarDate) &&
-    Boolean(calendarBody.querySelector('.cal-legacy[open]'));
   const selectedKey = calendarDateKey(calendarDate);
+  const sameDate = calendarBody.dataset.date === selectedKey;
+  const sameView = calendarBody.dataset.view === calView;
   const stats = getStats();
   const todos = getTodos();
   // Older diaries can contain date-only writing records. Schedule-only dates also used this list.
@@ -164,7 +229,9 @@ function renderCal({ focus = false } = {}) {
   let title = `${calendarDate.getFullYear()}年${calendarDate.getMonth() + 1}月`;
   if (calView === 'day') {
     title = calendarLongDateFormat.format(calendarDate);
-    calendarBody.innerHTML = calendarDayView(record, todos[selectedKey] || [], legacyOpen);
+    const legacyOpen = sameDate && Boolean(calendarBody.querySelector('.cal-legacy[open]'));
+    const restOpen = sameDate && Boolean(calendarBody.querySelector('.cal-rest[open]'));
+    calendarBody.innerHTML = calendarDayView(todos[selectedKey] || [], legacyOpen, restOpen);
   } else if (calView === 'year') {
     title = `${calendarDate.getFullYear()}年`;
     calendarBody.innerHTML = calendarYearGrid(written);
@@ -176,15 +243,19 @@ function renderCal({ focus = false } = {}) {
     calendarBody.innerHTML = calendarGrid(written, selectedKey);
   }
   calendarBody.dataset.date = selectedKey;
+  calendarBody.dataset.view = calView;
+  if (!sameView || (!sameDate && calView === 'day')) calendarBody.scrollTop = 0;
+  updateCalendarClock();
   document.getElementById('calTitle').textContent = title;
   for (const button of calendarViewButtons) {
     button.setAttribute('aria-pressed', String(button.dataset.calView === calView));
   }
   document.getElementById('calDate').textContent = calendarDateFormat.format(calendarDate);
   document.getElementById('calLunar').textContent = calendarLunarDetails(calendarDate, selectedKey);
-  document.getElementById('calRecord').textContent = calView === 'day' ? '' : record;
+  document.getElementById('calRecord').textContent = record;
   if (focus || restoreFocus) {
-    const next = active.matches('.cal-legacy summary') && calendarBody.querySelector('.cal-legacy summary') ||
+    const summary = active?.matches('.cal-day summary') ? active.parentElement.className : '';
+    const next = (summary && calendarBody.querySelector(`.${summary} summary`)) ||
       calendarBody.querySelector('.cal-cell[aria-pressed="true"], .cal-day');
     next?.focus({ preventScroll: !(focus && calView !== 'day') });
   }
@@ -206,6 +277,9 @@ calendarPanel.addEventListener('click', event => {
   if (calView === 'year') calView = 'month';
   renderCal({ focus: true });
 });
+
+setInterval(updateCalendarClock, 15000);
+document.addEventListener('visibilitychange', updateCalendarClock);
 
 calendarPanel.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;

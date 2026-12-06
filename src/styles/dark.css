@@ -61,7 +61,7 @@ body.dark .tex-input .ti-btns .ok{background:linear-gradient(135deg,var(--dark-a
 
 body.dark .sidebar{
   --cal-paper:#18181b;--cal-ink:#f0eef2;--cal-muted:#a9a5b3;
-  --cal-line:#37343c;--cal-accent:#c8baf0;--cal-fill:#362c4c;
+  --cal-line:#37343c;--cal-accent:#c8baf0;--cal-fill:#362c4c;--cal-rest:#222127;
   box-shadow:0 20px 60px rgba(0,0,0,.42);
 }
 body.dark .cal-trigger{background:rgba(18,18,18,.92);border-color:var(--dark-line);color:#c8d3df;box-shadow:0 18px 46px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.05)}

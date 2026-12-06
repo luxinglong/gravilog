@@ -47,17 +47,16 @@ function updateCalendarShell(){
   pin.setAttribute('aria-label',pin.title);
   pin.setAttribute('aria-pressed',String(pinned));
 }
-function openCalendar(){
+function openCalendar(focus){
   document.body.classList.add('calendar-open');
   updateCalendarShell();
   renderCal();
-  document.querySelector('#calendarPanel [data-cal-view][aria-pressed="true"]').focus();
+  if(focus)document.querySelector('#calendarPanel [data-cal-view][aria-pressed="true"]').focus({preventScroll:true});
 }
 function closeCalendar(restoreFocus=true){
   if(document.body.classList.contains('calendar-pinned')){
     document.body.classList.remove('calendar-pinned');
     localStorage.setItem(CAL_PIN_KEY,'0');
-    queueGravityUI();
   }
   document.body.classList.remove('calendar-open');
   updateCalendarShell();
@@ -69,7 +68,6 @@ function toggleCalendarPin(e){
   document.body.classList.toggle('calendar-pinned',pinned);
   localStorage.setItem(CAL_PIN_KEY,pinned?'1':'0');
   updateCalendarShell();
-  queueGravityUI();
 }
 function initCalendarShell(){
   updateMiniDate();
@@ -78,6 +76,11 @@ function initCalendarShell(){
   }
   const panel=document.getElementById('calendarPanel');
   if(panel)panel.addEventListener('click',e=>e.stopPropagation());
+  for(const button of [document.getElementById('calTrigger'),document.getElementById('calPin')]){
+    button.addEventListener('mousedown',event=>{
+      if(event.button===0&&document.activeElement===doc)event.preventDefault();
+    });
+  }
   document.addEventListener('click',()=>{
     if(document.body.classList.contains('calendar-pinned'))return;
     if(document.body.classList.contains('calendar-open'))closeCalendar(false);

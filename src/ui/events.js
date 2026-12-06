@@ -1,5 +1,5 @@
 const actionHandlers={
-  'toggle-calendar':event=>{event.stopPropagation();openCalendar()},
+  'toggle-calendar':event=>{event.stopPropagation();openCalendar(event.detail===0||document.activeElement!==doc)},
   'close-calendar':()=>closeCalendar(),
   'calendar-prev':()=>turnCalendarPage(-1),
   'calendar-today':()=>goToday(),
