@@ -1,9 +1,9 @@
 const desktopDirectoryAPI=window.desktopDiarySync;
 
-function nativeSyncDirectory({id,name}){
+function nativeSyncDirectory({id,name,displayPath}){
   let revision;
   const directory=(prefix='')=>({
-    id,name,kind:'directory',nativeSync:true,
+    id,name,displayPath,kind:'directory',nativeSync:true,
     async hasExternalChange(){return (await desktopDirectoryAPI.revision(id))!==revision},
     async getDirectoryHandle(child){return directory(prefix+child+'/')},
     async getFileHandle(child,{create=false}={}){
