@@ -10,14 +10,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$output = Join-Path $root 'dist'
 $compiler = (Resolve-Path -LiteralPath $InnoCompiler).Path
 $electron = (Resolve-Path -LiteralPath $ElectronZip).Path
 $rcedit = (Resolve-Path -LiteralPath $ResourceEditor).Path
 $katex = (Resolve-Path -LiteralPath $KatexArchive).Path
 $highlight = (Resolve-Path -LiteralPath $HighlightArchive).Path
 $canvasLicense = (Resolve-Path -LiteralPath $ExcalidrawLicense).Path
-$version = (Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
+$version = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'release.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
+$output = Join-Path $root "dist/windows-$version"
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 
 $stage = Join-Path $output ('windows-stage-' + [guid]::NewGuid().ToString('N'))
@@ -52,28 +52,31 @@ try {
     $html = [IO.File]::ReadAllText($htmlPath)
     $html = $html.Replace('https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/', './vendor/katex/')
     $html = $html.Replace('https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/', './vendor/highlight/')
-    $html = $html.Replace('</head>', '<script>window.EXCALIDRAW_ASSET_PATH = new URL("./vendor/excalidraw/", location.href).href;</script></head>')
+    $html = $html.Replace('</head>', '<link rel="stylesheet" href="./titlebar.css"><script>window.EXCALIDRAW_ASSET_PATH = new URL("./vendor/excalidraw/", location.href).href;</script></head>')
+    $html = $html.Replace('</body>', '<script src="./settings.js"></script></body>')
     [IO.File]::WriteAllText($htmlPath, $html, $utf8)
 
     $launcher = Join-Path $runtime 'electron.exe'
     $icon = Join-Path $app 'gravilog.ico'
-    $symbol = Join-Path $web 'src/assets/symbol-dark.svg'
+    $macIcon = Join-Path $root 'desktop/Gravilog.icns'
+    $webIcon = Join-Path $web 'gravilog.png'
     $iconProfile = Join-Path $stage 'icon-profile'
     $iconManifest = @{ name = 'gravilog-icon-builder'; main = 'build-icon.cjs' }
     $manifestPath = Join-Path $app 'package.json'
     [IO.File]::WriteAllText($manifestPath, ($iconManifest | ConvertTo-Json), $utf8)
     $iconScript = Join-Path $app 'build-icon.cjs'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'build-icon.cjs') -Destination $iconScript
-    $iconArgs = @(('--icon-svg="' + $symbol + '"'), ('--icon-ico="' + $icon + '"'), ('--user-data-dir="' + $iconProfile + '"'))
+    $iconArgs = @(('--icon-icns="' + $macIcon + '"'), ('--icon-ico="' + $icon + '"'), ('--icon-png="' + $webIcon + '"'), ('--user-data-dir="' + $iconProfile + '"'))
     $iconProcess = Start-Process -FilePath $launcher -ArgumentList $iconArgs -WindowStyle Hidden -PassThru
     if (!$iconProcess.WaitForExit(30000)) {
         $iconProcess.Kill()
         throw 'Icon generation timed out.'
     }
-    if ($iconProcess.ExitCode -ne 0 -or !(Test-Path -LiteralPath $icon)) { throw 'Icon generation failed.' }
+    if ($iconProcess.ExitCode -ne 0 -or !(Test-Path -LiteralPath $icon) -or !(Test-Path -LiteralPath $webIcon)) { throw 'Icon generation failed.' }
     Remove-Item -LiteralPath $iconScript
     [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), $utf8)
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'main.cjs') -Destination $app
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'main.cjs'), (Join-Path $PSScriptRoot 'preload.cjs'), (Join-Path $PSScriptRoot 'release.json'), (Join-Path $root 'desktop/release-info.cjs') -Destination $app
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'titlebar.css'), (Join-Path $PSScriptRoot 'settings.js') -Destination $web
     & $rcedit $launcher --set-icon $icon --set-version-string FileDescription 'Gravilog' --set-version-string ProductName 'Gravilog' --set-version-string OriginalFilename 'Gravilog.exe' --set-file-version $version --set-product-version $version
     if ($LASTEXITCODE -ne 0) { throw 'Electron executable metadata update failed.' }
     Rename-Item -LiteralPath $launcher -NewName 'Gravilog.exe'

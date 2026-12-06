@@ -38,11 +38,13 @@ macOS 客户端会记住你选定的同步目录，之后启动时自动连接�
 
 从 [GitHub Releases](https://github.com/luxinglong/gravilog/releases) 下载 `Gravilog-Setup-x64.exe`。
 
-双击 `Gravilog-Setup-x64.exe` 安装到当前用户，安装后从开始菜单打开 Gravilog。桌面版在自己的窗口中运行，内置 Electron、公式渲染和代码高亮资源，无需安装 Chrome 或 Node.js。程序、快捷方式和安装包使用原有的深色标志。启动页和 Web 标签页的标志随应用主题切换。
+双击 `Gravilog-Setup-x64.exe` 安装到当前用户，安装后从开始菜单打开 Gravilog。桌面版内置 Electron、公式渲染和代码高亮资源。程序、快捷方式和安装包使用与 macOS 版相同的浅色图标。标题栏和窗口控制按钮随日间或夜间模式切换。
+
+点窗口顶部的「设置」可以选择本机头像、连接或更换日记同步目录、查看版本号和本次更新说明。检查更新只会查找 GitHub Releases 上的 Windows 正式版，发现新版本时可打开浏览器下载安装包。头像保存在当前 Windows 用户的 Gravilog 配置中。
 
 网页版和桌面版各自保存本地缓存。原先链接过 JSON 文件或同步目录时，可以在桌面版重新链接原位置。只保存在浏览器缓存中的内容，可以先在网页版导出 JSON，再在桌面版导入。
 
-重新打包前运行 `npm ci`。准备 Inno Setup 6.3 或以上的 `ISCC.exe`、Electron Windows x64 发行 ZIP、`rcedit-x64.exe`、`katex@0.16.10` 和 `@highlightjs/cdn-assets@11.9.0` 的 npm 发布归档，以及 Excalidraw 对应版本的 `LICENSE` 文件。运行 `scripts/windows/build.ps1` 并传入 `-InnoCompiler`、`-ElectronZip`、`-ResourceEditor`、`-KatexArchive`、`-HighlightArchive` 和 `-ExcalidrawLicense` 路径。安装包输出到 `dist/`。
+重新打包前运行 `npm ci`。准备 Inno Setup 6.3 或以上的 `ISCC.exe`、Electron Windows x64 发行 ZIP、`rcedit-x64.exe`、`katex@0.16.10` 和 `@highlightjs/cdn-assets@11.9.0` 的 npm 发布归档，以及 Excalidraw 对应版本的 `LICENSE` 文件。运行 `scripts/windows/build.ps1` 并传入 `-InnoCompiler`、`-ElectronZip`、`-ResourceEditor`、`-KatexArchive`、`-HighlightArchive` 和 `-ExcalidrawLicense` 路径。安装包输出到 `dist/windows-<版本>/`。
 
 ### Android 客户端
 

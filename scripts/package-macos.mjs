@@ -48,7 +48,7 @@ try {
   await cp(path.join(katex, 'dist', 'fonts'), path.join(web, 'vendor', 'katex', 'fonts'), { recursive: true });
   await writeFile(entry, html);
 
-  for (const file of ['main.cjs', 'sync-directory.cjs', 'sync-preload.cjs', 'update.cjs', 'release-notes.json']) {
+  for (const file of ['main.cjs', 'sync-directory.cjs', 'sync-preload.cjs', 'update.cjs', 'release-info.cjs', 'release-notes.json']) {
     await copyFile(path.join(root, 'desktop', file), path.join(appSource, file));
   }
   await writeFile(path.join(appSource, 'package.json'), JSON.stringify({

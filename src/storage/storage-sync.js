@@ -435,7 +435,7 @@ async function mountStartupFile(){
     setMountBusy(false);
   }
 }
-async function chooseAndMountFile(){
+async function chooseAndMountFile(selectedDirectory){
   if(!hasFSAP){setMountMsg('当前浏览器不支持文件系统 API，请使用 Chrome 或 Edge。',true);return false}
   try{
     setMountBusy(true);
@@ -445,7 +445,7 @@ async function chooseAndMountFile(){
     }
     if('showDirectoryPicker' in window){
       setMountMsg('请选择云盘同步目录。Gravilog 会在其中读写 diary.json 和 resources/。');
-      directoryHandle=await window.showDirectoryPicker();
+      directoryHandle=selectedDirectory||await window.showDirectoryPicker();
       storageMode='directory';
       fileHandle=null;
       setMountFileText('同步目录: '+directoryHandle.name);
@@ -462,7 +462,7 @@ async function chooseAndMountFile(){
     if(!ok){setMountMsg('需要授予读写权限才能进入编辑模式。',true);return false}
     const saved=await saveHandle();
     if(!saved){setMountMsg('浏览器未能保存文件链接，请确认通过 http://localhost 或 https 打开。',true);return false}
-    if(!await syncFromLinkedFile())return false;
+    if(!await syncFromLinkedFile({protectLocal:!!selectedDirectory}))return false;
     unlockEditor();
     return true;
   }catch(e){
@@ -522,20 +522,23 @@ async function restoreCalendarFromCloud(){
     setMountBusy(false);
   }
 }
-async function syncFromLinkedFile(){
+async function syncFromLinkedFile({protectLocal=false}={}){
   syncReady=false;
   if((!fileHandle&&!directoryHandle)||!fileWritable)return false;
   try{
     const remote=await readFileSnapshot();
     const local=getLocalSnapshot();
+    if(protectLocal&&snapshotHasContent(local)&&snapshotHasContent(remote)&&snapshotsDiffer(local,remote)){
+      showMountConflict(local,remote);
+      return false;
+    }
     const decision=decideMountSnapshot(local,remote);
     if(decision.action==='conflict'){
       showMountConflict(local,remote);
       return false;
     }
     const useLocal=decision.action==='local';
-    await applyMountedSnapshot(useLocal?local:remote,useLocal);
-    return true;
+    return await applyMountedSnapshot(useLocal?local:remote,useLocal);
   }catch(e){
     console.error('同步链接文件失败',e);
     fileWritable=false;
