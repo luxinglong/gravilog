@@ -22,6 +22,7 @@ function toggleDark(){
 function updateDarkBtn(){
   const btn=document.getElementById('darkBtn');
   const dark=document.body.classList.contains('dark');
+  window.gravilogAppearance?.setDark(dark);
   btn.title=dark?'切换到日间模式':'切换到夜间模式';
   btn.setAttribute('aria-label',btn.title);
   const symbol=`./src/assets/symbol-${dark?'dark':'light'}.svg?v=toolbar`;

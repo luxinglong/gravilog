@@ -1,5 +1,5 @@
 // ===== File Storage =====
-const hasFSAP='showOpenFilePicker' in window||'showDirectoryPicker' in window;
+const hasFSAP=!!desktopDirectoryAPI||'showOpenFilePicker' in window||'showDirectoryPicker' in window;
 function usingDirectoryStorage(){return storageMode==='directory'&&!!directoryHandle}
 async function ensureDirectoryDiaryHandle(create){
   if(!directoryHandle)return null;
@@ -43,7 +43,7 @@ function ensureCalendarRestoreButton(){
 function prepareMountGate(hasLast){
   const primary=document.getElementById('mountPrimary'),choose=document.getElementById('mountChoose');
   if(primary)primary.textContent=hasLast?'加载上次同步位置':'选择同步目录';
-  if(choose)choose.style.display='none';
+  if(choose)choose.style.display=hasLast&&desktopDirectoryAPI?'':'none';
   setConflictActions(false);
 }
 ensureCalendarRestoreButton();
@@ -65,16 +65,19 @@ function rememberConflictBackup(local,remote){
     else localStorage.removeItem(CONFLICT_BACKUP_KEY);
   }catch(e){}
 }
-function showMountConflict(local,remote){
-  mountConflict={local,remote};
-  rememberConflictBackup(local,remote);
+function lockEditorForSync(){
   syncReady=false;
   doc.setAttribute('contenteditable','false');
   document.getElementById('mountGate').classList.remove('hide');
   document.body.classList.add('mounting');
+}
+function showMountConflict(local,remote){
+  mountConflict={local,remote};
+  rememberConflictBackup(local,remote);
+  lockEditorForSync();
   setConflictActions(true);
   renderMergeConflict(local,remote);
-  setMountFileText('检测到本地未同步内容和云盘文件都发生过变化');
+  setMountFileText('本地草稿和同步文件的内容不同');
   setMountMsg('为避免多设备内容互相覆盖，已暂停自动同步。你可以在中间编辑合并版本，确认后写回云盘。',true);
 }
 function htmlBlocks(html){
@@ -156,7 +159,7 @@ async function confirmMergedConflict(){
       todos:mergeTodos(mountConflict.local,mountConflict.remote),
       savedAt:new Date().toISOString()
     };
-    await applyMountedSnapshot(snapshot,true);
+    if(!await applyMountedSnapshot(snapshot,true))return false;
     unlockEditor();
     return true;
   }catch(e){
@@ -179,11 +182,14 @@ async function applyMountedSnapshot(snapshot,writeBack){
   if(writeBack){
     setPendingSync(true);
     const wrote=await writeToHandle(snapshot);
-    if(!wrote)latestFileSnapshot=snapshot;
+    if(!wrote){latestFileSnapshot=snapshot;return false}
   }else{
+    latestFileSnapshot=null;
+    if(directoryHandle?.nativeSync)await desktopDirectoryAPI.clearDraft(directoryHandle.id);
     rememberSyncedSnapshot(snapshot);
     setPendingSync(false);
   }
+  return true;
 }
 async function resolveMountConflict(source){
   if(!mountConflict)return false;
@@ -191,7 +197,7 @@ async function resolveMountConflict(source){
     setMountBusy(true);
     const useLocal=source==='local';
     const snapshot=useLocal?mountConflict.local:mountConflict.remote;
-    await applyMountedSnapshot(snapshot,useLocal);
+    if(!await applyMountedSnapshot(snapshot,useLocal))return false;
     unlockEditor();
     return true;
   }catch(e){
@@ -203,6 +209,14 @@ async function resolveMountConflict(source){
   }
 }
 async function initStartupMount(){
+  if(desktopDirectoryAPI){
+    const gate=document.getElementById('mountGate');
+    gate.classList.add('checking');
+    setMountBusy(true);
+    try{await restoreNativeMount()}
+    finally{gate.classList.remove('checking');setMountBusy(false)}
+    return;
+  }
   const lastName=localStorage.getItem(HANDLE_NAME_KEY);
   prepareMountGate(!!lastName);
   setMountFileText(lastName?'正在检查上次同步文件: '+lastName:'正在检查同步文件记录...');
@@ -216,6 +230,61 @@ async function initStartupMount(){
     }
   },1800);
   try{await restoreHandle()}finally{clearTimeout(timer)}
+}
+async function restoreNativeMount(){
+  try{
+    const link=await desktopDirectoryAPI.restore();
+    if(link)return await mountNativeLocation(link);
+    prepareMountGate(false);
+    setMountFileText('选择包含 diary.json 的同步目录');
+    setMountMsg(localStorage.getItem(HANDLE_NAME_KEY)?'升级后请选择一次原同步目录，以后会自动连接。':'');
+    return false;
+  }catch(error){
+    console.error('无法恢复桌面同步设置',error);
+    prepareMountGate(false);
+    setMountMsg('无法读取同步设置，请重新选择目录。',true);
+    return false;
+  }
+}
+async function mountNativeLocation(link,{remember=false,initialize=false}={}){
+  lockEditorForSync();
+  directoryHandle=nativeSyncDirectory(link);
+  fileHandle=null;
+  storageMode='directory';
+  fileWritable=false;
+  prepareMountGate(true);
+  setMountFileText('正在检查同步目录：'+link.name);
+  setMountMsg('');
+  try{
+    const recoveryDraft=await desktopDirectoryAPI.readDraft(link.id);
+    const local=recoveryDraft||getLocalSnapshot();
+    let remote;
+    try{remote=await readFileSnapshot({reconcile:true})}
+    catch(error){
+      if(!initialize||error.name!=='NotFoundError'||snapshotHasContent(local)||hasPendingSync())throw error;
+      remote=createEmptySnapshot();
+      fileWritable=true;
+      if(!await writeToHandle(remote))return false;
+    }
+    if(remember)await desktopDirectoryAPI.remember(link.id);
+    fileWritable=true;
+    const different=snapshotsDiffer(local,remote);
+    const baseline=getLastSyncedSnapshot();
+    if(different&&(recoveryDraft||hasPendingSync()||snapshotHasContent(local)&&snapshotChangedSinceBaseline(local,baseline))){
+      showMountConflict(local,remote);
+      return false;
+    }
+    await applyMountedSnapshot(remote,false);
+    unlockEditor();
+    return true;
+  }catch(error){
+    console.error('桌面同步目录读取失败',error);
+    fileWritable=false;
+    updateStorStatus(false);
+    setMountFileText('同步目录：'+link.name);
+    setMountMsg('同步文件或画布资源暂不可用。请等云盘同步完成后重试，或重新选择原目录。',true);
+    return false;
+  }
 }
 async function restoreHandle(){
   if(!hasFSAP){
@@ -320,12 +389,22 @@ function updateStorStatus(ok){
   }
 }
 async function linkFile(){
+  if(desktopDirectoryAPI&&syncReady){
+    flushEditorDraft();
+    await fileWritePromise;
+    if(syncReady&&!hasPendingSync())await chooseAndMountFile();
+    return;
+  }
   await mountStartupFile();
 }
 async function mountStartupFile(){
   if(!hasFSAP){setMountMsg('当前浏览器不支持文件系统 API，请使用 Chrome 或 Edge。',true);return false}
   try{
     setMountBusy(true);
+    if(desktopDirectoryAPI){
+      if(directoryHandle)return await mountNativeLocation(directoryHandle);
+      return await chooseAndMountFile();
+    }
     setMountMsg((fileHandle||directoryHandle)?'正在恢复上次同步位置...':'请选择包含 diary.json 的同步目录。');
     if((fileHandle||directoryHandle)&&!fileWritable){
       const ok=await verifyHandle(true);
@@ -357,6 +436,10 @@ async function chooseAndMountFile(){
   if(!hasFSAP){setMountMsg('当前浏览器不支持文件系统 API，请使用 Chrome 或 Edge。',true);return false}
   try{
     setMountBusy(true);
+    if(desktopDirectoryAPI){
+      const link=await desktopDirectoryAPI.choose();
+      return link?await mountNativeLocation(link,{remember:true,initialize:!link.existing}):false;
+    }
     if('showDirectoryPicker' in window){
       setMountMsg('请选择云盘同步目录。Gravilog 会在其中读写 diary.json 和 resources/。');
       directoryHandle=await window.showDirectoryPicker();
@@ -389,8 +472,12 @@ async function chooseAndMountFile(){
     setMountBusy(false);
   }
 }
-async function readFileSnapshot(){
-  return usingDirectoryStorage()?readSnapshotFromDirectoryHandle(directoryHandle):readSnapshotFromHandle(fileHandle);
+async function readFileSnapshot({reconcile=false}={}){
+  if(!usingDirectoryStorage())return readSnapshotFromHandle(fileHandle);
+  const native=!!directoryHandle.nativeSync;
+  // A read for the calendar must not authorize overwriting a newer diary body.
+  const handle=native&&!reconcile?nativeSyncDirectory(directoryHandle):directoryHandle;
+  return readSnapshotFromDirectoryHandle(handle,{requireDiary:native});
 }
 async function restoreCalendarFromCloud(){
   if(!fileHandle&&!directoryHandle){
@@ -475,7 +562,7 @@ async function drainFileWrites(){
     latestFileSnapshot=null;
     const ok=await writeToHandle(snapshot);
     if(!ok){
-      latestFileSnapshot=snapshot;
+      latestFileSnapshot??=snapshot;
       scheduleFileRetry();
       break;
     }
@@ -494,6 +581,10 @@ async function writeToHandle(snapshot){
     const target=snapshot||getLocalSnapshot();
     if(usingDirectoryStorage())await writeSnapshotToDirectoryHandle(directoryHandle,target);
     else await writeSnapshotToHandle(fileHandle,target);
+    if(directoryHandle?.nativeSync){
+      try{await desktopDirectoryAPI.clearDraft(directoryHandle.id)}
+      catch(error){console.error('无法清理已同步的本地草稿',error)}
+    }
     rememberSyncedSnapshot(target);
     setPendingSync(false);
     updateStorStatus(true);
@@ -501,6 +592,23 @@ async function writeToHandle(snapshot){
     return true;
   }catch(e){
     console.error('写入失败',e);
+    if(directoryHandle?.nativeSync){
+      lockEditorForSync();
+      setPendingSync(true);
+      const draft=latestFileSnapshot||snapshot||getLocalSnapshot();
+      try{await desktopDirectoryAPI.saveDraft(directoryHandle.id,draft)}
+      catch(error){console.error('无法保存本地恢复草稿',error)}
+      if(e.name==='DiaryRevisionChanged'){
+        try{
+          showMountConflict(draft,await readFileSnapshot({reconcile:true}));
+          return false;
+        }catch(readError){console.error('无法读取更新后的同步文件',readError)}
+      }
+      fileWritable=false;
+      updateStorStatus(false);
+      setMountMsg('同步已暂停。请确认目录可用后重试。',true);
+      return false;
+    }
     if(e&&['NotAllowedError','SecurityError'].includes(e.name))fileWritable=false;
     setPendingSync(true);
     updateStorStatus(fileWritable);

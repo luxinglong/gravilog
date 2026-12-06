@@ -460,7 +460,7 @@ doc.addEventListener('input',e=>{
   trackDailyWriting();
   scheduleLocalDraftSave();
   showSt('saving');clearTimeout(saveTimer);
-  saveTimer=setTimeout(()=>{queueFileWrite(latestFileSnapshot);showSt('saved')},FILE_WRITE_DELAY);
+  saveTimer=setTimeout(()=>{saveTimer=null;queueFileWrite(latestFileSnapshot);showSt('saved')},FILE_WRITE_DELAY);
   if(activeCode){
     if(isDeleteInput(e)&&plainTextFromCode(activeCode)===''){
       restoreFenceFromCodeBlock(activeCode);
@@ -491,7 +491,7 @@ doc.addEventListener('click',e=>{
     unfoldBlock(folded);
   }
 });
-doc.addEventListener('blur',()=>{clearTimeout(saveTimer);save()});
+doc.addEventListener('blur',flushEditorDraft);
 doc.addEventListener('keydown',function(e){
   if(handleTableNavigation(e))return;
   if(e.key==='Enter'&&handleCodeEnter(e))return;
@@ -503,8 +503,14 @@ doc.addEventListener('keydown',function(e){
   if(e.key==='Enter'){handleMdEnter(e)}
   if(e.key==='Tab'){handleTab(e)}
 });
-window.addEventListener('beforeunload',()=>{clearTimeout(saveTimer);save()});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){clearTimeout(saveTimer);save()}});
+function flushEditorDraft(){
+  if(!syncReady||(!saveTimer&&!localSaveTimer&&!latestFileSnapshot))return;
+  clearTimeout(saveTimer);
+  saveTimer=null;
+  save();
+}
+window.addEventListener('beforeunload',flushEditorDraft);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushEditorDraft()});
 
 let hlTimer=null;
 function highlightCodeBlock(){
@@ -541,7 +547,10 @@ function syncTodoCheckboxState(root=doc){
 }
 
 function save(){
+  clearTimeout(saveTimer);
+  saveTimer=null;
   clearTimeout(localSaveTimer);
+  localSaveTimer=null;
   const snapshot=saveLocalDraft(true);
   renderCal({animate:false});
   queueFileWrite(snapshot);
@@ -550,6 +559,7 @@ function scheduleLocalDraftSave(){
   setPendingSync(true);
   clearTimeout(localSaveTimer);
   localSaveTimer=setTimeout(()=>{
+    localSaveTimer=null;
     latestFileSnapshot=saveLocalDraft(true,{normalize:false});
     renderCal({animate:false});
   },LOCAL_SAVE_DELAY);

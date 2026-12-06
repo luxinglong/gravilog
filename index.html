@@ -88,7 +88,7 @@
     <div class="mount-file" id="mountFile">正在检查上次同步文件...</div>
     <div class="mount-actions">
       <button class="primary" id="mountPrimary" data-action="mount-startup-file">加载上次同步位置</button>
-      <button id="mountChoose" data-action="choose-and-mount-file" style="display:none">选择目录</button>
+      <button id="mountChoose" data-action="choose-and-mount-file" style="display:none">重新选择目录</button>
     </div>
     <div class="mount-conflict" id="mountConflict">
       <button data-action="resolve-mount-conflict" data-source="remote">使用云盘版本</button>
@@ -224,20 +224,22 @@
 <input type="file" id="importPicker" accept=".json" style="display:none" data-change-action="handle-import-input">
 
 <script src="./src/core/date-bootstrap.js?v=20260524-calendar-room"></script>
-<script src="./src/core/state-shell.js?v=20261204-toolbar-icon"></script>
+<script src="./src/core/state-shell.js?v=20261206-native-appearance"></script>
 <script src="./src/storage/schema.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/local-store.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/conflict.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/indexed-db.js?v=20260524-calendar-room"></script>
-<script src="./src/storage/file-store.js?v=20260524-calendar-room"></script>
+<script src="./src/storage/native-sync.js?v=20261205"></script>
+<script src="./src/storage/file-store.js?v=20261205"></script>
 <script src="./src/canvas/excalidraw.bundle.js?v=20260528-excalidraw"></script>
-<script src="./src/editor/editor-richtext.js?v=20260524-calendar-room"></script>
+<script src="./src/editor/editor-richtext.js?v=20261205"></script>
 <script src="./src/presenter/presenter.js?v=20260524-calendar-room"></script>
 <script src="./src/ui/controls.js?v=20260524-calendar-room"></script>
 <script src="./src/canvas/canvas.js?v=20260528-excalidraw"></script>
-<script src="./src/storage/storage-sync.js?v=20260524-calendar-room"></script>
+<script src="./src/storage/storage-sync.js?v=20261205"></script>
 <script src="./src/calendar/calendar.js?v=20260524-calendar-room"></script>
 <script src="./src/ui/events.js?v=20260524-calendar-room"></script>
+<script src="./src/ui/desktop-update.js?v=20261205"></script>
 <script src="./src/core/boot.js?v=20260524-calendar-room"></script>
 </body>
 </html>

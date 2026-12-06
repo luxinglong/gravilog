@@ -65,18 +65,22 @@ async function fileStoreDataURLToBlob(data){
   return fetch(data).then(res=>res.blob());
 }
 
-async function readSnapshotFromDirectoryHandle(handle){
+async function readSnapshotFromDirectoryHandle(handle,{requireDiary=false}={}){
   if(!handle)return null;
   let diary;
   try{
     diary=await handle.getFileHandle('diary.json',{create:false});
   }catch(e){
-    if(e&&e.name==='NotFoundError')return createEmptySnapshot();
+    if(e&&e.name==='NotFoundError'&&!requireDiary)return createEmptySnapshot();
     throw e;
   }
   const text=await (await diary.getFile()).text();
-  if(!text.trim())return createEmptySnapshot();
-  const raw=await hydrateDirectorySnapshotAssets(JSON.parse(text),handle);
+  if(!text.trim()&&!requireDiary)return createEmptySnapshot();
+  const parsed=JSON.parse(text);
+  if(requireDiary&&!(parsed?.version===SNAPSHOT_VERSION_V2?Array.isArray(parsed.blocks):typeof parsed?.doc==='string')){
+    throw new Error('Invalid diary snapshot');
+  }
+  const raw=await hydrateDirectorySnapshotAssets(parsed,handle,requireDiary);
   return migrateSnapshot(raw,{sanitizeHTML:normalizeEditorHTML});
 }
 
@@ -87,7 +91,7 @@ async function writeSnapshotToDirectoryHandle(handle,snapshot){
   await cleanupOrphanCanvasResources(handle,externalized);
 }
 
-async function hydrateDirectorySnapshotAssets(raw,handle){
+async function hydrateDirectorySnapshotAssets(raw,handle,strict=false){
   if(!raw||raw.version!==SNAPSHOT_VERSION_V2||!raw.assets)return raw;
   const out=JSON.parse(JSON.stringify(raw));
   for(const [id,asset] of Object.entries(out.assets||{})){
@@ -95,9 +99,11 @@ async function hydrateDirectorySnapshotAssets(raw,handle){
     try{
       if(!asset.data&&asset.preview)asset.data=await fileStoreReadDataURL(handle,asset.preview);
       if(typeof asset.scene==='string')asset.scene=JSON.parse(await fileStoreReadText(handle,asset.scene));
+      if(strict&&(!asset.data||!asset.scene||typeof asset.scene!=='object'))throw new Error('Incomplete canvas resource');
       asset.mime=asset.mime||'image/png';
       asset.type='excalidraw';
     }catch(e){
+      if(strict)throw e;
       console.warn('Failed to load canvas resource',id,e);
     }
   }
@@ -109,7 +115,8 @@ async function externalizeDirectorySnapshotAssets(snapshot,handle){
   if(!out.assets||typeof out.assets!=='object')return out;
   for(const [id,asset] of Object.entries(out.assets)){
     if(!asset||asset.type!=='excalidraw')continue;
-    const folder=canvasAssetFolderName(id);
+    const baseFolder=canvasAssetFolderName(id);
+    const folder=handle.nativeSync?await handle.canvasResourceFolder(baseFolder,asset):baseFolder;
     const base='resources/'+folder;
     const previewPath=base+'/preview.png';
     const scenePath=base+'/scene.excalidraw.json';
@@ -126,6 +133,7 @@ async function externalizeDirectorySnapshotAssets(snapshot,handle){
       asset.scene=scenePath;
       delete asset.data;
     }catch(e){
+      if(handle.nativeSync)throw e;
       console.warn('Failed to externalize canvas resource',id,e);
     }
   }

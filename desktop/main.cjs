@@ -1,7 +1,9 @@
-const { app, BrowserWindow, dialog, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, shell } = require('electron');
 const { mkdirSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { registerSyncDirectory } = require('./sync-directory.cjs');
+const { registerUpdate } = require('./update.cjs');
 
 const scheme = 'gravilog-preview';
 const host = 'app';
@@ -42,18 +44,23 @@ function showWindow() {
   const existing = BrowserWindow.getAllWindows()[0];
   if (existing) {
     existing.show();
-    return;
+    return existing;
   }
 
   const window = new BrowserWindow({
     title,
+    show: false,
     width: 1260,
     height: 860,
     minWidth: 800,
     minHeight: 580,
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+    webPreferences: {
+      nodeIntegration: false, contextIsolation: true, sandbox: true,
+      preload: path.join(__dirname, 'sync-preload.cjs'),
+    },
   });
 
+  window.once('ready-to-show', () => window.show());
   window.on('page-title-updated', (event) => event.preventDefault());
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -66,6 +73,7 @@ function showWindow() {
   window.loadURL(entry).catch((error) => {
     dialog.showErrorBox('Gravilog', `无法加载编辑器。\n${error.message}`);
   });
+  return window;
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -73,6 +81,13 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', showWindow);
   app.whenReady().then(() => {
+    ipcMain.on('gravilog-appearance:set', (event, dark) => {
+      const frame = event.senderFrame;
+      if (!frame || frame.parent || frame.url !== entry || typeof dark !== 'boolean') return;
+      nativeTheme.themeSource = dark ? 'dark' : 'light';
+    });
+    registerSyncDirectory(entry, userData);
+    registerUpdate(entry, showWindow);
     protocol.handle(scheme, serveResource);
     app.on('activate', showWindow);
     showWindow();

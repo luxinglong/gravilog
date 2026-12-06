@@ -18,7 +18,10 @@ try {
   await mkdir(web, { recursive: true });
 
   const entry = path.join(web, 'index.html');
-  await cp(path.join(root, 'src'), path.join(web, 'src'), { recursive: true });
+  await cp(path.join(root, 'src'), path.join(web, 'src'), {
+    recursive: true,
+    filter: (source) => path.basename(source) !== '.DS_Store',
+  });
   let html = await readFile(path.join(root, 'index.html'), 'utf8');
   const resources = Array.from(html.matchAll(/(?:src|href)="(https:[^"]+)"/g), ([, url]) => url);
   for (const { cdn, directory, name, license } of [
@@ -45,7 +48,9 @@ try {
   await cp(path.join(katex, 'dist', 'fonts'), path.join(web, 'vendor', 'katex', 'fonts'), { recursive: true });
   await writeFile(entry, html);
 
-  await copyFile(path.join(root, 'desktop', 'main.cjs'), path.join(appSource, 'main.cjs'));
+  for (const file of ['main.cjs', 'sync-directory.cjs', 'sync-preload.cjs', 'update.cjs', 'release-notes.json']) {
+    await copyFile(path.join(root, 'desktop', file), path.join(appSource, file));
+  }
   await writeFile(path.join(appSource, 'package.json'), JSON.stringify({
     name: 'gravilog', productName: appName, version, main: 'main.cjs',
   }));
@@ -65,6 +70,10 @@ try {
   });
 
   const appBundle = path.join(appOutput, `${appName}.app`);
+  const helper = path.join(appBundle, 'Contents', 'Resources', 'gravilog-install-update');
+  execFileSync('swiftc', ['-O', '-parse-as-library', '-target', 'arm64-apple-macos12.0',
+    path.join(root, 'desktop', 'install-update.swift'), '-o', helper], { stdio: 'inherit' });
+  execFileSync('codesign', ['--force', '--sign', '-', helper]);
   execFileSync('codesign', ['--force', '--deep', '--sign', '-', appBundle], { stdio: 'inherit' });
   execFileSync('codesign', ['--verify', '--deep', '--strict', appBundle]);
 

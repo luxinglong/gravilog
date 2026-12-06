@@ -28,7 +28,11 @@ macOS 客户端、Windows 安装版和网页版共用编辑器、日历、Excali
 
 在 Apple 芯片 Mac 上，可以从 [GitHub Releases](https://github.com/luxinglong/gravilog/releases) 下载包含 macOS `.dmg` 的版本，也可以从源码打包。打开 `.dmg` 后把 `Gravilog` 拖进「应用程序」，再用 Finder、Dock 或 Spotlight 启动。仓库里的 `start-gravilog.command` 也会打开客户端。
 
-从 macOS 预览版升级时，客户端会沿用上次同步位置。首次从网页版切换时，在客户端中选择原来的同步目录即可读取 `diary.json` 和 `resources/`。
+macOS 客户端会记住你选定的同步目录，之后启动时自动连接。如果旧版尚未记住目录，升级后选择一次原目录即可继续使用其中的 `diary.json` 和 `resources/`。同步目录不可用、文件读取失败或存在未同步的本地草稿时，客户端会暂停并提示处理。
+
+从 0.2.2 起，可通过 macOS 菜单栏的「Gravilog → 检查更新…」检查 GitHub Releases 上适用于 Apple 芯片的新版。确认后客户端会下载安装包并进行校验，等当前日记同步完成后替换应用并重启。
+
+在「Gravilog → 本次更新…」可查看已安装版本的更新说明，离线时也能打开。
 
 ### Windows 安装版
 
@@ -245,7 +249,7 @@ npm run package:mac
 - `npm run lint` 会检查 JavaScript 语法。
 - `npm test` 会运行 Vitest 单元测试。
 - `npm run test:e2e` 会运行 Playwright 端到端测试，需要可用的浏览器环境。
-- 在 macOS 上运行 `npm ci` 后，`npm run package:mac` 会在 `dist/` 生成 Apple 芯片应用和 `.dmg`。
+- 在 macOS 上装好 Xcode 命令行工具并运行 `npm ci` 后，`npm run package:mac` 会在 `dist/` 生成 Apple 芯片应用和 `.dmg`。
 
 ## 重构状态
 
