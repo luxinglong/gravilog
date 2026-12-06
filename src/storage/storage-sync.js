@@ -1,4 +1,5 @@
 // ===== File Storage =====
+let pausedDirectorySave=null;
 const hasFSAP=!!desktopDirectoryAPI||'showOpenFilePicker' in window||'showDirectoryPicker' in window;
 function usingDirectoryStorage(){return storageMode==='directory'&&!!directoryHandle}
 async function ensureDirectoryDiaryHandle(create){
@@ -248,6 +249,7 @@ async function restoreNativeMount(){
   }
 }
 async function mountNativeLocation(link,{remember=false,initialize=false,protectLocal=false,copyExistingDiary=false}={}){
+  pausedDirectorySave=null;
   lockEditorForSync();
   directoryHandle=nativeSyncDirectory(link);
   fileHandle=null;
@@ -265,10 +267,18 @@ async function mountNativeLocation(link,{remember=false,initialize=false,protect
       if(!initialize||error.name!=='NotFoundError'||(!copyExistingDiary&&(snapshotHasContent(local)||hasPendingSync())))throw error;
       remote=copyExistingDiary?local:createEmptySnapshot();
       fileWritable=true;
-      if(!await writeToHandle(remote))return false;
+      if(!await writeToHandle(remote,{retrySave:false}))return false;
     }
     const different=snapshotsDiffer(local,remote);
     const baseline=getLastSyncedSnapshot();
+    if(different&&recoveryDraft&&!remember&&desktopDirectoryAPI.retrySave&&baseline&&
+      !snapshotChangedSinceBaseline(remote,baseline)){
+      fileWritable=true;
+      if(!await applyMountedSnapshot(local,true))return false;
+      latestFileSnapshot=null;
+      unlockEditor();
+      return true;
+    }
     const conflict=different&&(recoveryDraft||hasPendingSync()||snapshotHasContent(local)&&
       (protectLocal||snapshotChangedSinceBaseline(local,baseline)));
     if(conflict&&protectLocal)await desktopDirectoryAPI.saveDraft(link.id,local);
@@ -286,7 +296,8 @@ async function mountNativeLocation(link,{remember=false,initialize=false,protect
     fileWritable=false;
     updateStorStatus(false);
     setMountFileText('同步目录：'+link.name);
-    setMountMsg('同步文件或画布资源暂不可用。请等云盘同步完成后重试，或重新选择原目录。',true);
+    setMountMsg(error.name==='DiarySyncUnavailable'?error.message:
+      '同步文件或画布资源暂不可用。请等云盘同步完成后重试，或重新选择原目录。',true);
     return false;
   }
 }
@@ -406,6 +417,17 @@ async function mountStartupFile(){
   try{
     setMountBusy(true);
     if(desktopDirectoryAPI){
+      if(!syncReady&&fileWritePending)await fileWritePromise;
+      if(pausedDirectorySave?.directory===directoryHandle&&!mountConflict){
+        const {snapshot}=pausedDirectorySave;
+        setMountMsg('正在重试保存…');
+        fileWritable=true;
+        if(!await writeToHandle(snapshot))return false;
+        latestFileSnapshot=null;
+        pausedDirectorySave=null;
+        unlockEditor();
+        return true;
+      }
       if(directoryHandle?.nativeSync)return await mountNativeLocation(directoryHandle);
       if(!desktopDirectoryAPI.legacyFallback||(!directoryHandle&&!fileHandle))return await chooseAndMountFile();
     }
@@ -581,7 +603,7 @@ function scheduleFileRetry(){
   if(!syncReady||(!fileHandle&&!directoryHandle)||!fileWritable)return;
   fileRetryTimer=setTimeout(()=>queueFileWrite(),2000);
 }
-async function writeToHandle(snapshot){
+async function writeToHandle(snapshot,{retrySave=true}={}){
   if(!fileHandle&&!directoryHandle){setPendingSync(true);return false}
   try{
     const ok=fileWritable||await verifyHandle(false);
@@ -604,8 +626,12 @@ async function writeToHandle(snapshot){
       lockEditorForSync();
       setPendingSync(true);
       const draft=latestFileSnapshot||snapshot||getLocalSnapshot();
-      try{await desktopDirectoryAPI.saveDraft(directoryHandle.id,draft)}
-      catch(error){console.error('无法保存本地恢复草稿',error)}
+      pausedDirectorySave=null;
+      let draftSaved=false;
+      try{
+        await desktopDirectoryAPI.saveDraft(directoryHandle.id,draft);
+        draftSaved=true;
+      }catch(error){console.error('无法保存本地恢复草稿',error)}
       if(e.name==='DiaryRevisionChanged'){
         try{
           showMountConflict(draft,await readFileSnapshot({reconcile:true}));
@@ -614,7 +640,16 @@ async function writeToHandle(snapshot){
       }
       fileWritable=false;
       updateStorStatus(false);
-      setMountMsg('同步已暂停。请确认目录可用后重试。',true);
+      if(desktopDirectoryAPI.retrySave){
+        if(retrySave&&!mountConflict&&e.name!=='DiaryRevisionChanged'){
+          pausedDirectorySave={directory:directoryHandle,snapshot:draft};
+          document.getElementById('mountPrimary').textContent='重试保存';
+        }
+        const detail=e.name==='DiarySyncUnavailable'?e.message:'暂时无法写入同步日记。';
+        setMountMsg(detail+(draftSaved?' 未同步的内容已保存在本机草稿中。':' 未同步的内容仍在此窗口，请保持应用打开。'),true);
+      }else{
+        setMountMsg('同步已暂停。请确认目录可用后重试。',true);
+      }
       return false;
     }
     if(e&&['NotAllowedError','SecurityError'].includes(e.name))fileWritable=false;

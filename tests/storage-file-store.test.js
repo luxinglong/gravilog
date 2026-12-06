@@ -101,15 +101,9 @@ function loadContext() {
     Number,
     RegExp,
     console,
-    fetch: async (url) => {
-      const match = String(url).match(/^data:([^;,]+)?;base64,(.*)$/);
-      if (!match) throw new Error('Only data URLs are supported in this test fetch');
-      return {
-        async blob() {
-          return new Blob([Buffer.from(match[2], 'base64')], { type: match[1] || 'application/octet-stream' });
-        },
-      };
-    },
+    atob,
+    TextEncoder,
+    fetch: async () => { throw new Error('Content security policy blocks data URL fetches'); },
     normalizeEditorHTML: (html) => String(html || ''),
   };
   vm.createContext(context);
@@ -192,4 +186,12 @@ test('directory snapshot write removes orphaned canvas resource folders', async 
   });
 
   expect(resources.dirs.has('canvas_1')).toBe(false);
+});
+
+
+test('decodes percent-encoded image bytes without a network request', async () => {
+  const context = loadContext();
+  const image = context.fileStoreDataURLToBlob('data:image/png,%89PNG%00%FF');
+  expect(image.type).toBe('image/png');
+  expect(Array.from(new Uint8Array(await image.arrayBuffer()))).toEqual([137, 80, 78, 71, 0, 255]);
 });

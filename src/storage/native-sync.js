@@ -2,13 +2,17 @@ const desktopDirectoryAPI=window.desktopDiarySync;
 
 function nativeSyncDirectory({id,name,displayPath}){
   let revision;
+  function checked(result){
+    if(result?.error)throw new DOMException(result.error,'DiarySyncUnavailable');
+    return result;
+  }
   const directory=(prefix='')=>({
     id,name,displayPath,kind:'directory',nativeSync:true,
     async hasExternalChange(){return (await desktopDirectoryAPI.revision(id))!==revision},
     async getDirectoryHandle(child){return directory(prefix+child+'/')},
     async getFileHandle(child,{create=false}={}){
       const file=prefix+child;
-      const result=create?null:await desktopDirectoryAPI.read(id,file);
+      const result=create?null:checked(await desktopDirectoryAPI.read(id,file));
       if(file==='diary.json'&&result)revision=result.revision;
       if(result&&result.data===null)throw new DOMException('Diary file not found','NotFoundError');
       return {
@@ -22,7 +26,7 @@ function nativeSyncDirectory({id,name,displayPath}){
           return {
             async write(value){data=new Uint8Array(await new Blob([value]).arrayBuffer())},
             async close(){
-              const written=await desktopDirectoryAPI.write(id,file,data,revision);
+              const written=checked(await desktopDirectoryAPI.write(id,file,data,revision));
               if(written.changed)throw new DOMException('The diary changed on disk','DiaryRevisionChanged');
               if(file==='diary.json')revision=written.revision;
             }

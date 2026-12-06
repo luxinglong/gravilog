@@ -3,17 +3,54 @@ const { createHash, randomUUID } = require('node:crypto');
 const { constants } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { setTimeout: wait } = require('node:timers/promises');
+
+const temporaryWindowsErrors = new Set(['EBUSY', 'EACCES', 'EPERM', 'EAGAIN']);
+const windowsRetryDelays = [120, 300, 650, 1200];
 
 function registerSyncDirectory(entry, profile, { windows = false } = {}) {
   const settings = path.join(profile, 'sync-directory.json');
   let linked;
   let candidate;
 
+  async function withRetry(operation) {
+    for (const delay of windows ? windowsRetryDelays : []) {
+      try {
+        return await operation();
+      } catch (error) {
+        if (!temporaryWindowsErrors.has(error.code)) throw error;
+        await wait(delay);
+      }
+    }
+    return operation();
+  }
+
+  function explainFailure(error) {
+    const code = error.code;
+    let message;
+    if (code === 'EDIRCHANGED' || code === 'ENOENT') {
+      message = '同步目录已移动或当前不可访问。请检查 OneDrive 后重新打开原目录。';
+    } else if (code === 'ENOSPC') {
+      message = '电脑存储空间不足，无法写入日记。';
+    } else if (temporaryWindowsErrors.has(code)) {
+      message = '同步文件仍被占用或写入权限不足。请等待 OneDrive 同步完成，并关闭可能占用日记文件的程序。';
+    } else {
+      message = '无法访问同步文件。请检查 OneDrive 是否正在运行，并确认日记文件已下载到此设备。';
+    }
+    return /^E[A-Z]+$/.test(code || '') ? `${message}（${code}）` : message;
+  }
+
   function handle(action, operation) {
-    ipcMain.handle(`diary-sync:${action}`, (event, ...args) => {
+    ipcMain.handle(`diary-sync:${action}`, async (event, ...args) => {
       const frame = event.senderFrame;
       if (!frame || frame.parent || frame.url !== entry) throw new Error('Invalid sync request');
-      return operation(event, ...args);
+      try {
+        return await operation(event, ...args);
+      } catch (error) {
+        if (!windows || !['read', 'write'].includes(action)) throw error;
+        console.error(`Windows diary ${action} failed`, error);
+        return { error: explainFailure(error) };
+      }
     });
   }
 
@@ -25,9 +62,11 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
 
   async function activeRoot(id) {
     const link = selectedLink(id);
-    const stat = await fs.lstat(link.root);
-    if (await fs.realpath(link.root) !== link.root || !stat.isDirectory() || stat.dev !== link.dev || stat.ino !== link.ino) {
-      throw new Error('Sync directory has moved or been replaced');
+    const canonical = await withRetry(() => fs.realpath(link.root));
+    const stat = await withRetry(() => fs.lstat(link.root));
+    const samePath = windows ? canonical.toLowerCase() === link.root.toLowerCase() : canonical === link.root;
+    if (!samePath || !stat.isDirectory() || stat.dev !== link.dev || stat.ino !== link.ino) {
+      throw Object.assign(new Error('Sync directory has moved or been replaced'), { code: 'EDIRCHANGED' });
     }
     return link.root;
   }
@@ -47,15 +86,16 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
     return path.join(directory, parts.at(-1));
   }
 
-  async function readRegular(file) {
+  async function readRegularOnce(file) {
     let handle;
     try {
       const beforeOpen = windows ? await fs.lstat(file) : null;
       if (beforeOpen && !beforeOpen.isFile()) throw new Error('Expected a regular diary file');
       handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       const opened = await handle.stat();
-      if (!opened.isFile() || (beforeOpen && (beforeOpen.dev !== opened.dev || beforeOpen.ino !== opened.ino))) {
-        throw new Error('Expected a regular diary file');
+      if (!opened.isFile()) throw new Error('Expected a regular diary file');
+      if (beforeOpen && (beforeOpen.dev !== opened.dev || beforeOpen.ino !== opened.ino)) {
+        throw Object.assign(new Error('File changed while opening'), { code: 'EBUSY' });
       }
       return await handle.readFile();
     } catch (error) {
@@ -66,18 +106,28 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
     }
   }
 
+  function readRegular(file) {
+    return withRetry(() => readRegularOnce(file));
+  }
+
   function revision(data) {
     return data === null ? null : createHash('sha256').update(data).digest('hex');
   }
 
   async function atomicWrite(file, data, beforeRename) {
     const temp = path.join(path.dirname(file), `.gravilog-${randomUUID()}.tmp`);
+    let replaced = false;
     try {
       await fs.writeFile(temp, data, { flag: 'wx', mode: 0o600 });
-      if (beforeRename) await beforeRename();
-      await fs.rename(temp, file);
+      await withRetry(async () => {
+        if (beforeRename) await beforeRename();
+        await fs.rename(temp, file);
+      });
+      replaced = true;
     } finally {
-      await fs.rm(temp, { force: true });
+      if (!replaced) {
+        await fs.rm(temp, { force: true }).catch(error => console.warn('Unable to remove a sync temporary file', error));
+      }
     }
   }
 
@@ -151,7 +201,7 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
     let changed = false;
     const conflict = new Error('Diary changed');
     await atomicWrite(file, data, async () => {
-      if (relative === 'diary.json' && !await unchanged()) throw conflict;
+      if (!await unchanged()) throw conflict;
     }).catch(error => {
       if (error !== conflict) throw error;
       changed = true;

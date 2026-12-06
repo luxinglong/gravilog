@@ -61,8 +61,30 @@ async function fileStoreReadDataURL(root,path){
   });
 }
 
-async function fileStoreDataURLToBlob(data){
-  return fetch(data).then(res=>res.blob());
+function fileStoreDataURLToBlob(data){
+  const separator=data.indexOf(',');
+  if(separator<0)throw new Error('Invalid canvas image data');
+  const header=data.slice(5,separator);
+  const payload=data.slice(separator+1);
+  const type=header.replace(/;base64$/i,'');
+  if(type!==header){
+    const decoded=atob(decodeURIComponent(payload));
+    return new Blob([Uint8Array.from(decoded,character=>character.charCodeAt(0))],{type});
+  }
+  const encoded=new TextEncoder().encode(payload);
+  let length=0;
+  for(let offset=0;offset<encoded.length;offset++){
+    if(encoded[offset]===37&&offset+2<encoded.length){
+      const hex=String.fromCharCode(encoded[offset+1],encoded[offset+2]);
+      if(/^[0-9a-f]{2}$/i.test(hex)){
+        encoded[length++]=parseInt(hex,16);
+        offset+=2;
+        continue;
+      }
+    }
+    encoded[length++]=encoded[offset];
+  }
+  return new Blob([encoded.subarray(0,length)],{type});
 }
 
 async function readSnapshotFromDirectoryHandle(handle,{requireDiary=false}={}){
@@ -123,7 +145,7 @@ async function externalizeDirectorySnapshotAssets(snapshot,handle){
     try{
       if(asset.data&&/^data:image\//i.test(asset.data)){
         const previewFile=await fileStoreGetFileByPath(handle,previewPath,true);
-        await fileStoreWriteBlob(previewFile,await fileStoreDataURLToBlob(asset.data));
+        await fileStoreWriteBlob(previewFile,fileStoreDataURLToBlob(asset.data));
       }
       if(asset.scene&&typeof asset.scene==='object'){
         const sceneFile=await fileStoreGetFileByPath(handle,scenePath,true);

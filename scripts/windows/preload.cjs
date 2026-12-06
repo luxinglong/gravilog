@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('gravilogAppearance', {
 contextBridge.exposeInMainWorld('desktopDiarySync', {
   legacyFallback: true,
   confirmCopyToEmpty: true,
+  retrySave: true,
   restore: () => ipcRenderer.invoke('diary-sync:restore'),
   choose: () => ipcRenderer.invoke('diary-sync:choose'),
   remember: id => ipcRenderer.invoke('diary-sync:remember', id),
