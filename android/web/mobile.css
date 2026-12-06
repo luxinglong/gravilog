@@ -1,0 +1,51 @@
+body.android-app {
+  height:100dvh;overflow:hidden;
+  --phone-bg:#fff;--phone-ink:#24232a;--phone-line:#e5e3e9;
+}
+body.android-app.dark { --phone-bg:#121212;--phone-ink:#eeeaf2;--phone-line:#393640; }
+.android-app .phone-header {
+  display:flex;align-items:center;gap:8px;padding:6px 12px;min-height:56px;
+  border-bottom:1px solid var(--phone-line);color:var(--phone-ink);background:var(--phone-bg);z-index:140;
+}
+.phone-heading { flex:1;min-width:0;font-weight:650;font-size:16px; }
+.phone-save { display:block;font-size:11px;font-weight:400;opacity:.78; }
+.phone-header button,.phone-files summary {
+  min-height:44px;padding:0 12px;border:1px solid var(--phone-line);border-radius:9px;
+  color:inherit;background:var(--phone-bg);font:inherit;font-size:14px;white-space:nowrap;
+}
+.phone-files { position:relative; }
+.phone-files summary { display:grid;place-items:center;list-style:none; }
+.phone-files summary::-webkit-details-marker { display:none; }
+.phone-files div {
+  position:absolute;right:0;top:calc(100% + 6px);display:grid;gap:4px;min-width:132px;
+  padding:6px;background:var(--phone-bg);border:1px solid var(--phone-line);border-radius:10px;
+}
+.android-app :is(.cal-trigger,.stor,#calPin) { display:none; }
+.android-app .main { position:relative;min-height:0; }
+.android-app .doc-wrap { padding:0 clamp(16px,4vw,32px); }
+.android-app .doc {
+  min-height:0;padding:20px 0 68px;font-size:16px;line-height:1.75;overscroll-behavior:contain;
+}
+.android-app .fbar {
+  position:relative;inset:auto;transform:none;flex-shrink:0;justify-content:flex-start;
+  width:100%;overflow-x:auto;overflow-y:hidden;border:0;border-top:1px solid var(--phone-line);
+  border-radius:0;background:var(--phone-bg);box-shadow:none;padding:2px 8px;scrollbar-width:none;
+}
+.android-app .fbar > * { flex-shrink:0; }
+.android-app .fbar button,.android-app .fbar .split button { min-width:44px;height:44px; }
+.android-app .sidebar {
+  inset:8px 10px auto;position:absolute;max-height:calc(100% - 16px);width:auto;
+}
+.android-app .cal-views button,.android-app .cal-nav button,.android-app .cal-cell { min-height:44px; }
+.android-app .mount-panel { width:min(100%,680px); }
+.android-app .mount-gate { overflow:auto;padding:12px; }
+.android-app .mount-actions button { min-height:44px; }
+.android-app :is(.tex-input,.td-dlg-in) { max-width:calc(100vw - 24px); }
+@media (min-width:600px) {
+  .android-app .sidebar {
+    position:static;align-self:stretch;flex:0 0 clamp(254px,48vw,380px);
+    margin:8px 12px 8px 0;max-height:none;box-shadow:none;
+  }
+  .android-app .cal-body { flex:1; }
+  .android-app .doc-wrap { min-width:0; }
+}

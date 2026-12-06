@@ -44,6 +44,14 @@ macOS 客户端会记住你选定的同步目录，之后启动时自动连接�
 
 重新打包前运行 `npm ci`。准备 Inno Setup 6.3 或以上的 `ISCC.exe`、Electron Windows x64 发行 ZIP、`rcedit-x64.exe`、`katex@0.16.10` 和 `@highlightjs/cdn-assets@11.9.0` 的 npm 发布归档，以及 Excalidraw 对应版本的 `LICENSE` 文件。运行 `scripts/windows/build.ps1` 并传入 `-InnoCompiler`、`-ElectronZip`、`-ResourceEditor`、`-KatexArchive`、`-HighlightArchive` 和 `-ExcalidrawLicense` 路径。安装包输出到 `dist/`。
 
+### Android 客户端
+
+从 [GitHub Releases](https://github.com/luxinglong/gravilog/releases/tag/v0.2.6-android) 下载 `Gravilog-0.2.6-android.apk`（Android 11 或以上）。Galaxy Z Fold7 和 Z Fold8 Ultra 的外屏可用单栏正文随手记，点顶部「日历」打开日历。展开到内屏后，正文和日历可并排显示。布局跟随应用窗口的可用宽度，分屏或调整显示大小后也会重新布局。
+
+日记自动保存在本机。「文件 → 导入日记 / 导出备份」用同桌面端兼容的 JSON 格式交换数据。导入会替换当前本机日记，可先导出备份。
+
+构建使用 JDK 17、Android SDK Platform 35、Build Tools 35.0.0 和 Node.js。运行 `npm ci`，再提供 `JAVA_HOME`、`ANDROID_HOME`、`GRAVILOG_ANDROID_KEYSTORE` 和 `GRAVILOG_ANDROID_KEY_PASSWORD`，用 `npm run package:android` 在 `dist/` 生成签名 APK。签名密钥的别名为 `gravilog`，后续更新同一应用时应沿用同一密钥。
+
 ### 网页版
 
 安装 Node.js 后，在项目目录运行：

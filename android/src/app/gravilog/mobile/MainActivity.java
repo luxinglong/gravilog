@@ -1,0 +1,206 @@
+package app.gravilog.mobile;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+
+public final class MainActivity extends Activity {
+    private static final String HOST = "appassets.androidplatform.net";
+    private static final String HOME = "https://" + HOST + "/app/index.html";
+    private static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            + "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; "
+            + "worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+    private static final int OPEN = 1, SAVE = 2;
+    private FrameLayout root;
+    private WebView web;
+    private ValueCallback<Uri[]> fileCallback;
+    private byte[] pendingExport;
+
+    @Override
+    public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().setDecorFitsSystemWindows(false);
+        root = new FrameLayout(this);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            view.setPadding(safe.left, safe.top, safe.right, Math.max(safe.bottom, ime.bottom));
+            return WindowInsets.CONSUMED;
+        });
+        web = new WebView(this);
+        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        setDark(false);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setBlockNetworkLoads(true);
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true);
+        }
+        web.addJavascriptInterface(new DiaryFiles(getFilesDir()), "GravilogDiary");
+        web.addJavascriptInterface(new DeviceUi(), "GravilogDevice");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                String path = uri.getPath();
+                if (!"https".equals(uri.getScheme()) || !HOST.equals(uri.getHost()) || uri.getPort() != -1
+                        || path == null || !path.startsWith("/app/") || path.contains("..") || path.contains("\\")) {
+                    return unavailable();
+                }
+                try {
+                    String mime = URLConnection.guessContentTypeFromName(path);
+                    if (path.endsWith(".js")) mime = "text/javascript";
+                    if (path.endsWith(".woff2")) mime = "font/woff2";
+                    if (path.endsWith(".svg")) mime = "image/svg+xml";
+                    return new WebResourceResponse(mime == null ? "application/octet-stream" : mime, "UTF-8",
+                            200, "OK", Map.of("Content-Security-Policy", CSP, "X-Content-Type-Options", "nosniff"),
+                            getAssets().open("web/" + path.substring("/app/".length())));
+                } catch (IOException error) {
+                    return unavailable();
+                }
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri url = request.getUrl();
+                if (request.isForMainFrame() && request.hasGesture() && !HOST.equals(url.getHost())
+                        && ("https".equals(url.getScheme()) || "http".equals(url.getScheme()))) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, url));
+                    } catch (ActivityNotFoundException ignored) {
+                        showMessage("没有可打开链接的应用");
+                    }
+                }
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                boolean image = String.join(",", params.getAcceptTypes()).contains("image");
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
+                try {
+                    startActivityForResult(intent, OPEN);
+                } catch (ActivityNotFoundException error) {
+                    fileCallback = null;
+                    callback.onReceiveValue(null);
+                }
+                return true;
+            }
+        });
+        web.loadUrl(HOME);
+    }
+
+    private static WebResourceResponse unavailable() {
+        return new WebResourceResponse("text/plain", "UTF-8", 404, "Not found", Map.of(),
+                new ByteArrayInputStream(new byte[0]));
+    }
+
+    private void setDark(boolean dark) {
+        root.setBackgroundColor(dark ? 0xff121212 : Color.WHITE);
+        WindowInsetsController controller = getWindow().getInsetsController();
+        if (controller != null) {
+            int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            controller.setSystemBarsAppearance(dark ? 0 : mask, mask);
+        }
+    }
+
+    private void showMessage(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    public final class DeviceUi {
+        @JavascriptInterface
+        public void setDarkMode(boolean dark) {
+            runOnUiThread(() -> setDark(dark));
+        }
+
+        @JavascriptInterface
+        public void exportBackup(String name, String json) {
+            if (!name.matches("diary_[0-9-]+\\.json")) return;
+            byte[] data = json.getBytes(StandardCharsets.UTF_8);
+            runOnUiThread(() -> {
+                if (pendingExport != null) return;
+                if (data.length > DiaryFiles.LIMIT) {
+                    showMessage("备份太大，无法导出");
+                    return;
+                }
+                pendingExport = data;
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
+                try {
+                    startActivityForResult(intent, SAVE);
+                } catch (ActivityNotFoundException error) {
+                    pendingExport = null;
+                    showMessage("无法打开系统文件选择器");
+                }
+            });
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if (request == OPEN && fileCallback != null) {
+            ValueCallback<Uri[]> callback = fileCallback;
+            fileCallback = null;
+            callback.onReceiveValue(uri == null ? null : new Uri[]{uri});
+        } else if (request == SAVE) {
+            byte[] bytes = pendingExport;
+            pendingExport = null;
+            if (uri == null || bytes == null) return;
+            new Thread(() -> {
+                String message;
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (out == null) throw new IOException("Cannot open export file");
+                    out.write(bytes);
+                    message = "已导出备份";
+                } catch (IOException | SecurityException error) {
+                    message = "备份导出失败";
+                }
+                String resultMessage = message;
+                runOnUiThread(() -> showMessage(resultMessage));
+            }).start();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (web != null) web.evaluateJavascript("window.flushEditorDraft && flushEditorDraft()", null);
+        super.onPause();
+    }
+
+    @Override
+    public void onBackPressed() {
+        web.evaluateJavascript("window.gravilogBack && gravilogBack()", closed -> {
+            if (!"true".equals(closed)) moveTaskToBack(true);
+        });
+    }
+}
