@@ -2,10 +2,11 @@ const STORAGE_KEY='diary_doc',DATES_KEY='diary_edit_dates',STATS_KEY='diary_dail
 const LOCAL_SAVE_DELAY=450;
 const FILE_WRITE_DELAY=5000;
 let saveTimer=null,localSaveTimer=null;
-let texDisplay=false,fileHandle=null,directoryHandle=null,storageMode='file',selImg=null,fileWritable=false,fileWritePromise=Promise.resolve(),fileWritePending=false,syncReady=false;
+let fileHandle=null,directoryHandle=null,storageMode='file',selImg=null,fileWritable=false,fileWritePromise=Promise.resolve(),fileWritePending=false,syncReady=false;
 let latestFileSnapshot=null,fileRetryTimer=null,mountConflict=null,localSaveErrorShown=false;
-let pendingCharDelta=0,pendingDateMark=false;
+const pendingWritingChars=new Map();
 let editorSavedRange=null;
+let editorReadOnly=false;
 
 const DARK_KEY='diary_dark';
 const CAL_PIN_KEY='diary_calendar_pinned';

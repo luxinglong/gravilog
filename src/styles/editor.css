@@ -58,6 +58,15 @@
 
 .doc span.hl{border-radius:2px;padding:1px 0}
 
+.doc ::highlight(diary-writing-day){background-color:#f7efd9}
+body.dark .doc ::highlight(diary-writing-day){background-color:#433c2c}
+.writing-date-tooltip{
+  position:fixed;z-index:150;pointer-events:none;
+  color:#767676;background:transparent;font-size:11px;
+  line-height:1.45;font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+body.dark .writing-date-tooltip{color:#999}
+
 .doc{scrollbar-width:thin;scrollbar-color:transparent transparent}
 .doc::-webkit-scrollbar{width:3px}
 .doc::-webkit-scrollbar-thumb{background:transparent;border-radius:3px}

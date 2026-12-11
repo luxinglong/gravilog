@@ -324,7 +324,7 @@ function pasteEditorContent(e,clipboard){
     handleCodePaste(inCode,text);
   }else if(text){
     e.preventDefault();
-    insertPlainEditorText(text);
+    insertDatedPaste(text);
     pushUndo();save();
   }
 }
@@ -350,42 +350,60 @@ doc.addEventListener('paste',function(e){
 });
 
 // ===== LaTeX Popup =====
-function showTexInput(display){
-  texDisplay=display;const inp=document.getElementById('texInput'),area=document.getElementById('texArea');
-  area.value='';document.getElementById('texPreview').innerHTML='';
-  const rect=doc.getBoundingClientRect();inp.style.top=Math.min(rect.top+60,window.innerHeight-220)+'px';inp.style.left=Math.max(20,rect.left+rect.width/2-180)+'px';
-  inp.classList.add('show');area.focus();
-}
-function hideTexInput(){document.getElementById('texInput').classList.remove('show');document.getElementById('texArea').value='';document.getElementById('texPreview').innerHTML=''}
-document.getElementById('texArea').addEventListener('input',function(){
-  if(typeof katex==='undefined')return;const pv=document.getElementById('texPreview');
-  try{katex.render(this.value,pv,{throwOnError:false,displayMode:texDisplay})}catch(e){pv.textContent=this.value}
-});
-function confirmTex(){
-  const src=document.getElementById('texArea').value.trim();if(!src)return;
-  const cls=texDisplay?'tex-display':'tex';
-  const html='<span class="'+cls+'" data-tex="'+escAttr(src)+'" contenteditable="false"></span>​';
-  doc.focus();document.execCommand('insertHTML',false,html);
-  // Render
-  const els=doc.querySelectorAll('.'+cls+'[data-tex="'+escAttr(src)+'"]');
-  const el=els[els.length-1];
-  if(el&&typeof katex!=='undefined'){try{katex.render(src,el,{throwOnError:false,displayMode:texDisplay})}catch(e){}}
-  pushUndo();hideTexInput();
+const texInput=document.getElementById('texInput');
+const texArea=document.getElementById('texArea');
+const texPreview=document.getElementById('texPreview');
+let editingTex=null;
+
+function updateTexPreview(){
+  renderTexSource(texPreview,texArea.value,editingTex.classList.contains('tex-display'));
 }
 function editTex(el){
-  const src=el.getAttribute('data-tex');if(!src)return;
-  texDisplay=el.classList.contains('tex-display');const inp=document.getElementById('texInput'),area=document.getElementById('texArea');
-  area.value=src;
-  if(typeof katex!=='undefined'){try{katex.render(src,document.getElementById('texPreview'),{throwOnError:false,displayMode:texDisplay})}catch(e){}}
-  const r=el.getBoundingClientRect();inp.style.top=Math.min(r.bottom+8,window.innerHeight-220)+'px';inp.style.left=Math.max(20,r.left)+'px';
-  inp.classList.add('show');area.focus();
-  const orig=confirmTex;
-  confirmTex=function(){
-    const ns=area.value.trim();if(!ns){hideTexInput();confirmTex=orig;return}
-    el.setAttribute('data-tex',ns);
-    if(typeof katex!=='undefined'){try{katex.render(ns,el,{throwOnError:false,displayMode:texDisplay})}catch(e){}}
-    hideTexInput();confirmTex=orig;save();
-  };
+  if(!doc.isContentEditable||!doc.contains(el)||el.closest('.folded-block'))return false;
+  if(editingTex===el){texArea.focus();return true}
+  editingTex=el;
+  texArea.value=el.dataset.tex;
+  updateTexPreview();
+  const rect=el.getBoundingClientRect();
+  texInput.classList.add('show');
+  texInput.style.top=Math.max(8,Math.min(rect.bottom+8,window.innerHeight-texInput.offsetHeight-8))+'px';
+  texInput.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-texInput.offsetWidth-8))+'px';
+  texArea.focus();
+  texArea.setSelectionRange(texArea.value.length,texArea.value.length);
+  return true;
 }
+function hideTexInput(){
+  const el=editingTex;
+  editingTex=null;
+  texInput.classList.remove('show');
+  texArea.value='';
+  texPreview.textContent='';
+  if(!el||!doc.isContentEditable||!doc.contains(el))return;
+  doc.focus();
+  const range=document.createRange();
+  range.setStartAfter(el);
+  range.collapse(true);
+  restoreSelection(range);
+  rememberEditorSelection();
+}
+function confirmTex(){
+  const el=editingTex;
+  if(!el||!doc.isContentEditable||!doc.contains(el)){hideTexInput();return}
+  const source=texArea.value.trim();
+  if(!source){texArea.focus();return}
+  if(source===el.dataset.tex){hideTexInput();return}
+  pushUndo();
+  el.dataset.tex=source;
+  renderTexSource(el,source,el.classList.contains('tex-display'));
+  hideTexInput();
+  pushUndo();
+  save();
+}
+texArea.addEventListener('input',updateTexPreview);
+texInput.addEventListener('keydown',e=>{
+  if(e.isComposing)return;
+  if(e.key==='Escape'){e.preventDefault();hideTexInput()}
+  if(e.target===texArea&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();confirmTex()}
+});
 function escAttr(s){return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function escHTML(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}

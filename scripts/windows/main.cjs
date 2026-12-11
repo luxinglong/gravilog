@@ -110,6 +110,7 @@ function createWindow() {
     titleBarOverlay: controls,
     webPreferences: {
       sandbox: true, contextIsolation: true, nodeIntegration: false,
+      spellcheck: false,
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });

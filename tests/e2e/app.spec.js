@@ -14,6 +14,91 @@ test('loads the editor shell without console errors', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('renders inline and display math with Tab after an opening delimiter', async ({ page }) => {
+  await page.goto('/index.html');
+  await page.evaluate(() => {
+    window.unlockEditor();
+    const editor = document.getElementById('doc');
+    editor.innerHTML = '<p>Before , after</p><p><br></p><p><br></p><p><br></p>';
+    getSelection().collapse(editor.firstElementChild.firstChild, 'Before '.length);
+  });
+
+  await page.keyboard.insertText('$x^2');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#doc .tex')).toHaveAttribute('data-tex', 'x^2');
+  await expect(page.locator('#doc .tex .katex')).toBeVisible();
+  await page.keyboard.insertText('!');
+  await expect(page.locator('#doc > p').first()).toHaveText(/!, after$/);
+
+  await page.locator('#doc > p').nth(1).click();
+  await page.keyboard.insertText('$$\\frac{1}{2}');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#doc .tex-display')).toHaveAttribute('data-tex', '\\frac{1}{2}');
+  await expect(page.locator('#doc .tex-display .katex-display')).toBeVisible();
+
+  await page.locator('#doc > p').nth(2).click();
+  await page.keyboard.insertText('$y^2$');
+  await expect(page.locator('#doc > p').nth(2).locator('.tex')).toHaveAttribute('data-tex', 'y^2');
+
+  await page.locator('#doc > p').nth(3).click();
+  await page.keyboard.insertText('$$z^2$$');
+  await expect(page.locator('#doc > p').nth(3).locator('.tex-display')).toHaveAttribute('data-tex', 'z^2');
+});
+
+test('edits rendered math by clicking its content or deleting next to it', async ({ page }) => {
+  await page.goto('/index.html');
+  await page.evaluate(() => {
+    window.unlockEditor();
+    const editor = document.getElementById('doc');
+    editor.innerHTML = '<p><span class="tex" contenteditable="false" data-tex="x+1"></span>\u200b</p>' +
+      '<p><span class="tex-display" contenteditable="false" data-tex="y+1"></span>\u200b</p>';
+    window.renderAllContent();
+    window.resetUndoHistory();
+  });
+
+  const inline = page.locator('#doc .tex');
+  const display = page.locator('#doc .tex-display');
+  const source = page.getByRole('textbox', { name: 'LaTeX 源码' });
+  await inline.locator('.katex-html .mord').first().click();
+  await expect(source).toHaveValue('x+1');
+  await source.fill('x+2');
+  await page.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(inline).toHaveAttribute('data-tex', 'x+1');
+
+  await page.evaluate(() => {
+    const editor = document.getElementById('doc');
+    const after = editor.querySelector('.tex-display').nextSibling;
+    getSelection().collapse(after, after.length);
+  });
+  await page.keyboard.press('Backspace');
+  await expect(source).toHaveValue('y+1');
+  await source.fill('y+2');
+  await source.press('Enter');
+  await expect(display).toHaveAttribute('data-tex', 'y+2');
+  await expect(display.locator('.katex-display')).toBeVisible();
+  await expect(inline).toHaveAttribute('data-tex', 'x+1');
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await expect(display).toHaveAttribute('data-tex', 'y+1');
+
+  await inline.evaluate((formula) => {
+    document.getElementById('doc').focus();
+    getSelection().collapse(formula.parentNode, 0);
+  });
+  await page.keyboard.press('Delete');
+  await expect(source).toHaveValue('x+1');
+  await source.press('Escape');
+  await expect(inline).toHaveAttribute('data-tex', 'x+1');
+
+  await inline.evaluate((formula) => {
+    const range = document.createRange();
+    range.selectNode(formula);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  });
+  await page.keyboard.press('Backspace');
+  await expect(inline).toHaveCount(0);
+});
+
 test('keeps diary blocks when cutting a section and pasting at the start', async ({ page }) => {
   await page.goto('/index.html');
   const result = await page.evaluate(() => {
@@ -248,6 +333,24 @@ test('removes code delete button and lets heading hashes adjust level', async ({
   expect(result.returnedToH2).toBe(true);
   expect(result.markdownText).toBe('# ');
   expect(result.offset).toBe(2);
+});
+
+test('inserts a paragraph above a first-line heading when Enter is pressed at its start', async ({ page }) => {
+  await page.goto('/index.html');
+  const editor = page.locator('#doc');
+  await editor.evaluate(el => {
+    window.unlockEditor();
+    el.innerHTML = '<h3><strong><span data-written-on="2026-12-11">\u200b首行标题</span></strong></h3><p>原正文</p>';
+    window.resetUndoHistory();
+    getSelection().collapse(el.querySelector('h3 span').firstChild, 1);
+  });
+
+  await page.keyboard.press('Enter');
+  await expect(editor.locator(':scope > :first-child')).toHaveJSProperty('tagName', 'P');
+  await expect(editor.locator('h3 strong [data-written-on="2026-12-11"]')).toHaveText(/首行标题$/);
+  await page.keyboard.insertText('新段落');
+  await expect(editor.locator(':scope > p')).toHaveText(['新段落', '原正文']);
+  await expect(editor.locator('h3')).toHaveText(/首行标题$/);
 });
 
 test('persists checked editor todo state through saved html', async ({ page }) => {

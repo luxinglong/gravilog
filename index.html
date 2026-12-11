@@ -25,7 +25,7 @@
 <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/languages/markdown.min.js"></script>
 <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/languages/plaintext.min.js"></script>
 <link rel="stylesheet" href="./src/canvas/excalidraw.bundle.css?v=20260528-excalidraw">
-<link rel="stylesheet" href="./src/styles/main.css?v=0.2.6">
+<link rel="stylesheet" href="./src/styles/main.css?v=writing-date-label">
 </head>
 <body>
 <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
@@ -199,6 +199,7 @@
 </div>
 
 <div class="img-modal" id="imgModal" data-action="close-image-modal"><img id="imgModalSrc" src=""></div>
+<div class="writing-date-tooltip" id="writingDateTooltip" role="tooltip" hidden></div>
 <div class="canvas-overlay" id="canvasOverlay" role="dialog" aria-modal="true" aria-label="Excalidraw canvas">
   <div id="canvasMount"></div>
 </div>
@@ -214,7 +215,7 @@
   <div class="presenter-stage" id="presenterStage"><canvas class="presenter-draw" id="presenterDraw"></canvas><div class="presenter-content" id="presenterContent"></div></div>
 </div>
 <div class="td-dlg" id="tdDlg"><div class="td-dlg-in"><h3>插入表格</h3><label>行数</label><input type="number" id="tRows" value="3" min="1" max="20"><label>列数</label><input type="number" id="tCols" value="3" min="1" max="10"><div class="td-dlg-b"><button data-action="hide-table-dialog">取消</button><button class="ok" data-action="insert-table">插入</button></div></div></div>
-<div class="tex-input" id="texInput"><textarea id="texArea" placeholder="输入 LaTeX，如 E=mc^2"></textarea><div class="ti-preview" id="texPreview"></div><div class="ti-btns"><button data-action="hide-tex-input">取消</button><button class="ok" data-action="confirm-tex">插入</button></div></div>
+<div class="tex-input" id="texInput" role="dialog" aria-label="编辑公式"><textarea id="texArea" aria-label="LaTeX 源码" placeholder="输入 LaTeX，如 E=mc^2"></textarea><div class="ti-preview" id="texPreview"></div><div class="ti-btns"><button data-action="hide-tex-input">取消</button><button class="ok" data-action="confirm-tex">保存</button></div></div>
 <div class="color-picker" id="hlPicker">
   <div class="color-grid" id="hlColors"></div>
 </div>
@@ -225,7 +226,7 @@
 <input type="file" id="importPicker" accept=".json" style="display:none" data-change-action="handle-import-input">
 
 <script src="./src/core/date-bootstrap.js?v=20260524-calendar-room"></script>
-<script src="./src/core/state-shell.js?v=0.2.6"></script>
+<script src="./src/core/state-shell.js?v=writing-dates"></script>
 <script src="./src/storage/schema.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/local-store.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/conflict.js?v=20260524-calendar-room"></script>
@@ -233,12 +234,13 @@
 <script src="./src/storage/native-sync.js?v=20261205"></script>
 <script src="./src/storage/file-store.js?v=20261205"></script>
 <script src="./src/canvas/excalidraw.bundle.js?v=20260528-excalidraw"></script>
-<script src="./src/editor/editor-richtext.js?v=0.2.5"></script>
+<script src="./src/editor/writing-dates.js?v=2"></script>
+<script src="./src/editor/editor-richtext.js?v=heading-enter"></script>
 <script src="./src/presenter/presenter.js?v=20260524-calendar-room"></script>
-<script src="./src/ui/controls.js?v=20260524-calendar-room"></script>
+<script src="./src/ui/controls.js?v=writing-dates"></script>
 <script src="./src/canvas/canvas.js?v=20260528-excalidraw"></script>
 <script src="./src/storage/storage-sync.js?v=0.2.5"></script>
-<script src="./src/calendar/calendar.js?v=0.2.6"></script>
+<script src="./src/calendar/calendar.js?v=writing-dates"></script>
 <script src="./src/ui/events.js?v=0.2.6"></script>
 <script src="./src/ui/desktop-update.js?v=20261205"></script>
 <script src="./src/core/boot.js?v=20260524-calendar-room"></script>

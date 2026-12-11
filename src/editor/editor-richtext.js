@@ -1,4 +1,5 @@
 
+const EDITOR_TEX_SELECTOR='.tex[data-tex],.tex-display[data-tex]';
 const CODE_LANGS=[
   ['plaintext','Text'],['python','Python'],['javascript','JavaScript'],['typescript','TypeScript'],
   ['java','Java'],['cpp','C++'],['csharp','C#'],['go','Go'],['rust','Rust'],['bash','Bash'],
@@ -322,10 +323,8 @@ function renderEditorBlock(root){
   if(!root)return;
   normalizeEditorTypography(root);
   syncTodoCheckboxState(root);
-  root.querySelectorAll('.tex,.tex-display').forEach(el=>{
-    const s=el.getAttribute('data-tex');
-    if(s&&typeof katex!=='undefined'){try{katex.render(s,el,{throwOnError:false,displayMode:el.classList.contains('tex-display')})}catch(e){}}
-  });
+  const formulas=root.matches(EDITOR_TEX_SELECTOR)?[root]:root.querySelectorAll(EDITOR_TEX_SELECTOR);
+  formulas.forEach(el=>renderTexSource(el,el.dataset.tex,el.classList.contains('tex-display')));
   const pres=root.matches&&root.matches('pre')?[root]:Array.from(root.querySelectorAll('pre'));
   pres.forEach(pre=>{
     ensureCodeBlock(pre);
@@ -425,6 +424,7 @@ function setBlocksFolded(blocks,folded){
   return target;
 }
 function toggleFoldSelection(){
+  if(editorReadOnly)return;
   restoreEditorSelection();
   let blocks=selectionFoldBlocks();
   if(!blocks.length){
@@ -485,6 +485,7 @@ doc.addEventListener('input',e=>{
   queueGravityUI();
 });
 doc.addEventListener('click',e=>{
+  if(editorReadOnly)return;
   const folded=e.target&&e.target.closest&&e.target.closest('.folded-block');
   if(folded&&doc.contains(folded)){
     e.preventDefault();
@@ -493,6 +494,7 @@ doc.addEventListener('click',e=>{
 });
 doc.addEventListener('blur',flushEditorDraft);
 doc.addEventListener('keydown',function(e){
+  if(e.key==='Tab'&&finishTexWithTab(e))return;
   if(handleTableNavigation(e))return;
   if(e.key==='Enter'&&handleCodeEnter(e))return;
   if((e.key==='Backspace'||e.key==='Delete')&&handleEmptyCodeBlockExit(e))return;
@@ -592,22 +594,16 @@ function trackDailyWriting(){
   const delta=len-lastWritingLen;
   lastWritingLen=len;
   if(delta>0){
-    pendingCharDelta+=delta;
-    pendingDateMark=true;
+    const date=todayStr();
+    pendingWritingChars.set(date,(pendingWritingChars.get(date)||0)+delta);
   }
 }
 function flushDailyWriting(){
-  if(pendingDateMark){markDate();pendingDateMark=false}
-  if(pendingCharDelta>0){
-    addDailyChars(pendingCharDelta);
-    pendingCharDelta=0;
-  }
-}
-function addDailyChars(n){
-  const stats=getStats(),t=todayStr();
-  stats[t]=(stats[t]||0)+n;
+  if(!pendingWritingChars.size)return;
+  const stats=getStats();
+  for(const [date,chars] of pendingWritingChars)stats[date]=(stats[date]||0)+chars;
   saveStats(stats);
-  markDate();
+  pendingWritingChars.clear();
 }
 
 // ===== Toolbar show/hide =====
@@ -619,15 +615,22 @@ doc.addEventListener('blur',()=>setTimeout(()=>{
 },200));
 
 // ===== Auto-render: LaTeX + Inline Markdown + Block Shortcuts =====
+function isAtMarkdownBlockStart(node,offset=0){
+  const block=getCursorBlock()||node.parentElement.closest('td,th')||doc;
+  const prefix=document.createRange();
+  prefix.selectNodeContents(block);
+  prefix.setEnd(node,offset);
+  return !prefix.toString().replace(/\u200b/g,'')&&!prefix.cloneContents().querySelector('img,br,table,hr,.tex,.tex-display');
+}
+
 function autoRenderCheck(){
   const s=window.getSelection();
-  if(!s.rangeCount)return;
+  if(!s.rangeCount||!s.isCollapsed||document.activeElement!==doc)return;
   let n=s.anchorNode;
   if(!n)return;
 
   // If inside a code block, skip
-  if(n.nodeType===1&&n.closest&&n.closest('pre'))return;
-  if(n.parentNode&&n.parentNode.closest&&n.parentNode.closest('pre'))return;
+  if(n.parentElement?.closest('pre,code,[contenteditable="false"]'))return;
 
   // Get the text node
   if(n.nodeType!==3)return;
@@ -643,11 +646,11 @@ function autoRenderCheck(){
 
   // Heading: # ~ ######
   const hm=before.match(/^(#{1,6})\s+$/);
-  if(hm){const rest=n.textContent.substring(hm[0].length);n.textContent=rest||'​';document.execCommand('formatBlock',false,'h'+hm[1].length);return}
+  if(hm&&isAtMarkdownBlockStart(n)){const rest=n.textContent.substring(hm[0].length);n.textContent=rest||'​';document.execCommand('formatBlock',false,'h'+hm[1].length);return}
 
   // Todo: - [ ] or - [x] (must check before unordered list)
   const tm=before.match(/^- \[([ xX])\]\s+$/);
-  if(tm){const checked=tm[1]!==' ';
+  if(tm&&isAtMarkdownBlockStart(n)){const checked=tm[1]!==' ';
     n.textContent='';
     const html='<div class="todo-item'+(checked?' checked':'')+'"><input type="checkbox"'+(checked?' checked':'')+'><span class="todo-text"><br></span></div>';
     document.execCommand('insertHTML',false,html);return;
@@ -657,7 +660,7 @@ function autoRenderCheck(){
   const li=n.parentNode&&n.parentNode.closest?n.parentNode.closest('li'):null;
   if(li){
     const tm2=before.match(/^\[([ xX])\]\s+$/);
-    if(tm2){const checked=tm2[1]!==' ';
+    if(tm2&&isAtMarkdownBlockStart(n)){const checked=tm2[1]!==' ';
       li.remove();
       const html='<div class="todo-item'+(checked?' checked':'')+'"><input type="checkbox"'+(checked?' checked':'')+'><span class="todo-text"><br></span></div>';
       document.execCommand('insertHTML',false,html);return;
@@ -665,13 +668,13 @@ function autoRenderCheck(){
   }
 
   // Unordered list: - or * (alone on line)
-  if(/^[-*]\s+$/.test(before)){insertList('ul',{markerNode:n,markerLength:before.length});return}
+  if(/^[-*]\s+$/.test(before)&&isAtMarkdownBlockStart(n)){insertList('ul',{markerNode:n,markerLength:before.length});return}
 
   // Ordered list: 1. (alone on line)
-  if(/^\d+\.\s+$/.test(before)){insertList('ol',{markerNode:n,markerLength:before.length});return}
+  if(/^\d+\.\s+$/.test(before)&&isAtMarkdownBlockStart(n)){insertList('ol',{markerNode:n,markerLength:before.length});return}
 
   // Blockquote: >
-  if(/^>\s+$/.test(before)){const rest=n.textContent.substring(before.length);n.textContent=rest||'​';document.execCommand('formatBlock',false,'blockquote');return}
+  if(/^>\s+$/.test(before)&&isAtMarkdownBlockStart(n)){const rest=n.textContent.substring(before.length);n.textContent=rest||'​';document.execCommand('formatBlock',false,'blockquote');return}
 
   // === Inline rendering ===
   // 1. Display math: $$...$$
@@ -736,6 +739,27 @@ function autoRenderCheck(){
   }
 }
 
+function finishTexWithTab(e){
+  if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.isComposing)return false;
+  const selection=window.getSelection();
+  const node=selection.anchorNode;
+  if(!selection.isCollapsed||node?.nodeType!==Node.TEXT_NODE||
+      !doc.contains(node)||node.parentElement.closest('pre,code,[contenteditable="false"]'))return false;
+  const end=selection.anchorOffset;
+  const match=node.data.slice(0,end).match(/(^|[^$\\])(\${1,2})((?:\\.|[^$\\\r\n])+)$/);
+  if(!match||!match[3].trim())return false;
+  e.preventDefault();
+  doRenderLatex(node,end-match[2].length-match[3].length,end,match[3],match[2]==='$$');
+  return true;
+}
+
+function renderTexSource(el,latex,display){
+  if(latex&&typeof katex!=='undefined'){
+    try{katex.render(latex,el,{throwOnError:false,displayMode:display});return}catch(e){}
+  }
+  el.textContent=latex;
+}
+
 function doRenderLatex(node,start,end,latex,display){
   const before=node.textContent.substring(0,start);
   const after=node.textContent.substring(end);
@@ -754,13 +778,11 @@ function doRenderLatex(node,start,end,latex,display){
   parent.insertBefore(af,node);
   parent.removeChild(node);
 
-  if(typeof katex!=='undefined'){
-    try{katex.render(latex,el,{throwOnError:false,displayMode:display})}catch(e){el.textContent=latex}
-  }
+  renderTexSource(el,latex,display);
 
   // Cursor into the after-text node so user can keep typing / press Enter
   const sel=window.getSelection();const range=document.createRange();
-  range.setStart(af,after?after.length:1);range.collapse(true);sel.removeAllRanges();sel.addRange(range);
+  range.setStart(af,after?0:1);range.collapse(true);sel.removeAllRanges();sel.addRange(range);
   pushUndo();save();
 }
 
@@ -877,20 +899,23 @@ function handleHeadingEnter(e){
   if(!isHeadingBlock(heading))return false;
   e.preventDefault();
   const sel=window.getSelection();
-  const offset=sel&&sel.rangeCount&&heading.contains(sel.anchorNode)?textOffsetInElement(heading,sel.anchorNode,sel.anchorOffset):heading.textContent.length;
-  const text=heading.textContent||'';
-  const before=text.slice(0,offset),after=text.slice(offset);
-  heading.textContent=before||'';
-  if(!heading.childNodes.length)heading.appendChild(document.createElement('br'));
+  const withinHeading=heading.contains(sel.anchorNode);
+  const hasContent=heading.textContent.replace(/\u200b/g,'').trim()||heading.querySelector('img,.tex,.tex-display');
   const p=document.createElement('p');
-  if(after)p.textContent=after;
-  else p.appendChild(document.createElement('br'));
-  heading.after(p);
-  const range=document.createRange();
-  if(after&&p.firstChild)range.setStart(p.firstChild,0);
-  else range.setStart(p,0);
-  range.collapse(true);
-  sel.removeAllRanges();sel.addRange(range);
+  if(withinHeading&&sel.isCollapsed&&hasContent&&isAtMarkdownBlockStart(sel.anchorNode,sel.anchorOffset)){
+    p.appendChild(document.createElement('br'));
+    heading.before(p);
+  }else{
+    const tail=document.createRange();
+    tail.selectNodeContents(heading);
+    if(withinHeading)tail.setStart(sel.anchorNode,sel.anchorOffset);
+    else tail.collapse(false);
+    p.appendChild(tail.extractContents());
+    if(!heading.textContent&&!heading.querySelector('br,img,.tex,.tex-display'))heading.replaceChildren(document.createElement('br'));
+    if(isEmptyParagraph(p)&&!p.querySelector('br'))p.replaceChildren(document.createElement('br'));
+    heading.after(p);
+  }
+  placeCursorInBlock(p);
   pushUndo();save();
   return true;
 }
@@ -911,12 +936,11 @@ function cursorOffsetInBlock(block){
 function restoreHeadingMarkdown(heading){
   if(!isHeadingBlock(heading)||!heading.parentNode)return false;
   const level=headingLevel(heading)||1;
-  const content=(heading.textContent||'').replace(/\u200b/g,'');
-  const text='#'.repeat(level)+(content?' '+content:' ');
   const p=document.createElement('p');
-  p.textContent=text;
+  p.append('#'.repeat(level)+' ');
+  if(heading.textContent.replace(/\u200b/g,'')||heading.querySelector('img,.tex,.tex-display'))p.append(...heading.childNodes);
   heading.replaceWith(p);
-  setCursorInText(p,text.length);
+  setCursorInText(p,p.textContent.length);
   pushUndo();save();
   return true;
 }
@@ -1195,7 +1219,7 @@ function handleMdEnter(e){
       const t=n.textContent;const off=s.anchorOffset;
       const before=t.substring(0,off);
       const clm=before.match(/^```(\w+)$/);
-      if(clm||/^```$/.test(before)){
+      if((clm||/^```$/.test(before))&&isAtMarkdownBlockStart(n)){
         e.preventDefault();
         const block=getCursorBlock();
         const lang=clm?clm[1]:'plaintext';
@@ -1401,10 +1425,16 @@ doc.addEventListener('click',function(e){
   hideCtxBars();
 
   const del=e.target.closest&&e.target.closest('.code-delete');
-  if(del&&doc.contains(del)){
+  if(!editorReadOnly&&del&&doc.contains(del)){
     e.preventDefault();
     e.stopPropagation();
     deleteCodeBlock(del.closest('pre'));
+    return;
+  }
+
+  const formula=e.target.closest(EDITOR_TEX_SELECTOR);
+  if(formula&&editTex(formula)){
+    e.preventDefault();
     return;
   }
 
@@ -1416,15 +1446,21 @@ doc.addEventListener('click',function(e){
     return;
   }
 
+  if(editorReadOnly){
+    if(e.target.closest('.todo-item input[type="checkbox"]'))e.preventDefault();
+    if(e.target.tagName==='IMG'){
+      document.getElementById('imgModalSrc').src=e.target.src;
+      document.getElementById('imgModal').classList.add('show');
+    }
+    return;
+  }
+
   // Image
   if(e.target.tagName==='IMG'){
     e.target.classList.add('sel-img');selImg=e.target;
     showImgBar(e.target);return;
   }
   doc.querySelectorAll('img.sel-img').forEach(i=>i.classList.remove('sel-img'));selImg=null;
-
-  // LaTeX click to edit
-  if(e.target.classList.contains('tex')||e.target.classList.contains('tex-display')){editTex(e.target);return}
 
   // Todo toggle
   const cb=e.target.closest('.todo-item input[type="checkbox"]');
@@ -1434,11 +1470,36 @@ doc.addEventListener('click',function(e){
   if(e.target.tagName==='IMG'&&e.detail===2){document.getElementById('imgModalSrc').src=e.target.src;document.getElementById('imgModal').classList.add('show');return}
 
 });
+doc.addEventListener('beforeinput',e=>{
+  if(e.defaultPrevented||e.isComposing||!e.cancelable||!/^deleteContent(Backward|Forward)$/.test(e.inputType))return;
+  const selection=window.getSelection();
+  if(!selection.rangeCount||!selection.isCollapsed)return;
+  const caret=selection.getRangeAt(0);
+  const anchor=caret.startContainer;
+  const element=anchor.nodeType===Node.ELEMENT_NODE?anchor:anchor.parentElement;
+  if(!doc.contains(element)||element.closest('pre,code,[contenteditable="false"]'))return;
+  const block=element.closest('p,div,li,td,th,blockquote,h1,h2,h3,h4,h5,h6')||doc;
+  const backward=e.inputType==='deleteContentBackward';
+  for(const formula of block.querySelectorAll(EDITOR_TEX_SELECTOR)){
+    const gap=document.createRange();
+    gap.selectNode(formula);
+    gap.collapse(!backward);
+    const side=caret.comparePoint(gap.startContainer,gap.startOffset);
+    if(backward?side>0:side<0)continue;
+    if(backward)gap.setEnd(anchor,caret.startOffset);
+    else gap.setStart(anchor,caret.startOffset);
+    const fragment=gap.cloneContents();
+    if(fragment.textContent.replace(/\u200b/g,'')||fragment.querySelector('br,img,input,hr,table,pre,.tex,.tex-display'))continue;
+    if(editTex(formula))e.preventDefault();
+    return;
+  }
+});
 doc.addEventListener('focusin',function(e){
   const td=e.target&&e.target.closest&&e.target.closest('td,th');
   if(td&&doc.contains(td))activeTableCell=td;
 });
 doc.addEventListener('contextmenu',function(e){
+  if(editorReadOnly)return;
   const td=e.target.closest&&e.target.closest('td,th');
   if(!td||!doc.contains(td))return;
   e.preventDefault();

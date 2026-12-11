@@ -47,7 +47,7 @@ body.dark .fbar .theme-sun{display:block}
 .ctx-submenu-panel{display:none;position:absolute;top:-5px;left:100%;min-width:132px;padding:5px;background:#fff;border:1px solid #e0e0e0;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:151}
 .ctx-submenu:hover>.ctx-submenu-panel,.ctx-submenu:focus-within>.ctx-submenu-panel{display:block}
 
-.tex-input{display:none;position:fixed;z-index:200;background:#fff;border:1px solid #e0e0e0;border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,0.12);padding:14px;width:360px}
+.tex-input{display:none;position:fixed;z-index:200;background:#fff;border:1px solid #e0e0e0;border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,0.12);padding:14px;width:min(360px,calc(100vw - 16px))}
 .tex-input.show{display:block}
 .tex-input textarea{width:100%;min-height:60px;border:1px solid #ddd;border-radius:6px;padding:8px;font-size:14px;font-family:monospace;outline:none;resize:vertical}
 .tex-input textarea:focus{border-color:#667eea}
