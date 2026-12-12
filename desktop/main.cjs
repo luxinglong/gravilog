@@ -4,6 +4,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { registerSyncDirectory } = require('./sync-directory.cjs');
 const { registerUpdate } = require('./update.cjs');
+const { registerEditorMenu } = require('./editor-menu.cjs');
 
 const scheme = 'gravilog-preview';
 const host = 'app';
@@ -87,6 +88,7 @@ if (!app.requestSingleInstanceLock()) {
       nativeTheme.themeSource = dark ? 'dark' : 'light';
     });
     registerSyncDirectory(entry, userData);
+    registerEditorMenu(entry);
     registerUpdate(entry, showWindow);
     protocol.handle(scheme, serveResource);
     app.on('activate', showWindow);

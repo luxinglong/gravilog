@@ -208,11 +208,12 @@ function updateCalendarClock() {
   }
 }
 
-function renderCal({ focus = false } = {}) {
+function renderCal({ focus = false, revealWriting = false } = {}) {
   if (calendarPanel.hidden) return;
   const active = document.activeElement;
   const restoreFocus = calendarBody.contains(active);
   const selectedKey = calendarDateKey(calendarDate);
+  highlightWritingDay(selectedKey, revealWriting);
   const sameDate = calendarBody.dataset.date === selectedKey;
   const sameView = calendarBody.dataset.view === calView;
   const stats = getStats();
@@ -221,6 +222,9 @@ function renderCal({ focus = false } = {}) {
   const written = new Set(getDates().filter(key => !todos[key]?.length));
   for (const [key, count] of Object.entries(stats)) {
     if (count > 0) written.add(key);
+  }
+  for (const run of doc.querySelectorAll(WRITTEN_TEXT)) {
+    if (run.textContent.trim()) written.add(run.dataset.writtenOn);
   }
   const record = stats[selectedKey] > 0
     ? `已记录 · ${calendarNumberFormat.format(stats[selectedKey])} 字`
@@ -261,6 +265,13 @@ function renderCal({ focus = false } = {}) {
   }
 }
 
+calendarPanel.addEventListener('mousedown', event => {
+  // Blurring the editor during a press would save and rebuild the clicked date before click runs.
+  if (event.button === 0 && document.activeElement === doc && event.target.closest('[data-cal-date]')) {
+    event.preventDefault();
+  }
+});
+
 calendarPanel.addEventListener('click', event => {
   const button = event.target.closest('[data-cal-view], [data-cal-date]');
   if (!button) return;
@@ -270,12 +281,14 @@ calendarPanel.addEventListener('click', event => {
     return;
   }
 
+  if (document.activeElement === doc) doc.blur();
   const [year, month, day] = button.dataset.calDate.split('-').map(Number);
   const date = new Date(calendarDate);
   date.setFullYear(year, month - 1, day);
   calendarDate = date;
+  const dateClicked = calView !== 'year';
   if (calView === 'year') calView = 'month';
-  renderCal({ focus: true });
+  renderCal({ focus: true, revealWriting: dateClicked });
 });
 
 setInterval(updateCalendarClock, 15000);

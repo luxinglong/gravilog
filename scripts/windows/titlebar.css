@@ -1,0 +1,245 @@
+.windows-titlebar {
+  color-scheme: light;
+  display: flex;
+  align-items: center;
+  flex: 0 0 36px;
+  position: relative;
+  z-index: 901;
+  background: #f6f5f3;
+  color: #262524;
+  padding-left: env(titlebar-area-x, 0px);
+  -webkit-app-region: drag;
+}
+
+body.dark .windows-titlebar {
+  color-scheme: dark;
+  background: #181818;
+  color: #f1efec;
+}
+
+.windows-titlebar-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: env(titlebar-area-width, 100%);
+  height: 100%;
+  padding: 0 8px 0 12px;
+}
+
+.windows-brand,
+.windows-profile-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 13px var(--editor-font-family);
+}
+
+.windows-brand {
+  white-space: nowrap;
+}
+
+.windows-brand img {
+  width: 24px;
+  height: 24px;
+}
+
+.windows-profile-button {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  border-radius: 50%;
+  overflow: hidden;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.windows-profile-button:hover {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.windows-profile-button:focus-visible {
+  outline: 2px solid #4988ca;
+  outline-offset: 2px;
+}
+
+.windows-profile-button img {
+  width: 100%;
+  height: 100%;
+}
+
+.windows-client :is(.mount-gate, .canvas-overlay, .presenter) {
+  top: 36px;
+}
+
+.windows-settings,
+.windows-profile-menu {
+  color-scheme: light;
+  --settings-bg: #fff;
+  --settings-text: #262524;
+  --settings-muted: #625f5a;
+  --settings-line: #e6e2dc;
+  --settings-control: #f6f5f3;
+  --settings-hover: #eeebe6;
+  color: var(--settings-text);
+  background: var(--settings-bg);
+  border: 1px solid var(--settings-line);
+}
+
+.windows-settings {
+  border-radius: 13px;
+  box-shadow: 0 18px 64px #0003;
+  width: min(520px, calc(100% - 40px));
+  max-height: calc(100dvh - 80px);
+  margin: auto;
+  overscroll-behavior: contain;
+  overflow: auto;
+  font-size: 14px;
+}
+
+body.dark :is(.windows-settings, .windows-profile-menu) {
+  color-scheme: dark;
+  --settings-bg: #202020;
+  --settings-text: #f1efec;
+  --settings-muted: #c3beb6;
+  --settings-line: #393734;
+  --settings-control: #292827;
+  --settings-hover: #393632;
+}
+
+.windows-settings::backdrop { background: #0005; }
+
+.windows-profile-menu {
+  position: fixed;
+  inset: 38px calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 8px) auto auto;
+  margin: 0;
+  width: 202px;
+  padding: 5px;
+  border-radius: 9px;
+  box-shadow: 0 10px 36px #0003;
+  font-size: 14px;
+}
+
+.windows-profile-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--settings-line);
+}
+
+.windows-profile-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.windows-profile-menu button {
+  display: block;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.windows-profile-menu button:hover, .windows-profile-menu button:focus-visible {
+  background: var(--settings-hover);
+}
+
+.windows-settings-header,
+.windows-setting-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.windows-settings-header {
+  position: sticky;
+  top: 0;
+  justify-content: space-between;
+  background: var(--settings-bg);
+  border-bottom: 1px solid var(--settings-line);
+  padding: 14px 22px;
+  z-index: 1;
+}
+
+.windows-settings h1 { font-size: 20px; }
+.windows-settings h2 { margin-bottom: 10px; font-size: 14px; }
+.windows-settings section { padding: 16px 22px; }
+.windows-settings section + section { border-top: 1px solid var(--settings-line); }
+
+.windows-setting-copy {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.windows-directory-label {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--settings-muted);
+  font-size: 12px;
+}
+
+#windowsDirectoryName { user-select: text; }
+
+.windows-settings button {
+  flex-shrink: 0;
+  padding: 6px 11px;
+  min-height: 32px;
+  border: 1px solid var(--settings-line);
+  border-radius: 6px;
+  background: var(--settings-control);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.windows-settings button:hover { background: var(--settings-hover); }
+.windows-settings button:disabled { opacity: .55; cursor: default; }
+.windows-settings button:focus-visible, .windows-settings summary:focus-visible { outline: 2px solid #4988ca; outline-offset: 2px; }
+.windows-settings button.windows-settings-close { font-size: 20px; line-height: 1; }
+.windows-setting-actions { display: flex; gap: 7px; }
+
+.windows-avatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  background: var(--settings-control);
+  color: var(--settings-muted);
+  border: 1px solid var(--settings-line);
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.windows-avatar img { width: 100%; height: 100%; }
+.windows-name-form { margin-top: 12px; }
+.windows-name-form label { display: block; margin-bottom: 4px; color: var(--settings-muted); }
+.windows-name-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 9px;
+  border: 1px solid var(--settings-line);
+  border-radius: 6px;
+  color: inherit;
+  background: var(--settings-bg);
+  font: inherit;
+}
+.windows-settings p:empty { display: none; }
+.windows-settings p { margin-top: 8px; color: var(--settings-muted); font-size: 13px; line-height: 1.5; }
+#windowsUpdateDownload { margin-top: 9px; }
+.windows-settings details { margin-top: 12px; }
+.windows-settings summary { cursor: pointer; font-weight: 600; }
+.windows-settings ul { margin: 8px 0 0; padding-left: 22px; color: var(--settings-muted); line-height: 1.6; }

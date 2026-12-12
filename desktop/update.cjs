@@ -8,43 +8,12 @@ const path = require('node:path');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { promisify } = require('node:util');
+const { fetchUpdate, selectUpdate } = require('./release-info.cjs');
 const releaseNotes = require('./release-notes.json');
 
 const exec = promisify(execFile);
-const repository = 'luxinglong/gravilog';
 const bundleId = 'com.luxinglong.gravilog.preview';
 const downloadHosts = new Set(['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
-
-function stableVersion(value) {
-  if (typeof value !== 'string' || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(value)) return null;
-  return value.split('.').map(Number);
-}
-
-function compareVersions(a, b) {
-  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-}
-
-function selectUpdate(releases, installed) {
-  const current = stableVersion(installed);
-  if (!current) throw new Error('Invalid installed version');
-  let selected = null;
-  for (const release of releases) {
-    if (release.draft || release.prerelease || !release.tag_name?.startsWith('v')) continue;
-    const version = release.tag_name.slice(1);
-    const parts = stableVersion(version);
-    if (!parts || compareVersions(parts, selected?.parts ?? current) <= 0) continue;
-    const filename = `Gravilog-${version}-mac-arm64.dmg`;
-    const url = `https://github.com/${repository}/releases/download/v${version}/${filename}`;
-    const asset = release.assets?.find(item => item.name === filename && item.browser_download_url === url);
-    if (!asset || asset.state !== 'uploaded') continue;
-    selected = { version, parts, url, size: asset.size, digest: asset.digest };
-  }
-  if (selected && (!/^sha256:[\da-f]{64}$/.test(selected.digest) ||
-      !Number.isSafeInteger(selected.size) || selected.size <= 0 || selected.size > 512 * 1024 * 1024)) {
-    throw new Error('Missing or invalid release checksum or file size');
-  }
-  return selected;
-}
 
 async function download(update, destination) {
   const signal = AbortSignal.timeout(20 * 60 * 1000);
@@ -162,11 +131,7 @@ function registerUpdate(entry, showWindow) {
     restartApproved = false;
     try {
       if (!prepared) {
-        const response = await net.fetch(`https://api.github.com/repos/${repository}/releases?per_page=30`, {
-          credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(15000),
-        });
-        if (!response.ok) throw new Error(`Release lookup failed (${response.status})`);
-        const update = selectUpdate(await response.json(), app.getVersion());
+        const update = await fetchUpdate(net, app.getVersion());
         if (!update) {
           await dialog.showMessageBox(window, { message: `当前为 v${app.getVersion()}，暂无可用更新。` });
           return false;

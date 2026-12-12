@@ -47,16 +47,20 @@ function prepareMountGate(hasLast){
   setConflictActions(false);
 }
 ensureCalendarRestoreButton();
+function updateEditorEditability(){
+  doc.setAttribute('contenteditable',String(syncReady&&!editorReadOnly));
+}
 function unlockEditor(){
   syncReady=true;
   mountConflict=null;
   setConflictActions(false);
   document.getElementById('mountGate').classList.add('hide');
   document.body.classList.remove('mounting');
-  doc.setAttribute('contenteditable','true');
+  updateEditorEditability();
   updateStorStatus(fileWritable);
   if(latestFileSnapshot)queueFileWrite();
-  doc.focus();
+  if(doc.isContentEditable)doc.focus();
+  notifyTaskChange();
 }
 function rememberConflictBackup(local,remote){
   try{
@@ -67,9 +71,10 @@ function rememberConflictBackup(local,remote){
 }
 function lockEditorForSync(){
   syncReady=false;
-  doc.setAttribute('contenteditable','false');
+  updateEditorEditability();
   document.getElementById('mountGate').classList.remove('hide');
   document.body.classList.add('mounting');
+  notifyTaskChange();
 }
 function showMountConflict(local,remote){
   mountConflict={local,remote};
@@ -83,6 +88,7 @@ function showMountConflict(local,remote){
 function htmlBlocks(html){
   const tpl=document.createElement('template');
   tpl.innerHTML=html||'';
+  tpl.content.querySelectorAll(TASK_METADATA).forEach(el=>el.remove());
   tpl.content.querySelectorAll('[contenteditable]').forEach(el=>el.removeAttribute('contenteditable'));
   tpl.content.querySelectorAll('input,select,textarea,button').forEach(el=>el.disabled=true);
   const nodes=Array.from(tpl.content.childNodes).filter(n=>n.nodeType!==3||n.textContent.trim());
@@ -153,7 +159,7 @@ async function confirmMergedConflict(){
     setMountBusy(true);
     normalizeEditorTypography(editor);
     const snapshot={
-      doc:editor.innerHTML,
+      doc:mergeDiaryTaskMetadata(editor.innerHTML,mountConflict.remote,mountConflict.local),
       dates:mergeDates(mountConflict.local,mountConflict.remote),
       stats:mergeStats(mountConflict.local,mountConflict.remote),
       todos:mergeTodos(mountConflict.local,mountConflict.remote),
@@ -173,7 +179,7 @@ async function confirmMergedConflict(){
 async function applyMountedSnapshot(snapshot,writeBack){
   try{localStorage.removeItem(CONFLICT_BACKUP_KEY)}catch(e){}
   snapshot=trySaveLocalSnapshot(snapshot);
-  doc.innerHTML=snapshot.doc||'';
+  loadDiaryDocument(snapshot.doc);
   resetWritingBaseline();
   renderAllContent();
   resetUndoHistory();
@@ -235,6 +241,7 @@ async function restoreNativeMount(){
   try{
     const link=await desktopDirectoryAPI.restore();
     if(link)return await mountNativeLocation(link);
+    if(desktopDirectoryAPI.legacyFallback)return await restoreHandle();
     prepareMountGate(false);
     setMountFileText('选择包含 diary.json 的同步目录');
     setMountMsg(localStorage.getItem(HANDLE_NAME_KEY)?'升级后请选择一次原同步目录，以后会自动连接。':'');
@@ -246,7 +253,7 @@ async function restoreNativeMount(){
     return false;
   }
 }
-async function mountNativeLocation(link,{remember=false,initialize=false,protectLocal=false}={}){
+async function mountNativeLocation(link,{remember=false,initialize=false,protectLocal=false,copyExistingDiary=false}={}){
   lockEditorForSync();
   directoryHandle=nativeSyncDirectory(link);
   fileHandle=null;
@@ -261,8 +268,8 @@ async function mountNativeLocation(link,{remember=false,initialize=false,protect
     let remote;
     try{remote=await readFileSnapshot({reconcile:true})}
     catch(error){
-      if(!initialize||error.name!=='NotFoundError'||snapshotHasContent(local)||hasPendingSync())throw error;
-      remote=createEmptySnapshot();
+      if(!initialize||error.name!=='NotFoundError'||(!copyExistingDiary&&(snapshotHasContent(local)||hasPendingSync())))throw error;
+      remote=copyExistingDiary?local:createEmptySnapshot();
       fileWritable=true;
       if(!await writeToHandle(remote))return false;
     }
@@ -285,7 +292,8 @@ async function mountNativeLocation(link,{remember=false,initialize=false,protect
     fileWritable=false;
     updateStorStatus(false);
     setMountFileText('同步目录：'+link.name);
-    setMountMsg('同步文件或画布资源暂不可用。请等云盘同步完成后重试，或重新选择原目录。',true);
+    setMountMsg(desktopDirectoryAPI.syncError?.(link.id,error)||
+      '同步文件或画布资源暂不可用。请等云盘同步完成后重试，或重新选择原目录。',true);
     return false;
   }
 }
@@ -405,8 +413,8 @@ async function mountStartupFile(){
   try{
     setMountBusy(true);
     if(desktopDirectoryAPI){
-      if(directoryHandle)return await mountNativeLocation(directoryHandle);
-      return await chooseAndMountFile();
+      if(directoryHandle?.nativeSync)return await mountNativeLocation(directoryHandle);
+      if(!desktopDirectoryAPI.legacyFallback||(!directoryHandle&&!fileHandle))return await chooseAndMountFile();
     }
     setMountMsg((fileHandle||directoryHandle)?'正在恢复上次同步位置...':'请选择包含 diary.json 的同步目录。');
     if((fileHandle||directoryHandle)&&!fileWritable){
@@ -441,6 +449,11 @@ async function chooseAndMountFile(){
     setMountBusy(true);
     if(desktopDirectoryAPI){
       const link=await desktopDirectoryAPI.choose();
+      if(link&&desktopDirectoryAPI.legacyFallback){
+        const copyExistingDiary=!link.existing&&snapshotHasContent(getLocalSnapshot());
+        if(copyExistingDiary&&!confirm('这个目录里还没有日记。将当前日记保存到这个目录吗？'))return false;
+        return await mountNativeLocation(link,{remember:true,initialize:!link.existing,protectLocal:true,copyExistingDiary});
+      }
       return link?await mountNativeLocation(link,{remember:true,initialize:!link.existing}):false;
     }
     if('showDirectoryPicker' in window){
@@ -502,7 +515,7 @@ async function restoreCalendarFromCloud(){
       return false;
     }
     const snapshot={
-      doc:doc.innerHTML,
+      doc:editorSnapshotHTML(),
       dates:mergeDates(getLocalSnapshot(),remote),
       stats:getStats(),
       todos:remoteTodos,
@@ -534,8 +547,7 @@ async function syncFromLinkedFile(){
       return false;
     }
     const useLocal=decision.action==='local';
-    await applyMountedSnapshot(useLocal?local:remote,useLocal);
-    return true;
+    return await applyMountedSnapshot(useLocal?local:remote,useLocal);
   }catch(e){
     console.error('同步链接文件失败',e);
     fileWritable=false;
@@ -582,6 +594,9 @@ async function writeToHandle(snapshot){
     const ok=fileWritable||await verifyHandle(false);
     if(!ok){updateStorStatus(false);return false}
     const target=snapshot||getLocalSnapshot();
+    if(directoryHandle?.nativeSync&&desktopDirectoryAPI.beforeWrite){
+      await desktopDirectoryAPI.beforeWrite(directoryHandle.id,target);
+    }
     if(usingDirectoryStorage())await writeSnapshotToDirectoryHandle(directoryHandle,target);
     else await writeSnapshotToHandle(fileHandle,target);
     if(directoryHandle?.nativeSync){
@@ -609,7 +624,8 @@ async function writeToHandle(snapshot){
       }
       fileWritable=false;
       updateStorStatus(false);
-      setMountMsg('同步已暂停。请确认目录可用后重试。',true);
+      setMountMsg(desktopDirectoryAPI.syncError?.(directoryHandle.id,e)||
+        '同步已暂停。请确认目录可用后重试。',true);
       return false;
     }
     if(e&&['NotAllowedError','SecurityError'].includes(e.name))fileWritable=false;
@@ -619,7 +635,7 @@ async function writeToHandle(snapshot){
     return false;
   }
 }
-function exportFile(){const d=snapshotToV2({doc:doc.innerHTML,dates:getDates(),stats:getStats(),todos:getTodos(),savedAt:new Date().toISOString()});const b=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='diary_'+todayStr()+'.json';a.click();URL.revokeObjectURL(a.href)}
+function exportFile(){const d=snapshotToV2({doc:editorSnapshotHTML(),dates:getDates(),stats:getStats(),todos:getTodos(),savedAt:new Date().toISOString()});const b=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='diary_'+todayStr()+'.json';a.click();URL.revokeObjectURL(a.href)}
 function importFile(){document.getElementById('importPicker').click()}
 function handleImport(e){
   const f=e.target.files[0];if(!f)return;
@@ -632,7 +648,7 @@ function handleImport(e){
       }
       const snapshot=migrateSnapshot(raw,{sanitizeHTML:normalizeEditorHTML});
       if(!snapshot.savedAt)snapshot.savedAt=new Date().toISOString();
-      doc.innerHTML=snapshot.doc;
+      loadDiaryDocument(snapshot.doc);
       resetWritingBaseline();
       trySaveLocalSnapshot(snapshot);
       renderAllContent();

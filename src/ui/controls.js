@@ -222,7 +222,7 @@ function clipboardBlockEdge(range,block,start){
   if(start)edge.setEnd(range.startContainer,range.startOffset);
   else edge.setStart(range.endContainer,range.endOffset);
   const fragment=edge.cloneContents();
-  fragment.querySelectorAll('.code-highlight-layer').forEach(layer=>layer.remove());
+  fragment.querySelectorAll('.code-highlight-layer,'+TASK_SOURCE_UI).forEach(layer=>layer.remove());
   return !fragment.textContent&&!fragment.querySelector('br,img,input,hr,.tex,.tex-display');
 }
 
@@ -235,6 +235,8 @@ function writeEditorClipboard(e){
   contents.append(range.cloneContents());
   let ancestor=range.commonAncestorContainer;
   if(ancestor.nodeType!==Node.ELEMENT_NODE)ancestor=ancestor.parentElement;
+  const taskRow=ancestor.closest('li[data-task-id]');
+  const wholeTask=taskRow&&clipboardBlockEdge(range,taskRow,true)&&clipboardBlockEdge(range,taskRow,false);
   const block=editorBlockRootFromNode(ancestor);
   while(ancestor&&ancestor!==doc&&ancestor!==block&&!ancestor.matches('p,div,li,td,th,pre')){
     const wrapper=ancestor.cloneNode(false);
@@ -242,18 +244,25 @@ function writeEditorClipboard(e){
     contents.append(wrapper);
     ancestor=ancestor.parentElement;
   }
-  if(block&&block.matches(EDITOR_CLIPBOARD_BLOCKS)&&
+  if(wholeTask){
+    const item=taskRow.cloneNode(false);
+    const list=taskRow.parentElement.cloneNode(false);
+    item.append(...contents.childNodes);
+    list.append(item);
+    contents.append(list);
+  }else if(block&&block.matches(EDITOR_CLIPBOARD_BLOCKS)&&
       ((clipboardBlockEdge(range,block,true)&&clipboardBlockEdge(range,block,false))||
        (ancestor===block&&range.commonAncestorContainer===block&&block.matches('ul,ol')))){
     const wrapper=block.cloneNode(false);
     wrapper.append(...contents.childNodes);
     contents.append(wrapper);
   }
-  contents.querySelectorAll('.code-highlight-layer').forEach(layer=>layer.remove());
+  contents.querySelectorAll('.code-highlight-layer,'+TASK_SOURCE_UI).forEach(layer=>layer.remove());
+  if(e.type!=='cut')contents.querySelectorAll(TASK_SOURCE).forEach(block=>block.removeAttribute('data-task-id'));
   const token=crypto.getRandomValues(new Uint32Array(4)).join('-');
-  editorClipboard={token,html:contents.innerHTML};
+  editorClipboard={token,html:editorSnapshotElement(contents).innerHTML};
   e.clipboardData.setData(EDITOR_CLIPBOARD_TYPE,token);
-  e.clipboardData.setData('text/html',contents.innerHTML);
+  e.clipboardData.setData('text/html',editorClipboard.html);
   e.clipboardData.setData('text/plain',window.getSelection().toString());
   e.preventDefault();
   if(e.type==='cut'){
@@ -261,9 +270,12 @@ function writeEditorClipboard(e){
     const cut=range.cloneRange();
     const first=editorBlockRootFromNode(cut.startContainer);
     const last=editorBlockRootFromNode(cut.endContainer);
-    if(first&&clipboardBlockEdge(cut,first,true))cut.setStartBefore(first);
-    if(last&&clipboardBlockEdge(cut,last,false))cut.setEndAfter(last);
-    if(cut.startContainer===doc&&cut.endContainer===doc){
+    if(wholeTask)cut.selectNode(taskRow.parentElement.children.length===1?taskRow.parentElement:taskRow);
+    else{
+      if(first&&clipboardBlockEdge(cut,first,true))cut.setStartBefore(first);
+      if(last&&clipboardBlockEdge(cut,last,false))cut.setEndAfter(last);
+    }
+    if(wholeTask||(cut.startContainer===doc&&cut.endContainer===doc)){
       // Deleting complete siblings avoids leaving an empty heading or list for the typing handlers to rewrite.
       cut.deleteContents();
       const selection=window.getSelection();
@@ -283,6 +295,10 @@ function pasteEditorSelection(range){
   template.innerHTML=editorClipboard.html;
   const fragment=template.content;
   fragment.querySelectorAll('[data-block-id]').forEach(el=>el.removeAttribute('data-block-id'));
+  const taskSources=taskSourceBlocks();
+  fragment.querySelectorAll(TASK_SOURCE).forEach(block=>{
+    if(taskSources.has(block.dataset.taskId))block.removeAttribute('data-task-id');
+  });
   const canvasIds=new Set(Array.from(doc.querySelectorAll('img[data-canvas-id]'),img=>img.dataset.canvasId));
   fragment.querySelectorAll('img[data-canvas-id]').forEach(img=>{
     if(canvasIds.has(img.dataset.canvasId))img.dataset.canvasId=canvasId();
@@ -316,6 +332,11 @@ function pasteEditorContent(e,clipboard){
   const html=clipboard.getData('text/html')||'';
   const text=clipboard.getData('text/plain')||plainTextFromHTML(html);
   const range=editorClipboardRange();
+  if(activeTex&&texSelection(activeTex.el)){
+    e.preventDefault();
+    if(text)document.execCommand('insertText',false,text.replace(/\r\n?|\n/g,' '));
+    return;
+  }
   if(!inCode&&range&&editorClipboard&&clipboard.getData(EDITOR_CLIPBOARD_TYPE)===editorClipboard.token){
     e.preventDefault();
     pasteEditorSelection(range);
@@ -324,7 +345,7 @@ function pasteEditorContent(e,clipboard){
     handleCodePaste(inCode,text);
   }else if(text){
     e.preventDefault();
-    insertPlainEditorText(text);
+    insertDatedPaste(text);
     pushUndo();save();
   }
 }
@@ -349,43 +370,5 @@ doc.addEventListener('paste',function(e){
   if(!td&&!e.target.closest('pre code'))setTimeout(()=>{doc.querySelectorAll('pre').forEach(pre=>{ensureCodeBlock(pre);const code=pre.querySelector(':scope > code:not(.code-highlight-layer)');if(document.activeElement!==code)rehighlightCode(code,false)})},100);
 });
 
-// ===== LaTeX Popup =====
-function showTexInput(display){
-  texDisplay=display;const inp=document.getElementById('texInput'),area=document.getElementById('texArea');
-  area.value='';document.getElementById('texPreview').innerHTML='';
-  const rect=doc.getBoundingClientRect();inp.style.top=Math.min(rect.top+60,window.innerHeight-220)+'px';inp.style.left=Math.max(20,rect.left+rect.width/2-180)+'px';
-  inp.classList.add('show');area.focus();
-}
-function hideTexInput(){document.getElementById('texInput').classList.remove('show');document.getElementById('texArea').value='';document.getElementById('texPreview').innerHTML=''}
-document.getElementById('texArea').addEventListener('input',function(){
-  if(typeof katex==='undefined')return;const pv=document.getElementById('texPreview');
-  try{katex.render(this.value,pv,{throwOnError:false,displayMode:texDisplay})}catch(e){pv.textContent=this.value}
-});
-function confirmTex(){
-  const src=document.getElementById('texArea').value.trim();if(!src)return;
-  const cls=texDisplay?'tex-display':'tex';
-  const html='<span class="'+cls+'" data-tex="'+escAttr(src)+'" contenteditable="false"></span>​';
-  doc.focus();document.execCommand('insertHTML',false,html);
-  // Render
-  const els=doc.querySelectorAll('.'+cls+'[data-tex="'+escAttr(src)+'"]');
-  const el=els[els.length-1];
-  if(el&&typeof katex!=='undefined'){try{katex.render(src,el,{throwOnError:false,displayMode:texDisplay})}catch(e){}}
-  pushUndo();hideTexInput();
-}
-function editTex(el){
-  const src=el.getAttribute('data-tex');if(!src)return;
-  texDisplay=el.classList.contains('tex-display');const inp=document.getElementById('texInput'),area=document.getElementById('texArea');
-  area.value=src;
-  if(typeof katex!=='undefined'){try{katex.render(src,document.getElementById('texPreview'),{throwOnError:false,displayMode:texDisplay})}catch(e){}}
-  const r=el.getBoundingClientRect();inp.style.top=Math.min(r.bottom+8,window.innerHeight-220)+'px';inp.style.left=Math.max(20,r.left)+'px';
-  inp.classList.add('show');area.focus();
-  const orig=confirmTex;
-  confirmTex=function(){
-    const ns=area.value.trim();if(!ns){hideTexInput();confirmTex=orig;return}
-    el.setAttribute('data-tex',ns);
-    if(typeof katex!=='undefined'){try{katex.render(ns,el,{throwOnError:false,displayMode:texDisplay})}catch(e){}}
-    hideTexInput();confirmTex=orig;save();
-  };
-}
 function escAttr(s){return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function escHTML(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}

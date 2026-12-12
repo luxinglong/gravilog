@@ -1,4 +1,5 @@
 
+bindTexEditor();
 const CODE_LANGS=[
   ['plaintext','Text'],['python','Python'],['javascript','JavaScript'],['typescript','TypeScript'],
   ['java','Java'],['cpp','C++'],['csharp','C#'],['go','Go'],['rust','Rust'],['bash','Bash'],
@@ -267,40 +268,6 @@ function waitForLibs(){
 }
 waitForLibs();
 
-function ensureFoldButton(){
-  const bar=document.getElementById('fbar');
-  if(!bar||bar.querySelector('[data-action="toggle-fold-selection"]'))return;
-  const bodyBtn=bar.querySelector('[data-action="set-block-format"][data-format="p"]');
-  if(!bodyBtn)return;
-  const btn=document.createElement('button');
-  btn.type='button';
-  btn.dataset.action='toggle-fold-selection';
-  btn.title='折叠/展开选中行';
-  btn.setAttribute('aria-label','折叠/展开选中行');
-  btn.innerHTML='<span class="txt fold-style">⌄</span>';
-  btn.addEventListener('click',e=>{
-    e.preventDefault();
-    e.stopPropagation();
-    toggleFoldSelection();
-  });
-  bodyBtn.after(btn);
-}
-ensureFoldButton();
-let lastFoldTriggerAt=0;
-function triggerFoldFromToolbarEvent(e){
-  const btn=e.target&&e.target.closest&&e.target.closest('[data-action="toggle-fold-selection"]');
-  if(!btn)return false;
-  e.preventDefault();
-  e.stopImmediatePropagation();
-  const now=Date.now();
-  if(now-lastFoldTriggerAt<220)return true;
-  lastFoldTriggerAt=now;
-  toggleFoldSelection();
-  return true;
-}
-document.addEventListener('pointerdown',triggerFoldFromToolbarEvent,true);
-document.addEventListener('mousedown',triggerFoldFromToolbarEvent,true);
-document.addEventListener('click',triggerFoldFromToolbarEvent,true);
 document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.altKey&&e.key.toLowerCase()==='f'){
     e.preventDefault();
@@ -322,10 +289,8 @@ function renderEditorBlock(root){
   if(!root)return;
   normalizeEditorTypography(root);
   syncTodoCheckboxState(root);
-  root.querySelectorAll('.tex,.tex-display').forEach(el=>{
-    const s=el.getAttribute('data-tex');
-    if(s&&typeof katex!=='undefined'){try{katex.render(s,el,{throwOnError:false,displayMode:el.classList.contains('tex-display')})}catch(e){}}
-  });
+  const formulas=root.matches(EDITOR_TEX_SELECTOR)?[root]:root.querySelectorAll(EDITOR_TEX_SELECTOR);
+  formulas.forEach(el=>{if(!el.matches(TEX_EDITING))renderEditorTex(el)});
   const pres=root.matches&&root.matches('pre')?[root]:Array.from(root.querySelectorAll('pre'));
   pres.forEach(pre=>{
     ensureCodeBlock(pre);
@@ -358,100 +323,99 @@ function renderAllContent(){
   else renderEditorBlock(doc);
   queueGravityUI();
 }
-function topLevelBlockFromPointNode(node){
-  let el=node&&node.nodeType===1?node:node&&node.parentElement;
-  while(el&&el.parentElement&&el.parentElement!==doc)el=el.parentElement;
-  return el&&el.parentElement===doc?el:null;
+function foldBlockFromNode(node){
+  return node?.parentNode===doc&&node.nodeType===Node.TEXT_NODE?node:editorBlockRootFromNode(node);
 }
-function ensureTopLevelTextBlocks(){
-  Array.from(doc.childNodes).forEach(node=>{
-    if(node.nodeType!==3||!node.textContent.trim())return;
-    const p=document.createElement('p');
-    p.textContent=node.textContent;
-    node.replaceWith(p);
+function isFoldedBlock(block){
+  return !!block?.classList?.contains('folded-block');
+}
+function atFoldBlockEdge(block,node,offset,start){
+  const edge=document.createRange();
+  edge.selectNodeContents(block);
+  if(start)edge.setEnd(node,offset);
+  else edge.setStart(node,offset);
+  return !edge.toString().replace(/\u200b/g,'')&&!edge.cloneContents().querySelector('br,img,input,hr,pre,table,.tex,.tex-display');
+}
+function selectionFoldBlocks(range){
+  if(!range||!doc.contains(range.commonAncestorContainer))return [];
+  const first=foldBlockFromNode(range.startContainer);
+  if(range.collapsed){
+    if(first)return [first];
+    if(range.startContainer!==doc)return [];
+    const previous=doc.childNodes[range.startOffset-1];
+    const next=doc.childNodes[range.startOffset];
+    const block=isFoldedBlock(previous)?previous:(next||previous);
+    return block?[block]:[];
+  }
+  const last=foldBlockFromNode(range.endContainer);
+  return Array.from(doc.childNodes).filter(block=>{
+    if(block.nodeType!==Node.ELEMENT_NODE&&!(block.nodeType===Node.TEXT_NODE&&block.textContent.trim()))return false;
+    if(!range.intersectsNode(block))return false;
+    if(first===last)return true;
+    if(block===first&&atFoldBlockEdge(block,range.startContainer,range.startOffset,false))return false;
+    return block!==last||!atFoldBlockEdge(block,range.endContainer,range.endOffset,true);
   });
 }
-function selectionFoldBlocks(){
-  ensureTopLevelTextBlocks();
-  const sel=window.getSelection();
-  let range=sel&&sel.rangeCount?sel.getRangeAt(0):null;
-  if((!range||!doc.contains(range.commonAncestorContainer))&&editorSavedRange)range=editorSavedRange.cloneRange();
-  if(!range)return [];
-  if(!doc.contains(range.commonAncestorContainer))return [];
-  if(range.collapsed){
-    const block=topLevelBlockFromPointNode(range.startContainer);
-    if(block)return [block];
-    const active=activeEditorBlockRoot();
-    return active?[active]:[];
-  }
-  const blocks=Array.from(doc.children).filter(el=>range.intersectsNode(el));
-  return blocks.length?blocks:(activeEditorBlockRoot()?[activeEditorBlockRoot()]:[]);
+function foldedContents(block){
+  return Array.from((block.querySelector(':scope > .fold-content')||block).childNodes);
 }
 function wrapFoldBlocks(blocks){
-  const valid=blocks.filter(block=>block&&block.parentElement===doc);
-  if(!valid.length)return null;
   const box=document.createElement('div');
   box.className='folded-block';
-  box.setAttribute('data-folded','1');
-  box.setAttribute('contenteditable','false');
+  box.dataset.folded='1';
+  box.contentEditable='false';
+  box.tabIndex=0;
+  box.setAttribute('role','button');
+  box.setAttribute('aria-label','展开隐藏内容');
   const content=document.createElement('div');
   content.className='fold-content';
   box.appendChild(content);
-  doc.insertBefore(box,valid[0]);
-  valid.forEach(block=>content.appendChild(block));
+  doc.insertBefore(box,blocks[0]);
+  for(const block of blocks){
+    if(isFoldedBlock(block)){
+      content.append(...foldedContents(block));
+      block.remove();
+    }else if(block.nodeType===Node.TEXT_NODE){
+      const paragraph=document.createElement('p');
+      paragraph.append(block);
+      content.append(paragraph);
+    }else{
+      content.append(block);
+    }
+  }
   return box;
 }
 function unwrapFoldBlock(block){
-  if(!block||!block.classList||!block.classList.contains('folded-block'))return false;
-  const content=block.querySelector(':scope > .fold-content');
-  const parent=block.parentNode;
-  const restored=content?Array.from(content.childNodes):Array.from(block.childNodes);
-  restored.forEach(node=>parent.insertBefore(node,block));
-  block.remove();
-  return restored.find(node=>node.nodeType===1)||null;
+  const restored=foldedContents(block);
+  block.replaceWith(...restored);
+  return restored.find(node=>node.nodeType===Node.ELEMENT_NODE)||restored[0];
 }
 function setBlocksFolded(blocks,folded){
-  let target=null;
-  if(folded){
-    target=wrapFoldBlocks(blocks);
-  }else{
-    blocks.forEach(block=>{
-      const foldedBlock=block.classList&&block.classList.contains('folded-block')?block:block.closest&&block.closest('.folded-block');
-      target=unwrapFoldBlock(foldedBlock)||target;
-    });
-  }
+  if(editorReadOnly||!doc.isContentEditable)return;
+  const valid=blocks.filter(block=>block.parentNode===doc&&(folded||isFoldedBlock(block)));
+  if(!valid.length)return;
   pushUndo();
-  save();
-  return target;
-}
-function toggleFoldSelection(){
-  restoreEditorSelection();
-  let blocks=selectionFoldBlocks();
-  if(!blocks.length){
-    const block=activeEditorBlockRoot()||getCursorBlock();
-    if(!block)return;
-    blocks.push(block);
-  }
-  const shouldUnfold=blocks.some(block=>block.classList&&block.classList.contains('folded-block'));
-  const target=setBlocksFolded(blocks,!shouldUnfold);
-  if(target&&target.parentNode){
+  const target=folded?wrapFoldBlocks(valid):valid.map(unwrapFoldBlock).find(Boolean);
+  // Keep the caret outside the hidden content so the next keystroke still edits the note.
+  doc.focus({preventScroll:true});
+  if(target){
     const range=document.createRange();
-    range.selectNodeContents(target);
+    if(folded)range.setStartAfter(target);
+    else range.selectNodeContents(target);
     range.collapse(false);
-    const sel=window.getSelection();
-    sel.removeAllRanges();sel.addRange(range);
+    const selection=window.getSelection();
+    selection.removeAllRanges();selection.addRange(range);
   }
   rememberEditorSelection();
+  pushUndo();
+  save();
 }
-function unfoldBlock(block){
-  const restored=setBlocksFolded([block],false);
-  if(!restored)return false;
-  const range=document.createRange();
-  range.selectNodeContents(restored);
-  range.collapse(false);
-  const sel=window.getSelection();
-  sel.removeAllRanges();sel.addRange(range);
-  return true;
+function toggleFoldSelection(){
+  const selection=window.getSelection();
+  const current=selection.rangeCount?selection.getRangeAt(0):null;
+  const range=current&&doc.contains(current.commonAncestorContainer)?current:editorSavedRange;
+  const blocks=selectionFoldBlocks(range);
+  setBlocksFolded(blocks,!blocks.every(isFoldedBlock));
 }
 
 // ===== Auto-save =====
@@ -461,6 +425,7 @@ doc.addEventListener('input',e=>{
   scheduleLocalDraftSave();
   showSt('saving');clearTimeout(saveTimer);
   saveTimer=setTimeout(()=>{saveTimer=null;queueFileWrite(latestFileSnapshot);showSt('saved')},FILE_WRITE_DELAY);
+  if(activeTex&&texSelection(activeTex.el))return;
   if(activeCode){
     if(isDeleteInput(e)&&plainTextFromCode(activeCode)===''){
       restoreFenceFromCodeBlock(activeCode);
@@ -485,14 +450,22 @@ doc.addEventListener('input',e=>{
   queueGravityUI();
 });
 doc.addEventListener('click',e=>{
+  if(editorReadOnly)return;
   const folded=e.target&&e.target.closest&&e.target.closest('.folded-block');
   if(folded&&doc.contains(folded)){
     e.preventDefault();
-    unfoldBlock(folded);
+    setBlocksFolded([folded],false);
   }
 });
 doc.addEventListener('blur',flushEditorDraft);
 doc.addEventListener('keydown',function(e){
+  if(isFoldedBlock(e.target)&&(e.key==='Enter'||e.key===' ')){
+    e.preventDefault();
+    setBlocksFolded([e.target],false);
+    return;
+  }
+  if(handleTexKeydown(e))return;
+  if(e.key==='Tab'&&finishTexWithTab(e))return;
   if(handleTableNavigation(e))return;
   if(e.key==='Enter'&&handleCodeEnter(e))return;
   if((e.key==='Backspace'||e.key==='Delete')&&handleEmptyCodeBlockExit(e))return;
@@ -569,7 +542,8 @@ function saveLocalDraft(pending,options={}){
   flushDailyWriting();
   if(options.normalize!==false)normalizeEditorTypography(doc);
   syncTodoCheckboxState(doc);
-  const snapshot={doc:doc.innerHTML,dates:getDates(),stats:getStats(),todos:getTodos(),savedAt:new Date().toISOString()};
+  refreshTaskSources();
+  const snapshot={doc:editorSnapshotHTML(),dates:getDates(),stats:getStats(),todos:getTodos(),savedAt:new Date().toISOString()};
   try{
     trySaveLocalSnapshot(snapshot);
   }catch(e){
@@ -592,42 +566,43 @@ function trackDailyWriting(){
   const delta=len-lastWritingLen;
   lastWritingLen=len;
   if(delta>0){
-    pendingCharDelta+=delta;
-    pendingDateMark=true;
+    const date=todayStr();
+    pendingWritingChars.set(date,(pendingWritingChars.get(date)||0)+delta);
   }
 }
 function flushDailyWriting(){
-  if(pendingDateMark){markDate();pendingDateMark=false}
-  if(pendingCharDelta>0){
-    addDailyChars(pendingCharDelta);
-    pendingCharDelta=0;
-  }
-}
-function addDailyChars(n){
-  const stats=getStats(),t=todayStr();
-  stats[t]=(stats[t]||0)+n;
+  if(!pendingWritingChars.size)return;
+  const stats=getStats();
+  for(const [date,chars] of pendingWritingChars)stats[date]=(stats[date]||0)+chars;
   saveStats(stats);
-  markDate();
+  pendingWritingChars.clear();
 }
 
 // ===== Toolbar show/hide =====
 doc.addEventListener('focus',()=>document.getElementById('fbar').classList.add('show'));
 doc.addEventListener('blur',()=>setTimeout(()=>{
-  if(!document.activeElement||!document.activeElement.closest('.fbar,.ctx-bar,.tex-input,.td-dlg')){
+  if(!document.activeElement||!document.activeElement.closest('.fbar,.ctx-bar,.td-dlg')){
     hideCtxBars();
   }
 },200));
 
 // ===== Auto-render: LaTeX + Inline Markdown + Block Shortcuts =====
+function isAtMarkdownBlockStart(node,offset=0){
+  const block=getCursorBlock()||node.parentElement.closest('td,th')||doc;
+  const prefix=document.createRange();
+  prefix.selectNodeContents(block);
+  prefix.setEnd(node,offset);
+  return !prefix.toString().replace(/\u200b/g,'')&&!prefix.cloneContents().querySelector('img,br,table,hr,.tex,.tex-display');
+}
+
 function autoRenderCheck(){
   const s=window.getSelection();
-  if(!s.rangeCount)return;
+  if(!s.rangeCount||!s.isCollapsed||document.activeElement!==doc)return;
   let n=s.anchorNode;
   if(!n)return;
 
   // If inside a code block, skip
-  if(n.nodeType===1&&n.closest&&n.closest('pre'))return;
-  if(n.parentNode&&n.parentNode.closest&&n.parentNode.closest('pre'))return;
+  if(n.parentElement?.closest('pre,code,[contenteditable="false"],.tex-editing'))return;
 
   // Get the text node
   if(n.nodeType!==3)return;
@@ -643,11 +618,11 @@ function autoRenderCheck(){
 
   // Heading: # ~ ######
   const hm=before.match(/^(#{1,6})\s+$/);
-  if(hm){const rest=n.textContent.substring(hm[0].length);n.textContent=rest||'​';document.execCommand('formatBlock',false,'h'+hm[1].length);return}
+  if(hm&&isAtMarkdownBlockStart(n)){const rest=n.textContent.substring(hm[0].length);n.textContent=rest||'​';document.execCommand('formatBlock',false,'h'+hm[1].length);return}
 
   // Todo: - [ ] or - [x] (must check before unordered list)
   const tm=before.match(/^- \[([ xX])\]\s+$/);
-  if(tm){const checked=tm[1]!==' ';
+  if(tm&&isAtMarkdownBlockStart(n)){const checked=tm[1]!==' ';
     n.textContent='';
     const html='<div class="todo-item'+(checked?' checked':'')+'"><input type="checkbox"'+(checked?' checked':'')+'><span class="todo-text"><br></span></div>';
     document.execCommand('insertHTML',false,html);return;
@@ -657,7 +632,7 @@ function autoRenderCheck(){
   const li=n.parentNode&&n.parentNode.closest?n.parentNode.closest('li'):null;
   if(li){
     const tm2=before.match(/^\[([ xX])\]\s+$/);
-    if(tm2){const checked=tm2[1]!==' ';
+    if(tm2&&isAtMarkdownBlockStart(n)){const checked=tm2[1]!==' ';
       li.remove();
       const html='<div class="todo-item'+(checked?' checked':'')+'"><input type="checkbox"'+(checked?' checked':'')+'><span class="todo-text"><br></span></div>';
       document.execCommand('insertHTML',false,html);return;
@@ -665,13 +640,13 @@ function autoRenderCheck(){
   }
 
   // Unordered list: - or * (alone on line)
-  if(/^[-*]\s+$/.test(before)){insertList('ul',{markerNode:n,markerLength:before.length});return}
+  if(/^[-*]\s+$/.test(before)&&isAtMarkdownBlockStart(n)){insertList('ul',{markerNode:n,markerLength:before.length});return}
 
   // Ordered list: 1. (alone on line)
-  if(/^\d+\.\s+$/.test(before)){insertList('ol',{markerNode:n,markerLength:before.length});return}
+  if(/^\d+\.\s+$/.test(before)&&isAtMarkdownBlockStart(n)){insertList('ol',{markerNode:n,markerLength:before.length});return}
 
   // Blockquote: >
-  if(/^>\s+$/.test(before)){const rest=n.textContent.substring(before.length);n.textContent=rest||'​';document.execCommand('formatBlock',false,'blockquote');return}
+  if(/^>\s+$/.test(before)&&isAtMarkdownBlockStart(n)){const rest=n.textContent.substring(before.length);n.textContent=rest||'​';document.execCommand('formatBlock',false,'blockquote');return}
 
   // === Inline rendering ===
   // 1. Display math: $$...$$
@@ -736,6 +711,20 @@ function autoRenderCheck(){
   }
 }
 
+function finishTexWithTab(e){
+  if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.isComposing)return false;
+  const selection=window.getSelection();
+  const node=selection.anchorNode;
+  if(!selection.isCollapsed||node?.nodeType!==Node.TEXT_NODE||
+      !doc.contains(node)||node.parentElement.closest('pre,code,[contenteditable="false"]'))return false;
+  const end=selection.anchorOffset;
+  const match=node.data.slice(0,end).match(/(^|[^$\\])(\${1,2})((?:\\.|[^$\\\r\n])+)$/);
+  if(!match||!match[3].trim())return false;
+  e.preventDefault();
+  doRenderLatex(node,end-match[2].length-match[3].length,end,match[3],match[2]==='$$');
+  return true;
+}
+
 function doRenderLatex(node,start,end,latex,display){
   const before=node.textContent.substring(0,start);
   const after=node.textContent.substring(end);
@@ -744,23 +733,18 @@ function doRenderLatex(node,start,end,latex,display){
 
   const bf=document.createTextNode(before);
   const af=document.createTextNode(after||'​');
-  const el=document.createElement('span');
-  el.className=display?'tex-display':'tex';
-  el.setAttribute('data-tex',latex);
-  el.setAttribute('contenteditable','false');
+  const el=createEditorTex(latex,display);
 
   parent.insertBefore(bf,node);
   parent.insertBefore(el,node);
   parent.insertBefore(af,node);
   parent.removeChild(node);
 
-  if(typeof katex!=='undefined'){
-    try{katex.render(latex,el,{throwOnError:false,displayMode:display})}catch(e){el.textContent=latex}
-  }
+  renderEditorTex(el);
 
   // Cursor into the after-text node so user can keep typing / press Enter
   const sel=window.getSelection();const range=document.createRange();
-  range.setStart(af,after?after.length:1);range.collapse(true);sel.removeAllRanges();sel.addRange(range);
+  range.setStart(af,after?0:1);range.collapse(true);sel.removeAllRanges();sel.addRange(range);
   pushUndo();save();
 }
 
@@ -877,20 +861,23 @@ function handleHeadingEnter(e){
   if(!isHeadingBlock(heading))return false;
   e.preventDefault();
   const sel=window.getSelection();
-  const offset=sel&&sel.rangeCount&&heading.contains(sel.anchorNode)?textOffsetInElement(heading,sel.anchorNode,sel.anchorOffset):heading.textContent.length;
-  const text=heading.textContent||'';
-  const before=text.slice(0,offset),after=text.slice(offset);
-  heading.textContent=before||'';
-  if(!heading.childNodes.length)heading.appendChild(document.createElement('br'));
+  const withinHeading=heading.contains(sel.anchorNode);
+  const hasContent=heading.textContent.replace(/\u200b/g,'').trim()||heading.querySelector('img,.tex,.tex-display');
   const p=document.createElement('p');
-  if(after)p.textContent=after;
-  else p.appendChild(document.createElement('br'));
-  heading.after(p);
-  const range=document.createRange();
-  if(after&&p.firstChild)range.setStart(p.firstChild,0);
-  else range.setStart(p,0);
-  range.collapse(true);
-  sel.removeAllRanges();sel.addRange(range);
+  if(withinHeading&&sel.isCollapsed&&hasContent&&isAtMarkdownBlockStart(sel.anchorNode,sel.anchorOffset)){
+    p.appendChild(document.createElement('br'));
+    heading.before(p);
+  }else{
+    const tail=document.createRange();
+    tail.selectNodeContents(heading);
+    if(withinHeading)tail.setStart(sel.anchorNode,sel.anchorOffset);
+    else tail.collapse(false);
+    p.appendChild(tail.extractContents());
+    if(!heading.textContent&&!heading.querySelector('br,img,.tex,.tex-display'))heading.replaceChildren(document.createElement('br'));
+    if(isEmptyParagraph(p)&&!p.querySelector('br'))p.replaceChildren(document.createElement('br'));
+    heading.after(p);
+  }
+  placeCursorInBlock(p);
   pushUndo();save();
   return true;
 }
@@ -911,12 +898,11 @@ function cursorOffsetInBlock(block){
 function restoreHeadingMarkdown(heading){
   if(!isHeadingBlock(heading)||!heading.parentNode)return false;
   const level=headingLevel(heading)||1;
-  const content=(heading.textContent||'').replace(/\u200b/g,'');
-  const text='#'.repeat(level)+(content?' '+content:' ');
   const p=document.createElement('p');
-  p.textContent=text;
+  p.append('#'.repeat(level)+' ');
+  if(heading.textContent.replace(/\u200b/g,'')||heading.querySelector('img,.tex,.tex-display'))p.append(...heading.childNodes);
   heading.replaceWith(p);
-  setCursorInText(p,text.length);
+  setCursorInText(p,p.textContent.length);
   pushUndo();save();
   return true;
 }
@@ -995,6 +981,7 @@ function ensureEditableLine(){
 function unwrapListItem(li){
   const list=li.parentNode;
   const p=document.createElement('p');
+  if(li.dataset.taskId)p.dataset.taskId=li.dataset.taskId;
   while(li.firstChild)p.appendChild(li.firstChild);
   if(!p.childNodes.length)p.appendChild(document.createElement('br'));
   list.parentNode.insertBefore(p,list);
@@ -1079,6 +1066,7 @@ function insertList(kind,opts){
 
   const list=document.createElement(tag);
   const li=document.createElement('li');
+  if(block.dataset.taskId)li.dataset.taskId=block.dataset.taskId;
   while(block.firstChild)li.appendChild(block.firstChild);
   if(!li.textContent.trim()&&!li.querySelector('img,table,pre,.tex,.tex-display'))li.innerHTML='<br>';
   list.appendChild(li);
@@ -1195,7 +1183,7 @@ function handleMdEnter(e){
       const t=n.textContent;const off=s.anchorOffset;
       const before=t.substring(0,off);
       const clm=before.match(/^```(\w+)$/);
-      if(clm||/^```$/.test(before)){
+      if((clm||/^```$/.test(before))&&isAtMarkdownBlockStart(n)){
         e.preventDefault();
         const block=getCursorBlock();
         const lang=clm?clm[1]:'plaintext';
@@ -1401,10 +1389,16 @@ doc.addEventListener('click',function(e){
   hideCtxBars();
 
   const del=e.target.closest&&e.target.closest('.code-delete');
-  if(del&&doc.contains(del)){
+  if(!editorReadOnly&&del&&doc.contains(del)){
     e.preventDefault();
     e.stopPropagation();
     deleteCodeBlock(del.closest('pre'));
+    return;
+  }
+
+  const formula=e.target.closest(EDITOR_TEX_SELECTOR);
+  if(formula&&beginTexEdit(formula)){
+    e.preventDefault();
     return;
   }
 
@@ -1416,15 +1410,21 @@ doc.addEventListener('click',function(e){
     return;
   }
 
+  if(editorReadOnly){
+    if(e.target.closest('.todo-item input[type="checkbox"]'))e.preventDefault();
+    if(e.target.tagName==='IMG'){
+      document.getElementById('imgModalSrc').src=e.target.src;
+      document.getElementById('imgModal').classList.add('show');
+    }
+    return;
+  }
+
   // Image
   if(e.target.tagName==='IMG'){
     e.target.classList.add('sel-img');selImg=e.target;
     showImgBar(e.target);return;
   }
   doc.querySelectorAll('img.sel-img').forEach(i=>i.classList.remove('sel-img'));selImg=null;
-
-  // LaTeX click to edit
-  if(e.target.classList.contains('tex')||e.target.classList.contains('tex-display')){editTex(e.target);return}
 
   // Todo toggle
   const cb=e.target.closest('.todo-item input[type="checkbox"]');
@@ -1438,17 +1438,68 @@ doc.addEventListener('focusin',function(e){
   const td=e.target&&e.target.closest&&e.target.closest('td,th');
   if(td&&doc.contains(td))activeTableCell=td;
 });
-doc.addEventListener('contextmenu',function(e){
-  const td=e.target.closest&&e.target.closest('td,th');
-  if(!td||!doc.contains(td))return;
-  e.preventDefault();
-  activeTableCell=td;
-  placeCursorInTableCell(td);
-  showTblMenu(e.clientX,e.clientY);
+let editorContextSelection = null;
+doc.addEventListener('pointerdown', event => {
+  const range = event.button === 2 || (event.button === 0 && event.ctrlKey) ? getDocSelectionRange() : null;
+  editorContextSelection = range?.cloneRange() || null;
+});
+doc.addEventListener('contextmenu', async event => {
+  const menu = window.gravilogEditorMenu;
+  const captured = editorContextSelection;
+  editorContextSelection = null;
+  if (!menu || event.defaultPrevented || event.pointerType === 'touch' || event.target.closest('select')) return;
+  event.preventDefault();
+  hideCtxBars();
+
+  const selection = window.getSelection();
+  const targetBox = event.target.getBoundingClientRect();
+  const x = event.clientX || targetBox.left;
+  const y = event.clientY || targetBox.bottom;
+  const point = event.clientX || event.clientY ? rangeFromPoint(x, y) : null;
+  const pointed = point?.startContainer || selection.anchorNode;
+  const clicked = foldBlockFromNode(event.target) || foldBlockFromNode(pointed);
+  const range = captured && (!point || captured.comparePoint(point.startContainer, point.startOffset) === 0)
+    ? captured : getDocSelectionRange();
+  const selected = range && (!point || range.comparePoint(point.startContainer, point.startOffset) === 0);
+  const selectedBlocks = selected ? selectionFoldBlocks(range) : [];
+  const blocks = selectedBlocks.includes(clicked) ? selectedBlocks : clicked ? [clicked] : [];
+  const cell = event.target.closest('td,th');
+  const table = cell && blocks.length < 2;
+  const editable = doc.isContentEditable && !editorReadOnly;
+  const taskBlock = taskBlockFromNode(pointed) || taskBlockFromNode(event.target);
+  const taskBlocks = taskBlocksFromRange(selected ? range : null, taskBlock);
+  const task = editorTaskAction(taskBlocks);
+
+  if (editable && document.activeElement !== doc && !doc.contains(document.activeElement)) doc.focus({ preventScroll: true });
+  const caret = selected ? range : point;
+  if (caret && doc.contains(caret.commonAncestorContainer)) {
+    selection.removeAllRanges();
+    selection.addRange(caret);
+  }
+  rememberEditorSelection();
+
+  try {
+    const choice = await menu.show({
+      x, y, editable, selected: Boolean(selected), table: Boolean(table),
+      fold: blocks.length && !table ? (blocks.every(isFoldedBlock) ? 'expand' : 'hide') : '',
+      task,
+    });
+    if (choice === 'task' && task) captureEditorTasks(taskBlocks);
+    if (!doc.isContentEditable || editorReadOnly) return;
+    if (choice === 'hide' || choice === 'expand') setBlocksFolded(blocks, choice === 'hide');
+    if (choice?.startsWith('table-') && table && doc.contains(cell)) {
+      activeTableCell = cell;
+      placeCursorInTableCell(cell);
+      const [action, value] = choice.split(':');
+      actionHandlers[action]?.(null, { dataset: { value } });
+    }
+  } catch (error) {
+    console.error('无法打开编辑菜单', error);
+  }
 });
 document.addEventListener('click',function(e){
   const menu=document.getElementById('tblBar');
-  if(menu&&menu.contains(e.target))return;
+  if(menu&&(menu.contains(e.target)||e.target.closest('[data-action="show-table-dialog"]')))return;
   if(e.target.closest&&e.target.closest('td,th'))return;
   if(menu)menu.classList.remove('show');
 });
@@ -1496,6 +1547,15 @@ function imgDelete(){if(!selImg)return;selImg.remove();selImg=null;hideCtxBars()
 
 // ===== Table context menu =====
 let activeTableCell=null;
+function openEditorTableTools(button){
+  if(window.gravilogEditorMenu){showTableDlg();return}
+  const anchor=window.getSelection().anchorNode;
+  const cell=(anchor?.nodeType===Node.ELEMENT_NODE?anchor:anchor?.parentElement)?.closest('td,th');
+  if(!cell||!doc.contains(cell)){showTableDlg();return}
+  activeTableCell=cell;
+  const rect=button.getBoundingClientRect();
+  showTblMenu(rect.left,rect.bottom+5);
+}
 function showTblMenu(x,y){
   const bar=document.getElementById('tblBar');
   bar.style.left=Math.max(4,Math.min(x,window.innerWidth-180))+'px';

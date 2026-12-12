@@ -1,9 +1,25 @@
 const { app, BrowserWindow } = require('electron');
 const fs = require('node:fs/promises');
 
-async function buildIcon(svgPath, icoPath) {
-  const svg = await fs.readFile(svgPath);
-  const source = `data:image/svg+xml;base64,${svg.toString('base64')}`;
+function getMacIcon(container) {
+  if (container.length < 8 || container.toString('ascii', 0, 4) !== 'icns' || container.readUInt32BE(4) !== container.length) {
+    throw new Error('Invalid macOS icon');
+  }
+  for (let entry = 8; entry + 8 <= container.length;) {
+    const length = container.readUInt32BE(entry + 4);
+    if (length < 8 || entry + length > container.length) break;
+    if (container.toString('ascii', entry, entry + 4) === 'ic08' &&
+        container.subarray(entry + 8, entry + 16).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
+      return container.subarray(entry + 8, entry + length);
+    }
+    entry += length;
+  }
+  throw new Error('macOS icon has no 256×256 PNG');
+}
+
+async function buildIcon(icnsPath, icoPath, pngPath) {
+  const png = getMacIcon(await fs.readFile(icnsPath));
+  const source = `data:image/png;base64,${png.toString('base64')}`;
   const sizes = [16, 24, 32, 48, 64, 128, 256];
   const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
   await window.loadURL('about:blank');
@@ -16,7 +32,7 @@ async function buildIcon(svgPath, icoPath) {
       canvas.width = canvas.height = size;
       const context = canvas.getContext('2d');
       context.drawImage(image, 0, 0, size, size);
-      if (size === 256) return canvas.toDataURL('image/png').split(',')[1];
+      if (size === 256) return null;
       return Array.from(context.getImageData(0, 0, size, size).data);
     });
   })()`);
@@ -26,7 +42,7 @@ async function buildIcon(svgPath, icoPath) {
   directory.writeUInt16LE(sizes.length, 4);
   const bitmaps = images.map((image, index) => {
     const size = sizes[index];
-    if (typeof image === 'string') return Buffer.from(image, 'base64');
+    if (image === null) return png;
     const pixelBytes = size * size * 4;
     const maskStride = Math.ceil(size / 32) * 4;
     const bitmap = Buffer.alloc(40 + pixelBytes + maskStride * size);
@@ -62,13 +78,17 @@ async function buildIcon(svgPath, icoPath) {
     directory.writeUInt32LE(offset, entry + 12);
     offset += bitmap.length;
   });
-  await fs.writeFile(icoPath, Buffer.concat([directory, ...bitmaps]));
+  await Promise.all([
+    fs.writeFile(icoPath, Buffer.concat([directory, ...bitmaps])),
+    fs.writeFile(pngPath, png),
+  ]);
 }
 
 app.disableHardwareAcceleration();
 app.whenReady().then(async () => {
   try {
-    await buildIcon(app.commandLine.getSwitchValue('icon-svg'), app.commandLine.getSwitchValue('icon-ico'));
+    await buildIcon(app.commandLine.getSwitchValue('icon-icns'),
+      app.commandLine.getSwitchValue('icon-ico'), app.commandLine.getSwitchValue('icon-png'));
     app.exit(0);
   } catch (error) {
     console.error(error);

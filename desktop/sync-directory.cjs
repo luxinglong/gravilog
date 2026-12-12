@@ -4,9 +4,10 @@ const { constants } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-function registerSyncDirectory(entry, profile) {
+function registerSyncDirectory(entry, profile, { showPath = false } = {}) {
   const settings = path.join(profile, 'sync-directory.json');
   let linked;
+  let candidate;
 
   function handle(action, operation) {
     ipcMain.handle(`diary-sync:${action}`, (event, ...args) => {
@@ -17,6 +18,7 @@ function registerSyncDirectory(entry, profile) {
   }
 
   function selectedLink(id) {
+    if (candidate?.id === id) return candidate;
     if (!linked || linked.id !== id) throw new Error('Sync directory has changed');
     return linked;
   }
@@ -48,8 +50,13 @@ function registerSyncDirectory(entry, profile) {
   async function readRegular(file) {
     let handle;
     try {
+      const beforeOpen = showPath ? await fs.lstat(file) : null;
+      if (beforeOpen && !beforeOpen.isFile()) throw new Error('Expected a regular diary file');
       handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-      if (!(await handle.stat()).isFile()) throw new Error('Expected a regular diary file');
+      const opened = await handle.stat();
+      if (!opened.isFile() || (beforeOpen && (beforeOpen.dev !== opened.dev || beforeOpen.ino !== opened.ino))) {
+        throw new Error('Expected a regular diary file');
+      }
       return await handle.readFile();
     } catch (error) {
       if (error.code === 'ENOENT') return null;
@@ -74,15 +81,16 @@ function registerSyncDirectory(entry, profile) {
     }
   }
 
-  function activate(record) {
-    linked = { ...record, id: randomUUID() };
-    return { id: linked.id, name: path.basename(linked.root) };
+  function describe(link) {
+    return { id: link.id, name: path.basename(link.root) || link.root, ...(showPath ? { displayPath: link.root } : {}) };
   }
 
   handle('restore', async () => {
-    if (linked) return { id: linked.id, name: path.basename(linked.root) };
+    if (linked) return describe(linked);
     const data = await readRegular(settings);
-    return data === null ? null : activate(JSON.parse(data));
+    if (data === null) return null;
+    linked = { ...JSON.parse(data), id: randomUUID() };
+    return describe(linked);
   });
 
   handle('choose', async (event) => {
@@ -93,13 +101,18 @@ function registerSyncDirectory(entry, profile) {
     const root = await fs.realpath(result.filePaths[0]);
     const { dev, ino } = await fs.stat(root);
     const sameDirectory = linked?.root === root;
-    return { ...activate({ root, dev, ino }), existing: sameDirectory || (await readRegular(path.join(root, 'diary.json'))) !== null };
+    const data = await readRegular(path.join(root, 'diary.json'));
+    candidate = { root, dev, ino, id: randomUUID() };
+    return { ...describe(candidate), existing: showPath ? !!data?.length : sameDirectory || data !== null };
   });
 
   handle('remember', async (_event, id) => {
     await activeRoot(id);
-    const { root, dev, ino } = linked;
+    const record = selectedLink(id);
+    const { root, dev, ino } = record;
     await atomicWrite(settings, JSON.stringify({ root, dev, ino }));
+    linked = record;
+    if (candidate?.id === id) candidate = null;
   });
 
   handle('recovery', async (_event, id, snapshot) => {
@@ -118,6 +131,9 @@ function registerSyncDirectory(entry, profile) {
   handle('read', async (_event, id, relative) => {
     const root = await activeRoot(id);
     const data = await readRegular(await filePath(root, relative, false));
+    if (showPath && relative === 'diary.json' && data?.length === 0) {
+      return { data: null, revision: revision(data) };
+    }
     return { data, revision: relative === 'diary.json' ? revision(data) : undefined };
   });
 
