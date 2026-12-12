@@ -8,7 +8,7 @@ body.android-app.dark { --phone-bg:#121212;--phone-ink:#eeeaf2;--phone-line:#393
   border-bottom:1px solid var(--phone-line);color:var(--phone-ink);background:var(--phone-bg);z-index:140;
 }
 .phone-heading { flex:1;min-width:0;font-weight:650;font-size:16px; }
-.phone-save { display:block;font-size:11px;font-weight:400;opacity:.78; }
+.phone-save { display:block;font-size:11px;font-weight:400;opacity:.78;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .phone-header button,.phone-files summary {
   min-height:44px;padding:0 12px;border:1px solid var(--phone-line);border-radius:9px;
   color:inherit;background:var(--phone-bg);font:inherit;font-size:14px;white-space:nowrap;
@@ -33,6 +33,13 @@ body.android-app.dark { --phone-bg:#121212;--phone-ink:#eeeaf2;--phone-line:#393
 }
 .android-app .fbar > * { flex-shrink:0; }
 .android-app .fbar button,.android-app .fbar .split button { min-width:44px;height:44px; }
+.android-app.phone-reading .fbar { display:none; }
+.android-app.phone-reading .doc { padding-bottom:32px; }
+.android-app.phone-reading .doc [contenteditable] { -webkit-user-modify:read-only; }
+.android-app.phone-reading .doc :is(.todo-item input,.code-lang) { pointer-events:none; }
+.android-app.phone-reading .doc .folded-block { padding:0;border:0;background:none;color:inherit;cursor:inherit;user-select:text; }
+.android-app.phone-reading .doc .folded-block::before,.android-app.phone-reading .doc .folded-block::after { display:none; }
+.android-app.phone-reading .doc .folded-block>.fold-content { display:block; }
 .android-app .sidebar {
   inset:8px 10px auto;position:absolute;max-height:calc(100% - 16px);width:auto;
 }
@@ -40,7 +47,7 @@ body.android-app.dark { --phone-bg:#121212;--phone-ink:#eeeaf2;--phone-line:#393
 .android-app .mount-panel { width:min(100%,680px); }
 .android-app .mount-gate { overflow:auto;padding:12px; }
 .android-app .mount-actions button { min-height:44px; }
-.android-app :is(.tex-input,.td-dlg-in) { max-width:calc(100vw - 24px); }
+.android-app .td-dlg-in { max-width:calc(100vw - 24px); }
 @media (min-width:600px) {
   .android-app .sidebar {
     position:static;align-self:stretch;flex:0 0 clamp(254px,48vw,380px);

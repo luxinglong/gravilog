@@ -1,5 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+contextBridge.exposeInMainWorld('gravilogEditorMenu', {
+  show: options => ipcRenderer.invoke('gravilog-editor:context-menu', options),
+});
+
 contextBridge.exposeInMainWorld('gravilogAppearance', {
   setDark: dark => ipcRenderer.send('gravilog-appearance:set', dark),
 });

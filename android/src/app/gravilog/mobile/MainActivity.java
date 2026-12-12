@@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     private byte[] pendingExport;
     private DiaryFiles diaryFiles;
+    private OneDriveBridge oneDrive;
 
     @Override
     public void onCreate(Bundle state) {
@@ -62,8 +63,30 @@ public final class MainActivity extends Activity {
             WebView.setWebContentsDebuggingEnabled(true);
         }
         diaryFiles = new DiaryFiles(this);
+        oneDrive = new OneDriveBridge(this, new OneDriveBridge.Ui() {
+            @Override
+            public void openBrowser(Uri uri) {
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+                    } catch (ActivityNotFoundException error) {
+                        deliver("signin", "{\"error\":\"没有可用于微软登录的浏览器。\"}");
+                    }
+                });
+            }
+
+            @Override
+            public void deliver(String request, String response) {
+                runOnUiThread(() -> {
+                    if (!isDestroyed()) web.evaluateJavascript("window.gravilogOneDriveResult && gravilogOneDriveResult("
+                            + JSONObject.quote(request) + "," + JSONObject.quote(response) + ")", null);
+                });
+            }
+        });
         web.addJavascriptInterface(diaryFiles, "GravilogDiary");
         web.addJavascriptInterface(new DeviceUi(), "GravilogDevice");
+        web.addJavascriptInterface(oneDrive, "GravilogOneDrive");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -118,6 +141,19 @@ public final class MainActivity extends Activity {
             }
         });
         web.loadUrl(HOME);
+        oneDrive.callback(getIntent().getData());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        oneDrive.callback(intent.getData());
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (oneDrive != null) oneDrive.close();
+        super.onDestroy();
     }
 
     private static WebResourceResponse unavailable() {
@@ -156,6 +192,14 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public void setDarkMode(boolean dark) {
             runOnUiThread(() -> setDark(dark));
+        }
+
+        @JavascriptInterface
+        public void hideKeyboard() {
+            runOnUiThread(() -> {
+                WindowInsetsController controller = getWindow().getInsetsController();
+                if (controller != null) controller.hide(WindowInsets.Type.ime());
+            });
         }
 
         @JavascriptInterface

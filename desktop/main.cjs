@@ -5,6 +5,7 @@ const { pathToFileURL } = require('node:url');
 const { registerSyncDirectory } = require('./sync-directory.cjs');
 const { registerUpdate } = require('./update.cjs');
 const releaseNotes = require('./release-notes.json');
+const { registerEditorMenu } = require('./editor-menu.cjs');
 
 const scheme = 'gravilog-preview';
 const host = 'app';
@@ -95,6 +96,7 @@ if (!app.requestSingleInstanceLock()) {
       return { version: app.getVersion(), notes: releaseNotes };
     });
     registerSyncDirectory(entry, userData);
+    registerEditorMenu(entry);
     registerUpdate(entry, showWindow);
     protocol.handle(scheme, serveResource);
     app.on('activate', showWindow);

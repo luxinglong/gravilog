@@ -17,10 +17,10 @@
 .doc>:where(p,div,h1,h2,h3,h4,h5,h6,table,.todo-item,.folded-block){padding-left:0!important}
 .doc h1,.doc h2,.doc h3,.doc h4{margin:12px 0 4px;line-height:1.4}
 .doc h1{font-size:24px}.doc h2{font-size:20px}.doc h3{font-size:17px}.doc h4{font-size:15px;font-weight:700}
-.doc .folded-block{position:relative;min-height:30px;margin:6px 0;padding:0 10px;border:1px dashed rgba(102,126,234,.38);border-radius:7px;background:rgba(102,126,234,.06);cursor:pointer;user-select:none}
+.doc .folded-block{position:relative;min-height:30px;margin:6px 0;padding:0 10px;border:1px solid #e9e9ef;border-radius:6px;background:#f9f9fb;color:#6c6c7a;cursor:pointer;user-select:none}
 .doc .folded-block>.fold-content{display:none}
-.doc .folded-block::before{content:'已折叠，点击展开';position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#667eea;font-size:12px;font-weight:600;letter-spacing:0;pointer-events:none}
-.doc .folded-block::after{content:'';position:absolute;right:10px;top:50%;width:7px;height:7px;border-right:2px solid #667eea;border-bottom:2px solid #667eea;transform:translateY(-62%) rotate(45deg);pointer-events:none}
+.doc .folded-block::before{content:'展开隐藏内容';position:absolute;left:10px;top:50%;transform:translateY(-50%);font-size:12px;pointer-events:none}
+.doc .folded-block::after{content:'';position:absolute;right:10px;top:50%;width:6px;height:6px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:translateY(-62%) rotate(45deg);pointer-events:none}
 .doc table{border-collapse:collapse;width:100%;margin:8px 0}
 .doc table td,.doc table th{border:1px solid #d0d0d0;padding:6px 10px;min-width:60px;font-size:inherit;outline:none}
 .doc table th{background:#f7f7f7;font-weight:600}
@@ -55,6 +55,10 @@
 .tex:hover{background:#eef}
 .tex-display{display:block;text-align:center;margin:8px 0;padding:6px;background:#fafaff;border-radius:4px;cursor:pointer}
 .tex-display:hover{background:#eef}
+.doc .tex-editing{cursor:text;font-family:var(--editor-code-font-family);white-space:pre-wrap}
+.doc .tex-editing::before,.doc .tex-editing::after{content:'$';color:#767676}
+.doc .tex-display.tex-editing::before,.doc .tex-display.tex-editing::after{content:'$$'}
+body.dark .doc .tex-editing::before,body.dark .doc .tex-editing::after{color:#999}
 
 .doc span.hl{border-radius:2px;padding:1px 0}
 

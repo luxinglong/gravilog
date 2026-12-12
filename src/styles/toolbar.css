@@ -1,8 +1,8 @@
 .fbar{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:rgba(255,255,255,.92);border:1px solid rgba(226,232,240,.9);border-radius:12px;padding:5px 8px;display:flex;align-items:center;gap:2px;box-shadow:0 10px 30px rgba(15,23,42,.1),0 1px 2px rgba(15,23,42,.06);z-index:100;backdrop-filter:blur(14px)}
 .fbar button{background:none;border:none;border-radius:8px;width:31px;height:31px;cursor:pointer;color:#5f6673;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s,box-shadow .15s,transform .15s}
-.fbar button:hover{background:#f4f6ff;color:#20263a;box-shadow:inset 0 0 0 1px rgba(102,126,234,.08)}
+.fbar button:not(:disabled):hover{background:#f4f6ff;color:#20263a;box-shadow:inset 0 0 0 1px rgba(102,126,234,.08)}
 .fbar button:active{transform:translateY(1px)}
-.fbar button:disabled{opacity:.3;cursor:default;pointer-events:none}
+.fbar button:disabled{opacity:.3;cursor:default}
 .fbar button svg{width:17px;height:17px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .fbar button.excalidraw-entry svg{width:19px;height:19px;stroke-width:1.65}
 .fbar button .solid{fill:currentColor;stroke:none}
@@ -21,6 +21,10 @@ body.dark .fbar .theme-moon{display:none}
 body.dark .fbar .theme-sun{display:block}
 .fbar .sep{width:1px;height:18px;background:#e8e8e8;margin:0 3px}
 .fbar .st{margin-left:6px;font-size:10px;color:#bbb;white-space:nowrap}
+
+.toolbar-tooltip{position:fixed;z-index:155;pointer-events:none;max-width:min(220px,calc(100vw - 16px));padding:6px 9px;background:#fcfcfd;border:1px solid #e7e7ed;border-radius:7px;color:#5c5c69;font-size:11px;line-height:1.45}
+.toolbar-tooltip-name{font-weight:650;color:#32323e}
+.toolbar-tooltip-help{margin-top:2px}
 
 .color-picker{display:none;position:fixed;z-index:200;background:#fff;border:1px solid #e0e0e0;border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,0.12);padding:10px;width:auto}
 .color-picker.show{display:block}
@@ -47,14 +51,6 @@ body.dark .fbar .theme-sun{display:block}
 .ctx-submenu-panel{display:none;position:absolute;top:-5px;left:100%;min-width:132px;padding:5px;background:#fff;border:1px solid #e0e0e0;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:151}
 .ctx-submenu:hover>.ctx-submenu-panel,.ctx-submenu:focus-within>.ctx-submenu-panel{display:block}
 
-.tex-input{display:none;position:fixed;z-index:200;background:#fff;border:1px solid #e0e0e0;border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,0.12);padding:14px;width:min(360px,calc(100vw - 16px))}
-.tex-input.show{display:block}
-.tex-input textarea{width:100%;min-height:60px;border:1px solid #ddd;border-radius:6px;padding:8px;font-size:14px;font-family:monospace;outline:none;resize:vertical}
-.tex-input textarea:focus{border-color:#667eea}
-.tex-input .ti-preview{min-height:30px;margin:8px 0;text-align:center;overflow-x:auto}
-.tex-input .ti-btns{display:flex;gap:6px;justify-content:flex-end}
-.tex-input .ti-btns button{padding:6px 16px;border-radius:6px;border:1px solid #ddd;font-size:13px;cursor:pointer}
-.tex-input .ti-btns .ok{background:#667eea;color:#fff;border-color:#667eea}
 
 .img-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:300;align-items:center;justify-content:center;cursor:pointer}
 .img-modal.show{display:flex}

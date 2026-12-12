@@ -48,7 +48,7 @@ async function buildIcon(icnsPath, icoPath, pngPath) {
   directory.writeUInt16LE(sizes.length, 4);
   const bitmaps = images.map((image, index) => {
     const size = sizes[index];
-    if (typeof image === 'string') return Buffer.from(image, 'base64');
+    if (image === null) return png;
     const pixelBytes = size * size * 4;
     const maskStride = Math.ceil(size / 32) * 4;
     const bitmap = Buffer.alloc(40 + pixelBytes + maskStride * size);

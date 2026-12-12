@@ -23,8 +23,7 @@ function updateDarkBtn(){
   const btn=document.getElementById('darkBtn');
   const dark=document.body.classList.contains('dark');
   window.gravilogAppearance?.setDark(dark);
-  btn.title=dark?'切换到日间模式':'切换到夜间模式';
-  btn.setAttribute('aria-label',btn.title);
+  btn.setAttribute('aria-label',dark?'切换到日间模式':'切换到夜间模式');
   const symbol=`./src/assets/symbol-${dark?'dark':'light'}.svg?v=toolbar`;
   document.getElementById('appIcon').href=symbol;
   document.getElementById('mountLogo').src=symbol;
@@ -92,7 +91,7 @@ function initCalendarShell(){
 initCalendarShell();
 
 const doc=document.getElementById('doc');
-doc.innerHTML=localStorage.getItem(STORAGE_KEY)||'';
+loadDiaryDocument(localStorage.getItem(STORAGE_KEY));
 doc.setAttribute('contenteditable','false');
 document.body.classList.add('mounting');
 const docWrap=document.getElementById('docWrap');
@@ -219,11 +218,12 @@ function ensureEditorBlockId(el){
   return el.dataset.blockId;
 }
 function captureSnapshot(){
+  refreshTaskSources();
   const blocks=Array.from(doc.childNodes).filter(node=>node.nodeType!==3||node.textContent.trim()).map((node,index)=>{
-    if(node.nodeType===1)return {id:ensureEditorBlockId(node),html:node.outerHTML};
+    if(node.nodeType===1)return {id:ensureEditorBlockId(node),html:editorSnapshotElement(node).outerHTML};
     return {id:'text_'+index,html:undoEscapeHTML(node.textContent||'')};
   });
-  return {blocks,html:blocks.map(block=>block.html).join('')};
+  return {blocks,html:diaryHTMLWithTasks(blocks.map(block=>block.html).join(''))};
 }
 function snapshotHTML(snapshot){return typeof snapshot==='string'?snapshot:snapshot&&snapshot.html||''}
 function pushUndo(){
@@ -237,22 +237,21 @@ function pushUndo(){
 }
 function doUndo(){
   if(undoStack.length<=1)return;
-  undoPaused=true;
   redoStack.push(undoStack.pop());
-  doc.innerHTML=snapshotHTML(undoStack[undoStack.length-1]);
-  resetWritingBaseline();
-  renderAllContent();
-  undoPaused=false;
-  save();updateUndoRedoBtns();
+  restoreUndoSnapshot();
 }
 function doRedo(){
   if(!redoStack.length)return;
+  undoStack.push(redoStack.pop());
+  restoreUndoSnapshot();
+}
+function restoreUndoSnapshot(){
+  const index=undoStack.length-1;
   undoPaused=true;
-  const snap=redoStack.pop();
-  undoStack.push(snap);
-  doc.innerHTML=snapshotHTML(snap);
+  loadDiaryDocument(snapshotHTML(undoStack[index]),{fromHistory:true});
   resetWritingBaseline();
   renderAllContent();
+  undoStack[index]=captureSnapshot();
   undoPaused=false;
   save();updateUndoRedoBtns();
 }

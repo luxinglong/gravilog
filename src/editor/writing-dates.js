@@ -1,6 +1,6 @@
 const WRITTEN_TEXT = '[data-written-on]';
 const WRITING_HIGHLIGHT = 'diary-writing-day';
-const WRITING_EXCLUDED = 'pre,.katex-mathml,[contenteditable="false"]';
+const WRITING_EXCLUDED = 'pre,.katex-mathml,.tex-editing,[contenteditable="false"]';
 const writingDateTooltip = document.getElementById('writingDateTooltip');
 let composingWriting = false;
 let pastingWriting = false;

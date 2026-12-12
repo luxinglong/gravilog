@@ -222,7 +222,7 @@ function clipboardBlockEdge(range,block,start){
   if(start)edge.setEnd(range.startContainer,range.startOffset);
   else edge.setStart(range.endContainer,range.endOffset);
   const fragment=edge.cloneContents();
-  fragment.querySelectorAll('.code-highlight-layer').forEach(layer=>layer.remove());
+  fragment.querySelectorAll('.code-highlight-layer,'+TASK_SOURCE_UI).forEach(layer=>layer.remove());
   return !fragment.textContent&&!fragment.querySelector('br,img,input,hr,.tex,.tex-display');
 }
 
@@ -235,6 +235,8 @@ function writeEditorClipboard(e){
   contents.append(range.cloneContents());
   let ancestor=range.commonAncestorContainer;
   if(ancestor.nodeType!==Node.ELEMENT_NODE)ancestor=ancestor.parentElement;
+  const taskRow=ancestor.closest('li[data-task-id]');
+  const wholeTask=taskRow&&clipboardBlockEdge(range,taskRow,true)&&clipboardBlockEdge(range,taskRow,false);
   const block=editorBlockRootFromNode(ancestor);
   while(ancestor&&ancestor!==doc&&ancestor!==block&&!ancestor.matches('p,div,li,td,th,pre')){
     const wrapper=ancestor.cloneNode(false);
@@ -242,18 +244,25 @@ function writeEditorClipboard(e){
     contents.append(wrapper);
     ancestor=ancestor.parentElement;
   }
-  if(block&&block.matches(EDITOR_CLIPBOARD_BLOCKS)&&
+  if(wholeTask){
+    const item=taskRow.cloneNode(false);
+    const list=taskRow.parentElement.cloneNode(false);
+    item.append(...contents.childNodes);
+    list.append(item);
+    contents.append(list);
+  }else if(block&&block.matches(EDITOR_CLIPBOARD_BLOCKS)&&
       ((clipboardBlockEdge(range,block,true)&&clipboardBlockEdge(range,block,false))||
        (ancestor===block&&range.commonAncestorContainer===block&&block.matches('ul,ol')))){
     const wrapper=block.cloneNode(false);
     wrapper.append(...contents.childNodes);
     contents.append(wrapper);
   }
-  contents.querySelectorAll('.code-highlight-layer').forEach(layer=>layer.remove());
+  contents.querySelectorAll('.code-highlight-layer,'+TASK_SOURCE_UI).forEach(layer=>layer.remove());
+  if(e.type!=='cut')contents.querySelectorAll(TASK_SOURCE).forEach(block=>block.removeAttribute('data-task-id'));
   const token=crypto.getRandomValues(new Uint32Array(4)).join('-');
-  editorClipboard={token,html:contents.innerHTML};
+  editorClipboard={token,html:editorSnapshotElement(contents).innerHTML};
   e.clipboardData.setData(EDITOR_CLIPBOARD_TYPE,token);
-  e.clipboardData.setData('text/html',contents.innerHTML);
+  e.clipboardData.setData('text/html',editorClipboard.html);
   e.clipboardData.setData('text/plain',window.getSelection().toString());
   e.preventDefault();
   if(e.type==='cut'){
@@ -261,9 +270,12 @@ function writeEditorClipboard(e){
     const cut=range.cloneRange();
     const first=editorBlockRootFromNode(cut.startContainer);
     const last=editorBlockRootFromNode(cut.endContainer);
-    if(first&&clipboardBlockEdge(cut,first,true))cut.setStartBefore(first);
-    if(last&&clipboardBlockEdge(cut,last,false))cut.setEndAfter(last);
-    if(cut.startContainer===doc&&cut.endContainer===doc){
+    if(wholeTask)cut.selectNode(taskRow.parentElement.children.length===1?taskRow.parentElement:taskRow);
+    else{
+      if(first&&clipboardBlockEdge(cut,first,true))cut.setStartBefore(first);
+      if(last&&clipboardBlockEdge(cut,last,false))cut.setEndAfter(last);
+    }
+    if(wholeTask||(cut.startContainer===doc&&cut.endContainer===doc)){
       // Deleting complete siblings avoids leaving an empty heading or list for the typing handlers to rewrite.
       cut.deleteContents();
       const selection=window.getSelection();
@@ -283,6 +295,10 @@ function pasteEditorSelection(range){
   template.innerHTML=editorClipboard.html;
   const fragment=template.content;
   fragment.querySelectorAll('[data-block-id]').forEach(el=>el.removeAttribute('data-block-id'));
+  const taskSources=taskSourceBlocks();
+  fragment.querySelectorAll(TASK_SOURCE).forEach(block=>{
+    if(taskSources.has(block.dataset.taskId))block.removeAttribute('data-task-id');
+  });
   const canvasIds=new Set(Array.from(doc.querySelectorAll('img[data-canvas-id]'),img=>img.dataset.canvasId));
   fragment.querySelectorAll('img[data-canvas-id]').forEach(img=>{
     if(canvasIds.has(img.dataset.canvasId))img.dataset.canvasId=canvasId();
@@ -316,6 +332,11 @@ function pasteEditorContent(e,clipboard){
   const html=clipboard.getData('text/html')||'';
   const text=clipboard.getData('text/plain')||plainTextFromHTML(html);
   const range=editorClipboardRange();
+  if(activeTex&&texSelection(activeTex.el)){
+    e.preventDefault();
+    if(text)document.execCommand('insertText',false,text.replace(/\r\n?|\n/g,' '));
+    return;
+  }
   if(!inCode&&range&&editorClipboard&&clipboard.getData(EDITOR_CLIPBOARD_TYPE)===editorClipboard.token){
     e.preventDefault();
     pasteEditorSelection(range);
@@ -349,61 +370,5 @@ doc.addEventListener('paste',function(e){
   if(!td&&!e.target.closest('pre code'))setTimeout(()=>{doc.querySelectorAll('pre').forEach(pre=>{ensureCodeBlock(pre);const code=pre.querySelector(':scope > code:not(.code-highlight-layer)');if(document.activeElement!==code)rehighlightCode(code,false)})},100);
 });
 
-// ===== LaTeX Popup =====
-const texInput=document.getElementById('texInput');
-const texArea=document.getElementById('texArea');
-const texPreview=document.getElementById('texPreview');
-let editingTex=null;
-
-function updateTexPreview(){
-  renderTexSource(texPreview,texArea.value,editingTex.classList.contains('tex-display'));
-}
-function editTex(el){
-  if(!doc.isContentEditable||!doc.contains(el)||el.closest('.folded-block'))return false;
-  if(editingTex===el){texArea.focus();return true}
-  editingTex=el;
-  texArea.value=el.dataset.tex;
-  updateTexPreview();
-  const rect=el.getBoundingClientRect();
-  texInput.classList.add('show');
-  texInput.style.top=Math.max(8,Math.min(rect.bottom+8,window.innerHeight-texInput.offsetHeight-8))+'px';
-  texInput.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-texInput.offsetWidth-8))+'px';
-  texArea.focus();
-  texArea.setSelectionRange(texArea.value.length,texArea.value.length);
-  return true;
-}
-function hideTexInput(){
-  const el=editingTex;
-  editingTex=null;
-  texInput.classList.remove('show');
-  texArea.value='';
-  texPreview.textContent='';
-  if(!el||!doc.isContentEditable||!doc.contains(el))return;
-  doc.focus();
-  const range=document.createRange();
-  range.setStartAfter(el);
-  range.collapse(true);
-  restoreSelection(range);
-  rememberEditorSelection();
-}
-function confirmTex(){
-  const el=editingTex;
-  if(!el||!doc.isContentEditable||!doc.contains(el)){hideTexInput();return}
-  const source=texArea.value.trim();
-  if(!source){texArea.focus();return}
-  if(source===el.dataset.tex){hideTexInput();return}
-  pushUndo();
-  el.dataset.tex=source;
-  renderTexSource(el,source,el.classList.contains('tex-display'));
-  hideTexInput();
-  pushUndo();
-  save();
-}
-texArea.addEventListener('input',updateTexPreview);
-texInput.addEventListener('keydown',e=>{
-  if(e.isComposing)return;
-  if(e.key==='Escape'){e.preventDefault();hideTexInput()}
-  if(e.target===texArea&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();confirmTex()}
-});
 function escAttr(s){return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function escHTML(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
