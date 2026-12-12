@@ -25,28 +25,28 @@
 <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/languages/markdown.min.js"></script>
 <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/languages/plaintext.min.js"></script>
 <link rel="stylesheet" href="./src/canvas/excalidraw.bundle.css?v=20260528-excalidraw">
-<link rel="stylesheet" href="./src/styles/main.css?v=task-list">
-<link rel="stylesheet" href="./src/styles/tasks.css?v=3">
+<link rel="stylesheet" href="./src/styles/main.css?v=compact-tools">
+<link rel="stylesheet" href="./src/styles/tasks.css?v=4">
+<link rel="stylesheet" href="./src/styles/profile.css?v=1">
 </head>
 <body>
 <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
-  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 8H4V3"/><path d="M4 8c2.2-2.7 5.1-4 8.3-3.6 4.3.5 7.7 4.1 7.7 8.6 0 4.7-3.8 8.5-8.5 8.5-2.4 0-4.6-1-6.1-2.6"/></symbol>
-  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 8h5V3"/><path d="M20 8c-2.2-2.7-5.1-4-8.3-3.6C7.4 4.9 4 8.5 4 13c0 4.7 3.8 8.5 8.5 8.5 2.4 0 4.6-1 6.1-2.6"/></symbol>
-  <symbol id="i-ul" viewBox="0 0 24 24"><path d="M9 6h11"/><path d="M9 12h11"/><path d="M9 18h11"/><path d="M4.5 6h.01"/><path d="M4.5 12h.01"/><path d="M4.5 18h.01"/></symbol>
-  <symbol id="i-ol" viewBox="0 0 24 24"><path d="M10 6h10"/><path d="M10 12h10"/><path d="M10 18h10"/><path d="M4 5h1v4"/><path d="M4 9h2"/><path d="M4 12h2l-2 3h2"/><path d="M4 19h2"/><path d="M5.8 18v4"/></symbol>
-  <symbol id="i-quote" viewBox="0 0 24 24"><path d="M9 8H5.8c-.5 0-.8.3-.8.8V12h4v5H4.5C4 17 4 16.7 4 16.3V12c0-3 1.4-5 4.4-6"/><path d="M20 8h-3.2c-.5 0-.8.3-.8.8V12h4v5h-4.5c-.5 0-.5-.3-.5-.7V12c0-3 1.4-5 4.4-6"/></symbol>
-  <symbol id="i-table" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/><path d="M4 15h16"/><path d="M9 5v14"/><path d="M15 5v14"/></symbol>
-  <symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="m4 16 4.2-4.2a1.6 1.6 0 0 1 2.3 0L15 16"/><path d="m13 14 1.2-1.2a1.6 1.6 0 0 1 2.3 0L20 16.3"/><circle cx="16.5" cy="9" r="1.2"/></symbol>
-  <symbol id="i-canvas" viewBox="0 0 24 24"><path d="M4 19.5h16"/><path d="M5 15.5 15.6 4.9a2 2 0 0 1 2.8 2.8L7.8 18.3 4 19.5l1-4Z"/><path d="m14.2 6.3 3.5 3.5"/><path d="M12 19.5c1.3-2.2 3-3.3 5-3.3"/></symbol>
-  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3"/><path d="m16 9 4 3-4 3"/><path d="m14 5-4 14"/></symbol>
-  <symbol id="i-todo" viewBox="0 0 24 24"><rect x="4" y="5" width="15" height="15" rx="3"/><path d="m8 12.5 2.5 2.5L16 9"/></symbol>
-  <symbol id="i-pen" viewBox="0 0 24 24"><path d="m4 20 4.3-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20Z"/><path d="m13.5 7.5 3 3"/><path d="M13 20h7"/></symbol>
-  <symbol id="i-highlighter" viewBox="0 0 24 24"><path d="m4 20 4-1 9.5-9.5a2.1 2.1 0 0 0-3-3L5 16l-1 4Z"/><path d="m13.5 7.5 3 3"/><path d="M8 19h12"/></symbol>
-  <symbol id="i-text-color" viewBox="0 0 24 24"><path d="M5 20h14"/><path d="m8 16 4-11 4 11"/><path d="M9.5 12h5"/></symbol>
-  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
-  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.2A7.8 7.8 0 0 1 9.8 3.5 8.8 8.8 0 1 0 20.5 14.2Z"/></symbol>
-  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2"/><path d="M12 19.5v2"/><path d="m4.6 4.6 1.4 1.4"/><path d="m18 18 1.4 1.4"/><path d="M2.5 12h2"/><path d="M19.5 12h2"/><path d="m4.6 19.4 1.4-1.4"/><path d="m18 6 1.4-1.4"/></symbol>
-  <symbol id="i-present" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M12 16v5"/><path d="M8 21h8"/><path d="m9 12 3-3 3 3"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="m8.25 5.75-3.5 3.5 3.5 3.5m-3-3.5h8.5a4.5 4.5 0 0 1 0 9h-4"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15.75 5.75 3.5 3.5-3.5 3.5m3-3.5h-8.5a4.5 4.5 0 0 0 0 9h4"/></symbol>
+  <symbol id="i-bold" viewBox="0 0 24 24"><path d="M7.5 12h6.25a3.25 3.25 0 1 1 0 6.5H7.5v-13h5.75a3.25 3.25 0 0 1 0 6.5"/></symbol>
+  <symbol id="i-italic" viewBox="0 0 24 24"><path d="M11.5 5.5h5.75m-10.5 13h5.75m2-13-5 13"/></symbol>
+  <symbol id="i-underline" viewBox="0 0 24 24"><path d="M7 5v6a5 5 0 0 0 10 0V5M6 19.5h12"/></symbol>
+  <symbol id="i-strike" viewBox="0 0 24 24"><path d="M16.5 7.5C15.5 5.8 14 5 12 5c-2.5 0-4 1.4-4 3.1 0 1 .4 1.7 1.2 2.3m5.7 3.1c1 .5 1.7 1.3 1.7 2.5 0 1.7-1.7 3-4.6 3-2.2 0-3.8-.8-4.5-2.2M5.5 12h13"/></symbol>
+  <symbol id="i-body" viewBox="0 0 24 24"><path d="M5.5 6h13M12 6v12.5"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="4.5" y="5.5" width="15" height="13" rx="2.25"/><path d="M4.5 10h15M12 10v8.5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="4.5" y="5.5" width="15" height="13" rx="2.25"/><path d="m5.5 17.5 4.8-4.8a1 1 0 0 1 1.4 0l5.7 5.7"/><circle cx="15.25" cy="9.5" r="1"/></symbol>
+  <symbol id="i-canvas" viewBox="0 0 24 24"><path d="M4.75 17c3.9 0 6.8-2.2 7.9-6 .5-1.8.1-3-1-3-1.2 0-2.2 1.8-2.2 4.2 0 3.4 4.1 4.2 7 .8l2.7-3.2"/></symbol>
+  <symbol id="i-todo" viewBox="0 0 24 24"><rect x="5.5" y="5.5" width="13" height="13" rx="2.5"/><path d="m8.9 12 2.1 2.1 4.1-4.3"/></symbol>
+  <symbol id="i-highlighter" viewBox="0 0 24 24"><path d="m5 17.5 2-4L14.5 6a1.6 1.6 0 0 1 2.25 0l1.25 1.25a1.6 1.6 0 0 1 0 2.25L10.5 17l-4 2-1.5-1.5Zm3.4-5.4 3.5 3.5"/></symbol>
+  <symbol id="i-text-color" viewBox="0 0 24 24"><path d="m6.75 17.5 5.25-12 5.25 12m-8.8-4h7.1"/></symbol>
+  <symbol id="i-appearance" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 6.5v11"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4.5 8h2m4.5 0h8.5m-15 8H13m4.5 0h2"/><circle cx="8.75" cy="8" r="2.25"/><circle cx="15.25" cy="16" r="2.25"/></symbol>
+  <symbol id="i-present" viewBox="0 0 24 24"><rect x="4.5" y="5.5" width="15" height="10.5" rx="2.25"/><path d="M12 16v3m-3 0h6m-5.25-7.5 2.25-2.25 2.25 2.25"/></symbol>
   <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M8 2.5v4"/><path d="M16 2.5v4"/><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="m15 4 5 5"/><path d="M14 5.5 8.5 11l-3-.5 8 8-.5-3L18.5 10"/><path d="M9 15 4 20"/></symbol>
 </svg>
@@ -55,7 +55,7 @@
 </button>
 <div class="main">
   <div class="doc-wrap" id="docWrap">
-    <div class="doc gravity-flow" id="doc" contenteditable="true"></div>
+    <div class="doc gravity-flow" id="doc" contenteditable="true" aria-keyshortcuts="Control+Alt+F Meta+Alt+F"></div>
   </div>
   <section class="sidebar" id="calendarPanel" aria-label="写作日历" hidden>
     <header class="cal-hd">
@@ -91,10 +91,72 @@
   <div class="stor-hint">链接目录：选择包含 diary.json 的云盘同步目录，画布资源会保存到 resources/<br>导出/导入：手动备份恢复</div>
 </div>
 
-<button type="button" class="task-trigger" id="taskTrigger" data-action="open-task-center" aria-haspopup="dialog" aria-controls="taskCenter" hidden>
-  <svg aria-hidden="true"><use href="#i-todo"></use></svg>任务
-</button>
+<div class="profile-dock" id="profileDock">
+  <button type="button" class="profile-trigger" id="profileTrigger" aria-label="个人菜单" aria-expanded="false" aria-controls="profileMenu">
+    <span class="profile-face" aria-hidden="true"><img alt="" hidden><span>G</span></span>
+  </button>
+  <nav class="profile-menu" id="profileMenu" aria-label="个人菜单" hidden>
+    <p class="profile-name" id="profileName">本机用户</p>
+    <button type="button" id="taskTrigger" data-action="open-task-center" aria-haspopup="dialog" aria-controls="taskCenter" title="连接日记后可打开任务" disabled>
+      <svg aria-hidden="true"><use href="#i-todo"></use></svg>任务
+    </button>
+    <button type="button" data-action="open-profile-settings" aria-haspopup="dialog" aria-controls="profileSettings">
+      <svg aria-hidden="true"><use href="#i-settings"></use></svg>设置
+    </button>
+    <hr>
+    <button type="button" id="darkBtn" data-action="toggle-dark">
+      <svg aria-hidden="true"><use href="#i-appearance"></use></svg><span>切换深色</span>
+    </button>
+  </nav>
+</div>
 <span id="taskFeedback" class="task-feedback" role="status"></span>
+<dialog id="profileSettings" class="profile-settings" aria-labelledby="profileSettingsTitle">
+  <header class="profile-settings-header">
+    <h2 id="profileSettingsTitle">设置</h2>
+    <button type="button" class="profile-settings-close" aria-label="关闭设置" autofocus>×</button>
+  </header>
+  <section aria-labelledby="profileDetailsTitle">
+    <h3 id="profileDetailsTitle">个人资料</h3>
+    <div class="profile-setting-row">
+      <span class="profile-face" aria-hidden="true"><img alt="" hidden><span>G</span></span>
+      <div class="profile-setting-actions">
+        <button type="button" id="profileAvatarChoose">选择头像</button>
+        <button type="button" id="profileAvatarRemove" hidden>移除</button>
+        <input type="file" id="profileAvatarFile" accept="image/png,image/jpeg,image/webp" hidden>
+      </div>
+    </div>
+    <p id="profileAvatarMessage" role="status"></p>
+    <form id="profileNameForm">
+      <label for="profileUsername">用户名</label>
+      <div class="profile-setting-row">
+        <input type="text" id="profileUsername" autocomplete="off" maxlength="24" placeholder="本机用户">
+        <button type="submit">保存</button>
+      </div>
+      <p id="profileNameMessage" role="status"></p>
+    </form>
+  </section>
+  <section aria-labelledby="profileDirectoryTitle">
+    <h3 id="profileDirectoryTitle">同步目录</h3>
+    <div class="profile-setting-row">
+      <output id="profileDirectoryName">未连接目录</output>
+      <button type="button" id="profileDirectoryChoose">选择目录…</button>
+    </div>
+    <p id="profileDirectoryMessage" role="status"></p>
+  </section>
+  <section id="profileVersionSection" aria-labelledby="profileVersionTitle" hidden>
+    <h3 id="profileVersionTitle">应用版本</h3>
+    <div class="profile-setting-row">
+      <output id="profileVersion">Gravilog</output>
+      <button type="button" id="profileUpdateCheck">检查更新</button>
+    </div>
+    <p id="profileUpdateMessage" role="status"></p>
+    <button type="button" id="profileUpdateDownload" hidden>下载安装包</button>
+    <details id="profileVersionNotes" hidden>
+      <summary>本次更新</summary>
+      <ul></ul>
+    </details>
+  </section>
+</dialog>
 <dialog id="taskCenter" class="task-center" aria-labelledby="taskHeading">
   <header class="task-header">
     <h2 id="taskHeading">任务工作台</h2>
@@ -156,35 +218,29 @@
   </div>
 </div>
 
-<div class="fbar" id="fbar">
-  <button data-action="undo" aria-label="撤销" data-help="撤回最近一次编辑。" id="undoBtn"><svg><use href="#i-undo"></use></svg></button>
-  <button data-action="redo" aria-label="重做" data-help="恢复刚撤销的编辑。" id="redoBtn"><svg><use href="#i-redo"></use></svg></button>
-  <span class="sep"></span>
-  <button data-action="exec-command" data-command="bold" aria-label="加粗" data-help="将选中文字加粗。"><span class="txt">B</span></button>
-  <button data-action="exec-command" data-command="italic" aria-label="斜体" data-help="将选中文字设为斜体。"><span class="txt italic">I</span></button>
-  <button data-action="exec-command" data-command="underline" aria-label="下划线" data-help="给选中文字加下划线。"><span class="txt"><u>U</u></span></button>
-  <button data-action="exec-command" data-command="strikeThrough" aria-label="删除线" data-help="给选中文字加删除线。"><span class="txt"><s>S</s></span></button>
-  <span class="sep"></span>
-  <button data-action="set-block-format" data-format="p" aria-label="正文" data-help="将当前段落设为普通正文。"><span class="txt body-style">T</span></button>
-  <button type="button" data-action="toggle-fold-selection" aria-label="隐藏或展开段落" data-help="收起所选段落，点击占位条展开。"><span class="txt fold-style">⌄</span></button>
-  <button type="button" data-action="capture-task" aria-label="转为任务" data-help="将无序列表的一级条目加入任务收集箱，子项保留为开展备注。"><svg><use href="#i-todo"></use></svg></button>
-  <span class="sep"></span>
-  <button data-action="show-table-dialog" aria-label="表格" data-help="选择行列数并插入表格。"><svg><use href="#i-table"></use></svg></button>
-  <button data-action="pick-image" aria-label="图片" data-help="从设备选取图片插入日记。"><svg><use href="#i-image"></use></svg></button>
-  <button class="excalidraw-entry" data-action="open-canvas" aria-label="Excalidraw" data-help="打开画布，绘图后插入日记。"><svg><use href="#i-canvas"></use></svg></button>
-  <span class="sep"></span>
-  <span class="split">
-    <button data-action="apply-highlight" aria-label="水彩笔" data-help="用当前颜色高亮选中文字。" id="hlBtn" class="color-mark" style="--mark-color:#ffeb3b"><svg><use href="#i-highlighter"></use></svg></button>
-    <button data-action="toggle-highlight-picker" aria-label="选择水彩笔颜色" data-help="打开高亮颜色选单。" id="hlMenuBtn"><svg><use href="#i-chevron"></use></svg></button>
-  </span>
-  <span class="split">
-    <button data-action="apply-text-color" aria-label="字体颜色" data-help="将当前颜色应用到选中文字。" id="textColorBtn" class="color-mark" style="--mark-color:#111111"><svg><use href="#i-text-color"></use></svg></button>
-    <button data-action="toggle-text-color-picker" aria-label="选择字体颜色" data-help="打开字体颜色选单。" id="textColorMenuBtn"><svg><use href="#i-chevron"></use></svg></button>
-  </span>
-  <span class="sep"></span>
-  <button data-action="toggle-dark" aria-label="日夜模式" data-help="切换界面的浅色或深色主题。" id="darkBtn"><svg class="theme-moon"><use href="#i-moon"></use></svg><svg class="theme-sun"><use href="#i-sun"></use></svg></button>
-  <button data-action="present-selection" aria-label="全屏展示选中内容" data-help="以全屏方式查看选中的文字和图片。" id="presentBtn" disabled><svg><use href="#i-present"></use></svg></button>
-  <span class="st" id="st"></span>
+<div class="fbar" id="fbar" role="group" aria-label="编辑工具栏">
+  <div class="fbar-group" role="group" aria-label="编辑历史">
+    <button type="button" data-action="undo" aria-label="撤销" data-help="撤回最近一次编辑。" id="undoBtn"><svg aria-hidden="true"><use href="#i-undo"></use></svg></button>
+    <button type="button" data-action="redo" aria-label="重做" data-help="恢复刚撤销的编辑。" id="redoBtn"><svg aria-hidden="true"><use href="#i-redo"></use></svg></button>
+  </div>
+  <div class="fbar-group" role="group" aria-label="文字格式">
+    <button type="button" data-action="exec-command" data-command="bold" aria-label="加粗" aria-pressed="false" data-help="将选中文字加粗。"><svg aria-hidden="true"><use href="#i-bold"></use></svg></button>
+    <button type="button" data-action="exec-command" data-command="italic" aria-label="斜体" aria-pressed="false" data-help="将选中文字设为斜体。"><svg aria-hidden="true"><use href="#i-italic"></use></svg></button>
+    <button type="button" data-action="exec-command" data-command="underline" aria-label="下划线" aria-pressed="false" data-help="给选中文字加下划线。"><svg aria-hidden="true"><use href="#i-underline"></use></svg></button>
+    <button type="button" data-action="exec-command" data-command="strikeThrough" aria-label="删除线" aria-pressed="false" data-help="给选中文字加删除线。"><svg aria-hidden="true"><use href="#i-strike"></use></svg></button>
+    <button type="button" data-action="set-block-format" data-format="p" aria-label="正文" data-help="将当前段落设为普通正文。"><svg aria-hidden="true"><use href="#i-body"></use></svg></button>
+    <button type="button" data-action="toggle-highlight-picker" aria-label="水彩笔" aria-controls="hlPicker" aria-expanded="false" data-help="选择高亮颜色并应用到选中文字。" id="hlBtn" class="color-mark" style="--mark-color:#e2b83a"><svg aria-hidden="true"><use href="#i-highlighter"></use></svg></button>
+    <button type="button" data-action="toggle-text-color-picker" aria-label="字体颜色" aria-controls="textColorPicker" aria-expanded="false" data-help="选择颜色并应用到选中文字。" id="textColorBtn" class="color-mark" style="--mark-color:#111111"><svg aria-hidden="true"><use href="#i-text-color"></use></svg></button>
+  </div>
+  <div class="fbar-group" role="group" aria-label="内容">
+    <button type="button" data-action="capture-task" aria-label="转为任务" data-help="将无序列表的一级条目加入任务收集箱，子项保留为开展备注。"><svg aria-hidden="true"><use href="#i-todo"></use></svg></button>
+    <button type="button" data-action="show-table-dialog" aria-label="表格" data-help="选择行列数并插入表格。"><svg aria-hidden="true"><use href="#i-table"></use></svg></button>
+    <button type="button" data-action="pick-image" aria-label="图片" data-help="从设备选取图片插入日记。"><svg aria-hidden="true"><use href="#i-image"></use></svg></button>
+    <button type="button" data-action="open-canvas" aria-label="Excalidraw" data-help="打开画布，绘图后插入日记。"><svg aria-hidden="true"><use href="#i-canvas"></use></svg></button>
+  </div>
+  <div class="fbar-group" role="group" aria-label="显示">
+    <button type="button" data-action="present-selection" aria-label="全屏展示选中内容" data-help="以全屏方式查看选中的文字和图片。" id="presentBtn" disabled><svg aria-hidden="true"><use href="#i-present"></use></svg></button>
+  </div>
 </div>
 
 <div class="toolbar-tooltip" id="toolbarTooltip" role="tooltip" hidden><div class="toolbar-tooltip-name"></div><div class="toolbar-tooltip-help"></div></div>
@@ -247,10 +303,10 @@
   <div class="presenter-stage" id="presenterStage"><canvas class="presenter-draw" id="presenterDraw"></canvas><div class="presenter-content" id="presenterContent"></div></div>
 </div>
 <div class="td-dlg" id="tdDlg"><div class="td-dlg-in"><h3>插入表格</h3><label>行数</label><input type="number" id="tRows" value="3" min="1" max="20"><label>列数</label><input type="number" id="tCols" value="3" min="1" max="10"><div class="td-dlg-b"><button data-action="hide-table-dialog">取消</button><button class="ok" data-action="insert-table">插入</button></div></div></div>
-<div class="color-picker" id="hlPicker">
+<div class="color-picker" id="hlPicker" role="group" aria-label="高亮颜色">
   <div class="color-grid" id="hlColors"></div>
 </div>
-<div class="color-picker" id="textColorPicker">
+<div class="color-picker" id="textColorPicker" role="group" aria-label="字体颜色">
   <div class="color-grid" id="textColors"></div>
 </div>
 <input type="file" id="imgPicker" accept="image/*" style="display:none" data-change-action="handle-image-input">
@@ -259,7 +315,7 @@
 <script src="./src/core/date-bootstrap.js?v=20260524-calendar-room"></script>
 <script src="./src/editor/math-editing.js?v=task-list"></script>
 <script src="./src/tasks/task-store.js?v=3"></script>
-<script src="./src/core/state-shell.js?v=task-delete"></script>
+<script src="./src/core/state-shell.js?v=profile"></script>
 <script src="./src/storage/schema.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/local-store.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/conflict.js?v=20260524-calendar-room"></script>
@@ -269,16 +325,17 @@
 <script src="./src/canvas/excalidraw.bundle.js?v=20260528-excalidraw"></script>
 <script src="./src/editor/writing-dates.js?v=3"></script>
 <script src="./src/tasks/task-editor.js?v=2"></script>
-<script src="./src/editor/editor-richtext.js?v=task-list"></script>
+<script src="./src/editor/editor-richtext.js?v=toolbar-icons"></script>
 <script src="./src/presenter/presenter.js?v=inline-math"></script>
-<script src="./src/ui/controls.js?v=task-list"></script>
+<script src="./src/ui/controls.js?v=toolbar-icons"></script>
 <script src="./src/canvas/canvas.js?v=20260528-excalidraw"></script>
 <script src="./src/storage/storage-sync.js?v=tasks"></script>
 <script src="./src/calendar/calendar.js?v=writing-dates"></script>
 <script src="./src/tasks/task-center.js?v=3"></script>
-<script src="./src/ui/events.js?v=task-list"></script>
+<script src="./src/ui/events.js?v=profile"></script>
 <script src="./src/ui/toolbar-tooltip.js?v=1"></script>
-<script src="./src/ui/desktop-update.js?v=20261205"></script>
+<script src="./src/ui/desktop-update.js?v=profile"></script>
+<script src="./src/ui/profile.js?v=1"></script>
 <script src="./src/core/boot.js?v=20260524-calendar-room"></script>
 </body>
 </html>

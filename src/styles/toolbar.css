@@ -1,39 +1,64 @@
-.fbar{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:rgba(255,255,255,.92);border:1px solid rgba(226,232,240,.9);border-radius:12px;padding:5px 8px;display:flex;align-items:center;gap:2px;box-shadow:0 10px 30px rgba(15,23,42,.1),0 1px 2px rgba(15,23,42,.06);z-index:100;backdrop-filter:blur(14px)}
-.fbar button{background:none;border:none;border-radius:8px;width:31px;height:31px;cursor:pointer;color:#5f6673;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s,box-shadow .15s,transform .15s}
-.fbar button:not(:disabled):hover{background:#f4f6ff;color:#20263a;box-shadow:inset 0 0 0 1px rgba(102,126,234,.08)}
-.fbar button:active{transform:translateY(1px)}
-.fbar button:disabled{opacity:.3;cursor:default}
-.fbar button svg{width:17px;height:17px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.fbar button.excalidraw-entry svg{width:19px;height:19px;stroke-width:1.65}
-.fbar button .solid{fill:currentColor;stroke:none}
-.fbar button .txt{font-size:15px;font-weight:700;line-height:1;font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-.fbar button .txt.italic{font-style:italic}
-.fbar button .txt.body-style{font-size:14px;font-weight:500}
-.fbar button .txt.fold-style{font-size:18px;font-weight:800;transform:rotate(-90deg)}
-.fbar .split{display:flex;align-items:center;gap:0}
-.fbar .split button:first-child{border-radius:8px 4px 4px 8px}
-.fbar .split button:last-child{width:21px;border-radius:4px 8px 8px 4px}
-.fbar .split button:last-child svg{width:13px;height:13px}
-.fbar .color-mark{position:relative}
-.fbar .color-mark::after{content:'';position:absolute;left:7px;right:7px;bottom:5px;height:2px;border-radius:2px;background:var(--mark-color,#ffeb3b)}
-.fbar .theme-sun{display:none}
-body.dark .fbar .theme-moon{display:none}
-body.dark .fbar .theme-sun{display:block}
-.fbar .sep{width:1px;height:18px;background:#e8e8e8;margin:0 3px}
-.fbar .st{margin-left:6px;font-size:10px;color:#bbb;white-space:nowrap}
+.fbar {
+  --tools-bg:#fffefd;
+  --tools-line:#eae8ec;
+  --tools-ink:#605d6b;
+  --tools-hover:#f4f1f8;
+  --tools-active-ink:#4e3e82;
+  --tools-active:#ebe6fa;
+  --tools-focus:#736494;
+  position:fixed;top:12px;left:50%;transform:translateX(-50%);width:max-content;
+  max-width:calc(100% - 24px);display:flex;align-items:center;padding:4px 6px;
+  overflow-x:auto;scrollbar-width:thin;background:var(--tools-bg);
+  border:1px solid var(--tools-line);border-radius:11px;box-shadow:0 2px 6px #2522380d;
+  z-index:100;
+}
+.fbar-group {display:flex;align-items:center;gap:1px;flex:none;padding:0 2px}
+.fbar-group + .fbar-group {position:relative;margin-inline-start:2px;padding-inline-start:5px}
+.fbar-group + .fbar-group::before {
+  content:"";position:absolute;inset-inline-start:0;top:50%;width:1px;height:14px;
+  transform:translateY(-50%);background:var(--tools-line);
+}
+.fbar button {
+  position:relative;display:grid;place-items:center;flex:none;width:30px;height:34px;
+  border:0;border-radius:7px;background:transparent;color:var(--tools-ink);cursor:pointer;
+}
+.fbar button:where(:hover):not(:disabled) {background:var(--tools-hover)}
+.fbar button:is([aria-pressed="true"],[aria-expanded="true"]) {background:var(--tools-active);color:var(--tools-active-ink)}
+.fbar button:focus-visible {outline:2px solid var(--tools-focus);outline-offset:-2px}
+.fbar button:disabled {opacity:.32;cursor:default}
+.fbar button svg {
+  display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.4;
+  stroke-linecap:round;stroke-linejoin:round;
+}
+.fbar .color-mark svg {transform:translateY(-1px)}
+.fbar .color-mark::after {
+  content:"";position:absolute;bottom:5px;left:50%;width:10px;height:1.5px;
+  transform:translateX(-50%);border-radius:2px;background:var(--mark-color);
+}
+@media (max-width:750px) {
+  .fbar {left:12px;right:104px;margin-inline:auto;max-width:calc(100% - 116px);transform:none}
+}
+@media (pointer:coarse) {
+  .fbar button {width:44px;height:44px}
+}
 
 .toolbar-tooltip{position:fixed;z-index:155;pointer-events:none;max-width:min(220px,calc(100vw - 16px));padding:6px 9px;background:#fcfcfd;border:1px solid #e7e7ed;border-radius:7px;color:#5c5c69;font-size:11px;line-height:1.45}
 .toolbar-tooltip-name{font-weight:650;color:#32323e}
 .toolbar-tooltip-help{margin-top:2px}
 
-.color-picker{display:none;position:fixed;z-index:200;background:#fff;border:1px solid #e0e0e0;border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,0.12);padding:10px;width:auto}
-.color-picker.show{display:block}
-.color-picker .color-grid{display:flex;gap:6px;flex-wrap:wrap}
-.color-picker .color-dot{width:24px;height:24px;border-radius:50%;cursor:pointer;border:2px solid transparent;transition:border .15s,transform .15s}
-.color-picker .color-dot:hover{transform:scale(1.2)}
-.color-picker .color-dot.active{border:2px solid #fff;box-shadow:0 0 0 1px #333}
-.color-picker .color-remove{width:24px;height:24px;border-radius:50%;cursor:pointer;border:1px solid #ddd;background:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;color:#999;transition:background .15s}
-.color-picker .color-remove:hover{background:#f5f5f5}
+.color-picker {
+  display:none;position:fixed;z-index:200;width:max-content;max-width:calc(100vw - 16px);padding:7px;
+  border:1px solid #e7e5e9;border-radius:9px;background:#fffefd;box-shadow:0 4px 14px #25223819;
+}
+.color-picker.show {display:block}
+.color-picker .color-grid {display:flex;gap:5px;flex-wrap:wrap}
+.color-picker button {
+  width:26px;height:26px;box-sizing:border-box;border:1px solid #b4aebc55;border-radius:5px;cursor:pointer;
+}
+.color-picker button:hover,.color-picker button[aria-pressed="true"] {outline:1px solid #736494;outline-offset:1px}
+.color-picker button:focus-visible {outline:2px solid #736494;outline-offset:1px}
+.color-picker .color-remove {color:#595561;background:transparent;font:inherit;line-height:1}
+
 
 .doc span.hl{border-radius:2px;padding:1px 0}
 

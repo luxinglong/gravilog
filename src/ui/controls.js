@@ -1,132 +1,134 @@
 // ===== Watercolor Highlight =====
 const hlColors=[
-  {name:'Yellow',bg:'rgba(255,235,59,0.35)',mark:'#ffeb3b'},
-  {name:'Green',bg:'rgba(76,175,80,0.3)',mark:'#4caf50'},
-  {name:'Blue',bg:'rgba(33,150,243,0.3)',mark:'#2196f3'},
-  {name:'Pink',bg:'rgba(233,30,99,0.25)',mark:'#e91e63'},
-  {name:'Orange',bg:'rgba(255,152,0,0.3)',mark:'#ff9800'},
-  {name:'Purple',bg:'rgba(156,39,176,0.25)',mark:'#9c27b0'},
-  {name:'Cyan',bg:'rgba(0,188,212,0.3)',mark:'#00bcd4'}
+  {name:'黄色',bg:'rgba(255,235,59,0.35)',mark:'#e2b83a'},
+  {name:'绿色',bg:'rgba(76,175,80,0.3)',mark:'#4caf50'},
+  {name:'蓝色',bg:'rgba(33,150,243,0.3)',mark:'#2196f3'},
+  {name:'粉色',bg:'rgba(233,30,99,0.25)',mark:'#e91e63'},
+  {name:'橙色',bg:'rgba(255,152,0,0.3)',mark:'#ff9800'},
+  {name:'紫色',bg:'rgba(156,39,176,0.25)',mark:'#9c27b0'},
+  {name:'青色',bg:'rgba(0,188,212,0.3)',mark:'#00bcd4'}
 ];
 const textColors=[
-  {name:'Black',color:'#111111'},
-  {name:'Gray',color:'#6b7280'},
-  {name:'Red',color:'#dc2626'},
-  {name:'Orange',color:'#ea580c'},
-  {name:'Green',color:'#16a34a'},
-  {name:'Blue',color:'#2563eb'},
-  {name:'Purple',color:'#7c3aed'}
+  {name:'黑色',color:'#111111'},
+  {name:'灰色',color:'#6b7280'},
+  {name:'红色',color:'#dc2626'},
+  {name:'橙色',color:'#ea580c'},
+  {name:'绿色',color:'#16a34a'},
+  {name:'蓝色',color:'#2563eb'},
+  {name:'紫色',color:'#7c3aed'}
 ];
-let hlPickerVisible=false,textColorPickerVisible=false,hlSavedRange=null,textColorSavedRange=null,selectedHlIndex=0,selectedTextColorIndex=0;
-(function initHlPicker(){
-  const box=document.getElementById('hlColors');
-  hlColors.forEach((c,i)=>{
-    const d=document.createElement('div');d.className='color-dot';d.style.background=c.bg;d.title=c.name;
-    if(i===selectedHlIndex)d.classList.add('active');
-    d.addEventListener('click',()=>applyHlColor(i));box.appendChild(d);
+let activeColorPicker=null;
+
+function initColorGrid(id, colors, apply) {
+  const grid=document.getElementById(id);
+  colors.forEach((color,index)=>{
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='color-dot';
+    button.style.background=color.bg||color.color;
+    button.title=color.name;
+    button.setAttribute('aria-label',color.name);
+    button.setAttribute('aria-pressed',String(index===0));
+    button.addEventListener('click',()=>apply(index));
+    grid.append(button);
   });
-  const rm=document.createElement('div');rm.className='color-remove';rm.title='清除';rm.innerHTML='&#10005;';
-  rm.addEventListener('click',()=>removeHighlight());box.appendChild(rm);
-  const textBox=document.getElementById('textColors');
-  textColors.forEach((c,i)=>{
-    const d=document.createElement('div');d.className='color-dot';d.style.background=c.color;d.title=c.name;
-    if(i===selectedTextColorIndex)d.classList.add('active');
-    d.addEventListener('click',()=>applyTextColorValue(i));textBox.appendChild(d);
-  });
-})();
-function saveSelectionFor(kind){
-  const sel=window.getSelection();
-  const range=sel&&sel.rangeCount>0?sel.getRangeAt(0).cloneRange():null;
-  if(kind==='hl')hlSavedRange=range;
-  else textColorSavedRange=range;
+  return grid;
 }
-function restoreSelection(range){
-  if(!range)return;
-  const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
+const highlightGrid=initColorGrid('hlColors',hlColors,applyHlColor);
+initColorGrid('textColors',textColors,applyTextColorValue);
+const clearHighlight=document.createElement('button');
+clearHighlight.type='button';
+clearHighlight.className='color-remove';
+clearHighlight.title='清除高亮';
+clearHighlight.setAttribute('aria-label','清除高亮');
+clearHighlight.textContent='×';
+clearHighlight.addEventListener('click',removeHighlight);
+highlightGrid.append(clearHighlight);
+
+function closeColorPickers() {
+  if(!activeColorPicker)return;
+  const {anchor,picker}=activeColorPicker;
+  anchor.setAttribute('aria-expanded','false');
+  picker.classList.remove('show');
+  activeColorPicker=null;
 }
-function closeColorPickers(){
-  document.getElementById('hlPicker').classList.remove('show');
-  document.getElementById('textColorPicker').classList.remove('show');
-  hlPickerVisible=false;textColorPickerVisible=false;
-}
-function positionPicker(picker,anchor){
-  const p=document.getElementById(picker),btn=document.getElementById(anchor),r=btn.getBoundingClientRect();
-  p.style.top=(r.bottom+6)+'px';p.style.left=(r.left+r.width/2-70)+'px';
-}
-function updateColorDots(boxId,index){
-  document.querySelectorAll('#'+boxId+' .color-dot').forEach((d,i)=>d.classList.toggle('active',i===index));
-}
-function applyHighlight(){
-  saveSelectionFor('hl');
-  applyHlColor(selectedHlIndex);
-}
-function toggleHlPicker(){
-  const p=document.getElementById('hlPicker');
-  if(hlPickerVisible){closeColorPickers();return}
-  saveSelectionFor('hl');
+function toggleColorPicker(anchor,keyboard) {
+  if(!doc.isContentEditable)return;
+  if(activeColorPicker?.anchor===anchor){closeColorPickers();return}
+  const range=(editorClipboardRange()||editorSavedRange)?.cloneRange();
   closeColorPickers();
-  positionPicker('hlPicker','hlMenuBtn');
-  p.classList.add('show');hlPickerVisible=true;
+  const picker=document.getElementById(anchor.getAttribute('aria-controls'));
+  activeColorPicker={anchor,picker,range};
+  anchor.setAttribute('aria-expanded','true');
+  picker.classList.add('show');
+  const rect=anchor.getBoundingClientRect();
+  const width=picker.offsetWidth;
+  const height=picker.offsetHeight;
+  const below=rect.bottom+6;
+  const left=rect.left+(rect.width-width)/2;
+  picker.style.left=Math.max(8,Math.min(left,innerWidth-width-8))+'px';
+  picker.style.top=(below+height<=innerHeight-8?below:Math.max(8,rect.top-height-6))+'px';
+  if(keyboard)picker.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
 }
-function applyHlColor(i){
-  const c=hlColors[i];
-  selectedHlIndex=i;
-  document.getElementById('hlBtn').style.setProperty('--mark-color',c.mark);
-  updateColorDots('hlColors',i);
-  restoreSelection(hlSavedRange);
-  doc.focus();
-  document.execCommand('hiliteColor',false,c.bg);
-  doc.querySelectorAll('span[style*="background-color"]').forEach(s=>{
-    if(!s.classList.contains('hl'))s.classList.add('hl');
-  });
-  closeColorPickers();hlSavedRange=null;
+function restoreColorSelection() {
+  doc.focus({preventScroll:true});
+  const range=activeColorPicker?.range;
+  if(!range||!doc.contains(range.commonAncestorContainer))return;
+  const selection=window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+function updateColorDots(index,mark) {
+  const {anchor,picker}=activeColorPicker;
+  anchor.style.setProperty('--mark-color',mark);
+  picker.querySelectorAll('.color-dot').forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+}
+function applyHlColor(index) {
+  if(!activeColorPicker||!doc.isContentEditable)return;
+  const color=hlColors[index];
+  updateColorDots(index,color.mark);
+  restoreColorSelection();
+  document.execCommand('hiliteColor',false,color.bg);
+  doc.querySelectorAll('span[style*="background-color"]').forEach(span=>span.classList.add('hl'));
+  closeColorPickers();
   pushUndo();save();
 }
-function removeHighlight(){
-  restoreSelection(hlSavedRange);
-  const sel=window.getSelection();
-  if(!sel||sel.isCollapsed){
-    const node=sel.anchorNode;
-    const span=node&&node.parentElement&&node.parentElement.closest('span.hl');
-    if(span){
-      const parent=span.parentNode;
-      while(span.firstChild)parent.insertBefore(span.firstChild,span);
-      parent.removeChild(span);
-    }
+function removeHighlight() {
+  if(!activeColorPicker||!doc.isContentEditable)return;
+  restoreColorSelection();
+  const selection=window.getSelection();
+  if(selection.isCollapsed){
+    const span=selection.anchorNode?.parentElement?.closest('span.hl');
+    if(span)span.replaceWith(...span.childNodes);
   }else{
     document.execCommand('hiliteColor',false,'transparent');
   }
-  closeColorPickers();hlSavedRange=null;
-  pushUndo();save();
-}
-function applyTextColor(){
-  saveSelectionFor('text');
-  applyTextColorValue(selectedTextColorIndex);
-}
-function toggleTextColorPicker(){
-  const p=document.getElementById('textColorPicker');
-  if(textColorPickerVisible){closeColorPickers();return}
-  saveSelectionFor('text');
   closeColorPickers();
-  positionPicker('textColorPicker','textColorMenuBtn');
-  p.classList.add('show');textColorPickerVisible=true;
-}
-function applyTextColorValue(i){
-  const c=textColors[i];
-  selectedTextColorIndex=i;
-  document.getElementById('textColorBtn').style.setProperty('--mark-color',c.color);
-  updateColorDots('textColors',i);
-  restoreSelection(textColorSavedRange);
-  doc.focus();
-  document.execCommand('foreColor',false,c.color);
-  closeColorPickers();textColorSavedRange=null;
   pushUndo();save();
 }
-document.addEventListener('mousedown',e=>{
-  if((hlPickerVisible||textColorPickerVisible)&&!e.target.closest('.color-picker')&&!e.target.closest('#hlMenuBtn')&&!e.target.closest('#textColorMenuBtn')){
-    closeColorPickers();
-  }
+function applyTextColorValue(index) {
+  if(!activeColorPicker||!doc.isContentEditable)return;
+  const color=textColors[index].color;
+  updateColorDots(index,color);
+  restoreColorSelection();
+  document.execCommand('foreColor',false,color);
+  closeColorPickers();
+  pushUndo();save();
+}
+document.addEventListener('pointerdown',event=>{
+  if(!activeColorPicker)return;
+  const {anchor,picker}=activeColorPicker;
+  if(!picker.contains(event.target)&&!anchor.contains(event.target))closeColorPickers();
 });
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||!activeColorPicker)return;
+  const {anchor}=activeColorPicker;
+  closeColorPickers();
+  anchor.focus({preventScroll:true});
+});
+document.getElementById('fbar').addEventListener('scroll',closeColorPickers,{passive:true});
+window.addEventListener('resize',closeColorPickers);
+
 function showTableDlg(){rememberEditorSelection();document.getElementById('tdDlg').classList.add('show')}
 function hideTableDlg(){document.getElementById('tdDlg').classList.remove('show')}
 function insertTable(){

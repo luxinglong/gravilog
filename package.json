@@ -1,6 +1,6 @@
 {
   "name": "gravilog",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "private": true,
   "description": "A single-file-first personal journal and notes editor.",
   "scripts": {

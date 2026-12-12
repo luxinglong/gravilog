@@ -16,18 +16,19 @@ const actionHandlers={
   'confirm-merged-conflict':()=>confirmMergedConflict(),
   undo:()=>doUndo(),
   redo:()=>doRedo(),
-  'exec-command':(_event,el)=>execCmd(el.dataset.command),
+  'exec-command':(_event,el)=>{
+    execCmd(el.dataset.command);
+    updateFormatButtons();
+  },
   'set-block-format':(_event,el)=>setBlockFormat(el.dataset.format),
-  'toggle-fold-selection':()=>toggleFoldSelection(),
   'capture-task':()=>captureEditorTasks(),
-  'open-task-center':()=>openTaskCenter(),
+  'open-task-center':()=>{ closeProfileMenu(true); openTaskCenter(); },
+  'open-profile-settings':()=>openProfileSettings(),
   'show-table-dialog':(_event,el)=>openEditorTableTools(el),
   'pick-image':()=>pickImg(),
   'open-canvas':()=>openCanvasEditor(),
-  'apply-highlight':()=>applyHighlight(),
-  'toggle-highlight-picker':()=>toggleHlPicker(),
-  'apply-text-color':()=>applyTextColor(),
-  'toggle-text-color-picker':()=>toggleTextColorPicker(),
+  'toggle-highlight-picker':(event,el)=>toggleColorPicker(el,event.detail===0),
+  'toggle-text-color-picker':(event,el)=>toggleColorPicker(el,event.detail===0),
   'toggle-dark':()=>toggleDark(),
   'present-selection':()=>presentSelection(),
   'image-align':(_event,el)=>imgAlign(el.dataset.value),
@@ -80,3 +81,14 @@ function bindDeclarativeEvents(root=document){
 }
 
 bindDeclarativeEvents();
+
+const formatButtons=document.querySelectorAll('#fbar button[data-command]');
+function updateFormatButtons(){
+  const selection=window.getSelection();
+  const inEditor=doc.isContentEditable&&selection.anchorNode&&doc.contains(selection.anchorNode)&&doc.contains(selection.focusNode);
+  for(const button of formatButtons){
+    button.setAttribute('aria-pressed',String(Boolean(inEditor)&&document.queryCommandState(button.dataset.command)));
+  }
+}
+document.addEventListener('selectionchange',updateFormatButtons);
+doc.addEventListener('input',updateFormatButtons);

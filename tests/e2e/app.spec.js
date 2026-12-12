@@ -15,6 +15,52 @@ test('loads the editor shell without console errors', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('opens the profile menu from the avatar and preserves local profile and appearance', async ({ page }) => {
+  const avatar = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7bkAAAAASUVORK5CYII=';
+  await page.addInitScript(image => {
+    if (sessionStorage.getItem('profile-test-seeded')) return;
+    localStorage.setItem('gravilog_windows_username', '旧用户名');
+    localStorage.setItem('gravilog_windows_avatar', 'data:image/png;base64,' + image);
+    sessionStorage.setItem('profile-test-seeded', '1');
+  }, avatar);
+  await page.goto('/index.html');
+  const trigger = page.getByRole('button', { name: '个人菜单' });
+  const menu = page.getByRole('navigation', { name: '个人菜单' });
+  const settingsButton = menu.getByRole('button', { name: '设置' });
+  const settings = page.getByRole('dialog', { name: '设置' });
+  await expect(trigger.locator('img')).toHaveAttribute('src', 'data:image/png;base64,' + avatar);
+  await expect(menu).toBeHidden();
+  await trigger.press('ArrowDown');
+  await expect(settingsButton).toBeFocused();
+  await expect(menu.getByRole('button', { name: '任务' })).toBeDisabled();
+  await expect(menu.getByText('旧用户名')).toBeVisible();
+  await settingsButton.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await menu.getByRole('button', { name: '切换深色' }).click();
+  await expect(page.locator('body')).toHaveClass(/dark/);
+  await expect(menu.getByRole('button', { name: '切换浅色' })).toBeVisible();
+  await settingsButton.click();
+  await expect(settings).toBeVisible();
+  await expect(menu).toBeHidden();
+  await expect(settings.getByLabel('用户名')).toHaveValue('旧用户名');
+  await settings.getByLabel('用户名').fill('新用户名');
+  await settings.getByRole('button', { name: '保存' }).click();
+  await settings.getByRole('button', { name: '移除' }).click();
+  await settings.getByRole('button', { name: '关闭设置' }).click();
+  await expect(trigger).toBeFocused();
+
+  await page.reload();
+  await expect(trigger.locator('img')).toBeHidden();
+  await trigger.click();
+  await expect(menu.getByText('新用户名')).toBeVisible();
+  await expect(menu.getByRole('button', { name: '切换浅色' })).toBeVisible();
+  await page.mouse.click(8, 8);
+  await expect(menu).toBeHidden();
+});
+
 test('shows toolbar help after hovering and dismisses it when the pointer leaves', async ({ page }) => {
   await page.goto('/index.html');
   await page.evaluate(() => window.unlockEditor());
@@ -65,11 +111,53 @@ test('hides exactly the selected paragraphs using the desktop menu and expands t
   await expect(editor.locator('strong')).toHaveAttribute('data-written-on', '2026-12-12');
 
   await editor.locator('p').nth(1).click();
-  const foldButton = page.getByRole('button', { name: '隐藏或展开段落' });
-  await foldButton.click();
+  await expect(page.locator('#fbar').getByRole('button', { name: /隐藏|折叠/ })).toHaveCount(0);
+  await page.keyboard.press('Control+Alt+f');
   await expect(fold.locator('p')).toHaveText('隐藏第一段');
-  await foldButton.click();
+  await fold.click();
   await expect(fold).toHaveCount(0);
+});
+
+test('uses one icon per color tool and keeps the selection when applying colors', async ({ page }) => {
+  await page.goto('/index.html');
+  const toolbar = page.getByRole('group', { name: '编辑工具栏' });
+  const editor = page.locator('#doc');
+  await editor.evaluate(el => {
+    window.unlockEditor();
+    el.innerHTML = '<p>保留选中文字</p>';
+    const text = el.firstElementChild.firstChild;
+    getSelection().setBaseAndExtent(text, 0, text, text.length);
+  });
+
+  const styles = await toolbar.locator('button svg:visible').evaluateAll(icons =>
+    icons.map(icon => {
+      const style = getComputedStyle(icon);
+      return [style.width, style.height, style.strokeWidth];
+    }));
+  expect(styles.length).toBe(14);
+  expect(styles.every(([width, height, stroke]) => width === '18px' && height === '18px' && stroke === styles[0][2])).toBe(true);
+
+  const bold = toolbar.getByRole('button', { name: '加粗', exact: true });
+  await expect(bold).toHaveCSS('width', '30px');
+  await expect(bold).toHaveCSS('height', '34px');
+  await bold.click();
+  await expect(bold).toHaveAttribute('aria-pressed', 'true');
+  await bold.click();
+  await expect(bold).toHaveAttribute('aria-pressed', 'false');
+
+  await toolbar.getByRole('button', { name: '水彩笔', exact: true }).click();
+  await page.getByRole('group', { name: '高亮颜色' }).getByRole('button', { name: '绿色' }).click();
+  await expect(editor.locator('.hl')).toHaveText('保留选中文字');
+  await expect(toolbar.getByRole('button', { name: '水彩笔', exact: true })).toHaveAttribute('aria-expanded', 'false');
+
+  const textColor = toolbar.getByRole('button', { name: '字体颜色', exact: true });
+  await textColor.focus();
+  await page.keyboard.press('Enter');
+  const palette = page.locator('#textColorPicker');
+  await expect(palette.getByRole('button', { name: '黑色' })).toBeFocused();
+  await palette.getByRole('button', { name: '红色' }).click();
+  await expect(editor.locator('font[color]')).toHaveText('保留选中文字');
+  await expect(editor.locator('font[color]')).toHaveCSS('color', 'rgb(220, 38, 38)');
 });
 
 test('renders inline and display math with Tab after an opening delimiter', async ({ page }) => {
