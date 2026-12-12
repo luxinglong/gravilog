@@ -19,7 +19,9 @@ const actionHandlers={
   'exec-command':(_event,el)=>execCmd(el.dataset.command),
   'set-block-format':(_event,el)=>setBlockFormat(el.dataset.format),
   'toggle-fold-selection':()=>toggleFoldSelection(),
-  'show-table-dialog':()=>showTableDlg(),
+  'capture-task':()=>captureEditorTasks(),
+  'open-task-center':()=>openTaskCenter(),
+  'show-table-dialog':(_event,el)=>openEditorTableTools(el),
   'pick-image':()=>pickImg(),
   'open-canvas':()=>openCanvasEditor(),
   'apply-highlight':()=>applyHighlight(),
@@ -43,9 +45,7 @@ const actionHandlers={
   'close-presenter':()=>closePresenter(),
   'set-presenter-tool':(_event,el)=>setPresenterTool(el.dataset.mode),
   'hide-table-dialog':()=>hideTableDlg(),
-  'insert-table':()=>insertTable(),
-  'hide-tex-input':()=>hideTexInput(),
-  'confirm-tex':()=>confirmTex()
+  'insert-table':()=>insertTable()
 };
 
 const changeHandlers={

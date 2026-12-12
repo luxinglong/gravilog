@@ -29,7 +29,7 @@ document.getElementById('presenterDraw').addEventListener('pointercancel',endPre
 document.addEventListener('click',e=>{if(!e.target.closest||!e.target.closest('#presenterMenu'))hidePresenterMenu()});
 window.addEventListener('resize',()=>{if(document.getElementById('presenter').classList.contains('show')){resizePresenterCanvas();syncPresenterLens()}});
 document.addEventListener('mousedown',e=>{
-  if(e.target.closest&&e.target.closest('.fbar,.td-dlg,.tex-input,.color-picker'))rememberEditorSelection();
+  if(e.target.closest&&e.target.closest('.fbar,.td-dlg,.color-picker'))rememberEditorSelection();
 },true);
 document.addEventListener('pointerdown',e=>{
   if(e.target.closest&&e.target.closest('.fbar button,.td-dlg button,.color-picker .color-dot,.color-picker .color-remove')){

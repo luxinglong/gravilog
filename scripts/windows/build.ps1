@@ -77,7 +77,7 @@ try {
     if ($iconProcess.ExitCode -ne 0 -or !(Test-Path -LiteralPath $icon) -or !(Test-Path -LiteralPath $webIcon)) { throw 'Icon generation failed.' }
     Remove-Item -LiteralPath $iconScript, $iconSource
     [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), $utf8)
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'main.cjs'), (Join-Path $PSScriptRoot 'preload.cjs'), (Join-Path $PSScriptRoot 'release.json'), (Join-Path $root 'desktop/release-info.cjs'), (Join-Path $root 'desktop/sync-directory.cjs') -Destination $app
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'main.cjs'), (Join-Path $PSScriptRoot 'preload.cjs'), (Join-Path $PSScriptRoot 'release.json'), (Join-Path $root 'desktop/release-info.cjs'), (Join-Path $root 'desktop/sync-directory.cjs'), (Join-Path $root 'desktop/editor-menu.cjs') -Destination $app
     Copy-Item -LiteralPath (Join-Path $root 'desktop/settings.css'), (Join-Path $root 'desktop/settings.js') -Destination $web
     & $rcedit $launcher --set-icon $icon --set-version-string FileDescription 'Gravilog' --set-version-string ProductName 'Gravilog' --set-version-string OriginalFilename 'Gravilog.exe' --set-file-version $version --set-product-version $version
     if ($LASTEXITCODE -ne 0) { throw 'Electron executable metadata update failed.' }

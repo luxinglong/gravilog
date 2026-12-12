@@ -54,7 +54,7 @@ try {
     copyFile(path.join(root, 'desktop', file), path.join(web, file))));
   await writeFile(path.join(web, 'gravilog.png'), macIcon.getMacIcon(await readFile(path.join(root, 'desktop/Gravilog.icns'))));
 
-  for (const file of ['main.cjs', 'sync-directory.cjs', 'sync-preload.cjs', 'update.cjs', 'release-info.cjs', 'release-notes.json']) {
+  for (const file of ['main.cjs', 'sync-directory.cjs', 'sync-preload.cjs', 'editor-menu.cjs', 'update.cjs', 'release-info.cjs', 'release-notes.json']) {
     await copyFile(path.join(root, 'desktop', file), path.join(appSource, file));
   }
   await writeFile(path.join(appSource, 'package.json'), JSON.stringify({

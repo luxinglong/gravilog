@@ -3,6 +3,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { fetchUpdate } = require('./release-info.cjs');
 const { registerSyncDirectory } = require('./sync-directory.cjs');
+const { registerEditorMenu } = require('./editor-menu.cjs');
 const release = require('./release.json');
 
 const appHost = 'gravilog://app';
@@ -152,6 +153,7 @@ if (!app.requestSingleInstanceLock()) {
       source.setTitleBarOverlay(titleBar(dark));
     });
     registerSettings();
+    registerEditorMenu(entry);
     registerSyncDirectory(entry, app.getPath('userData'), { windows: true });
     window = createWindow();
   });

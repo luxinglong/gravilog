@@ -3,7 +3,11 @@ window.gravilogAppearance = { setDark: dark => window.GravilogDevice.setDarkMode
 
 (() => {
   const files = window.GravilogDiary;
+  const cloud = window.GravilogOneDrive;
   const local = { id: 'android-local', name: '本机日记', existing: true };
+  const isCloud = id => id?.startsWith('onedrive-') === true;
+  const requests = new Map();
+  let requestNumber = 0;
   let finishSelection;
   window.gravilogFolderSelected = result => {
     const finish = finishSelection;
@@ -15,6 +19,22 @@ window.gravilogAppearance = { setDark: dark => window.GravilogDevice.setDarkMode
     if (result?.error) throw new Error(result.error);
     return result;
   }
+  function oneDrive(operation, args = {}) {
+    return new Promise((resolve, reject) => {
+      const request = String(++requestNumber);
+      requests.set(request, { resolve, reject });
+      cloud.request(request, operation, JSON.stringify(args));
+    });
+  }
+  window.gravilogOneDriveResult = (request, result) => {
+    const action = request === 'signin'
+      ? { resolve: value => window.gravilogOneDriveSignIn?.(value), reject: error => window.gravilogOneDriveSignIn?.(null, error) }
+      : requests.get(request);
+    if (!action) return;
+    requests.delete(request);
+    try { action.resolve(check(result)); }
+    catch (error) { action.reject(error); }
+  };
   function encode(data) {
     const chunks = [];
     for (let i = 0; i < data.length; i += 8192) chunks.push(String.fromCharCode(...data.subarray(i, i + 8192)));
@@ -23,6 +43,8 @@ window.gravilogAppearance = { setDark: dark => window.GravilogDevice.setDarkMode
 
   window.desktopDiarySync = {
     async restore() {
+      const connected = await oneDrive('restore');
+      if (connected) return connected;
       const folder = check(files.restoreFolder());
       if (folder) return folder;
       const error = files.initialize();
@@ -37,17 +59,31 @@ window.gravilogAppearance = { setDark: dark => window.GravilogDevice.setDarkMode
       });
       return check(result);
     },
+    oneDriveConfigured: () => cloud.configured(),
+    authorizeOneDrive: () => oneDrive('authorize'),
+    selectOneDrive: path => oneDrive('select', { path }),
+    disconnectOneDrive: () => oneDrive('unlink'),
     async remember(id) {
+      if (isCloud(id)) return oneDrive('remember', { id });
       const error = files.rememberFolder(id);
       if (error) throw new Error(error);
+      await oneDrive('suspend');
     },
-    async revision(id) { return check(files.readRevision(id)).revision; },
+    async revision(id) {
+      const result = isCloud(id) ? await oneDrive('revision', { id }) : check(files.readRevision(id));
+      return result.revision;
+    },
     async read(id, path) {
-      const result = check(files.readFile(id, path));
+      const result = isCloud(id) && path !== 'draft.json'
+        ? await oneDrive('read', { id, path })
+        : check(files.readFile(id, path));
       if (result.data !== null) result.data = Uint8Array.from(atob(result.data), character => character.charCodeAt(0));
       return result;
     },
     async write(id, path, bytes, revision) {
+      if (isCloud(id) && path !== 'draft.json') {
+        return oneDrive('write', { id, path, data: encode(bytes), revision: revision ?? '' });
+      }
       return check(files.writeFile(id, path, encode(bytes), revision ?? ''));
     },
     async readDraft(id) {
@@ -57,6 +93,10 @@ window.gravilogAppearance = { setDark: dark => window.GravilogDevice.setDarkMode
     async saveDraft(id, snapshot) {
       await this.write(id, 'draft.json', new TextEncoder().encode(JSON.stringify(snapshot)));
     },
+    async beforeWrite(id, snapshot) {
+      if (isCloud(id)) await this.saveDraft(id, snapshot);
+    },
+    syncError: (id, error) => isCloud(id) ? error.message : '',
     async clearDraft(id) { files.clearDraft(id); },
   };
 })();

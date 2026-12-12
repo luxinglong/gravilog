@@ -25,7 +25,8 @@
 <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/languages/markdown.min.js"></script>
 <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/languages/plaintext.min.js"></script>
 <link rel="stylesheet" href="./src/canvas/excalidraw.bundle.css?v=20260528-excalidraw">
-<link rel="stylesheet" href="./src/styles/main.css?v=writing-date-label">
+<link rel="stylesheet" href="./src/styles/main.css?v=task-list">
+<link rel="stylesheet" href="./src/styles/tasks.css?v=3">
 </head>
 <body>
 <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
@@ -90,6 +91,33 @@
   <div class="stor-hint">链接目录：选择包含 diary.json 的云盘同步目录，画布资源会保存到 resources/<br>导出/导入：手动备份恢复</div>
 </div>
 
+<button type="button" class="task-trigger" id="taskTrigger" data-action="open-task-center" aria-haspopup="dialog" aria-controls="taskCenter" hidden>
+  <svg aria-hidden="true"><use href="#i-todo"></use></svg>任务
+</button>
+<span id="taskFeedback" class="task-feedback" role="status"></span>
+<dialog id="taskCenter" class="task-center" aria-labelledby="taskHeading">
+  <header class="task-header">
+    <h2 id="taskHeading">任务工作台</h2>
+    <span id="taskPanelFeedback" class="task-panel-feedback" role="status"></span>
+    <button type="button" class="task-primary" data-task-command="capture">＋ 新建任务</button>
+    <button type="button" class="task-close" data-task-command="close" aria-label="关闭任务工作台">×</button>
+  </header>
+  <div class="task-shell">
+    <nav class="task-nav" aria-label="任务视图">
+      <button type="button" data-task-view="home">总览</button>
+      <button type="button" data-task-view="inbox">收集箱 <span id="taskInboxCount"></span></button>
+      <button type="button" data-task-view="priority">优先级</button>
+      <button type="button" data-task-view="planner">周计划</button>
+      <button type="button" data-task-view="board">执行看板</button>
+    </nav>
+    <section class="task-main" aria-labelledby="taskViewTitle">
+      <h3 id="taskViewTitle" tabindex="-1"></h3>
+      <div id="taskViewBody"></div>
+    </section>
+    <aside id="taskInspector" class="task-inspector" aria-label="任务详情" hidden></aside>
+  </div>
+</dialog>
+
 <div class="mount-gate" id="mountGate">
   <div class="mount-panel" id="mountPanel">
     <div class="mount-title"><img id="mountLogo" src="./src/assets/symbol-light.svg?v=toolbar" alt="" width="36" height="36">挂载同步文件</div>
@@ -129,33 +157,37 @@
 </div>
 
 <div class="fbar" id="fbar">
-  <button data-action="undo" title="撤销 (Ctrl+Z)" aria-label="撤销" id="undoBtn"><svg><use href="#i-undo"></use></svg></button>
-  <button data-action="redo" title="重做 (Ctrl+Y)" aria-label="重做" id="redoBtn"><svg><use href="#i-redo"></use></svg></button>
+  <button data-action="undo" aria-label="撤销" data-help="撤回最近一次编辑。" id="undoBtn"><svg><use href="#i-undo"></use></svg></button>
+  <button data-action="redo" aria-label="重做" data-help="恢复刚撤销的编辑。" id="redoBtn"><svg><use href="#i-redo"></use></svg></button>
   <span class="sep"></span>
-  <button data-action="exec-command" data-command="bold" title="加粗" aria-label="加粗"><span class="txt">B</span></button>
-  <button data-action="exec-command" data-command="italic" title="斜体" aria-label="斜体"><span class="txt italic">I</span></button>
-  <button data-action="exec-command" data-command="underline" title="下划线" aria-label="下划线"><span class="txt"><u>U</u></span></button>
-  <button data-action="exec-command" data-command="strikeThrough" title="删除线" aria-label="删除线"><span class="txt"><s>S</s></span></button>
+  <button data-action="exec-command" data-command="bold" aria-label="加粗" data-help="将选中文字加粗。"><span class="txt">B</span></button>
+  <button data-action="exec-command" data-command="italic" aria-label="斜体" data-help="将选中文字设为斜体。"><span class="txt italic">I</span></button>
+  <button data-action="exec-command" data-command="underline" aria-label="下划线" data-help="给选中文字加下划线。"><span class="txt"><u>U</u></span></button>
+  <button data-action="exec-command" data-command="strikeThrough" aria-label="删除线" data-help="给选中文字加删除线。"><span class="txt"><s>S</s></span></button>
   <span class="sep"></span>
-  <button data-action="set-block-format" data-format="p" title="正文" aria-label="正文"><span class="txt body-style">T</span></button>
+  <button data-action="set-block-format" data-format="p" aria-label="正文" data-help="将当前段落设为普通正文。"><span class="txt body-style">T</span></button>
+  <button type="button" data-action="toggle-fold-selection" aria-label="隐藏或展开段落" data-help="收起所选段落，点击占位条展开。"><span class="txt fold-style">⌄</span></button>
+  <button type="button" data-action="capture-task" aria-label="转为任务" data-help="将无序列表的一级条目加入任务收集箱，子项保留为开展备注。"><svg><use href="#i-todo"></use></svg></button>
   <span class="sep"></span>
-  <button data-action="show-table-dialog" title="表格" aria-label="表格"><svg><use href="#i-table"></use></svg></button>
-  <button data-action="pick-image" title="图片" aria-label="图片"><svg><use href="#i-image"></use></svg></button>
-  <button class="excalidraw-entry" data-action="open-canvas" title="Excalidraw" aria-label="Excalidraw"><svg><use href="#i-canvas"></use></svg></button>
+  <button data-action="show-table-dialog" aria-label="表格" data-help="选择行列数并插入表格。"><svg><use href="#i-table"></use></svg></button>
+  <button data-action="pick-image" aria-label="图片" data-help="从设备选取图片插入日记。"><svg><use href="#i-image"></use></svg></button>
+  <button class="excalidraw-entry" data-action="open-canvas" aria-label="Excalidraw" data-help="打开画布，绘图后插入日记。"><svg><use href="#i-canvas"></use></svg></button>
   <span class="sep"></span>
   <span class="split">
-    <button data-action="apply-highlight" title="水彩笔" aria-label="水彩笔" id="hlBtn" class="color-mark" style="--mark-color:#ffeb3b"><svg><use href="#i-highlighter"></use></svg></button>
-    <button data-action="toggle-highlight-picker" title="选择水彩笔颜色" aria-label="选择水彩笔颜色" id="hlMenuBtn"><svg><use href="#i-chevron"></use></svg></button>
+    <button data-action="apply-highlight" aria-label="水彩笔" data-help="用当前颜色高亮选中文字。" id="hlBtn" class="color-mark" style="--mark-color:#ffeb3b"><svg><use href="#i-highlighter"></use></svg></button>
+    <button data-action="toggle-highlight-picker" aria-label="选择水彩笔颜色" data-help="打开高亮颜色选单。" id="hlMenuBtn"><svg><use href="#i-chevron"></use></svg></button>
   </span>
   <span class="split">
-    <button data-action="apply-text-color" title="字体颜色" aria-label="字体颜色" id="textColorBtn" class="color-mark" style="--mark-color:#111111"><svg><use href="#i-text-color"></use></svg></button>
-    <button data-action="toggle-text-color-picker" title="选择字体颜色" aria-label="选择字体颜色" id="textColorMenuBtn"><svg><use href="#i-chevron"></use></svg></button>
+    <button data-action="apply-text-color" aria-label="字体颜色" data-help="将当前颜色应用到选中文字。" id="textColorBtn" class="color-mark" style="--mark-color:#111111"><svg><use href="#i-text-color"></use></svg></button>
+    <button data-action="toggle-text-color-picker" aria-label="选择字体颜色" data-help="打开字体颜色选单。" id="textColorMenuBtn"><svg><use href="#i-chevron"></use></svg></button>
   </span>
   <span class="sep"></span>
-  <button data-action="toggle-dark" title="日夜模式" aria-label="日夜模式" id="darkBtn"><svg class="theme-moon"><use href="#i-moon"></use></svg><svg class="theme-sun"><use href="#i-sun"></use></svg></button>
-  <button data-action="present-selection" title="全屏展示选中内容" aria-label="全屏展示选中内容" id="presentBtn" disabled><svg><use href="#i-present"></use></svg></button>
+  <button data-action="toggle-dark" aria-label="日夜模式" data-help="切换界面的浅色或深色主题。" id="darkBtn"><svg class="theme-moon"><use href="#i-moon"></use></svg><svg class="theme-sun"><use href="#i-sun"></use></svg></button>
+  <button data-action="present-selection" aria-label="全屏展示选中内容" data-help="以全屏方式查看选中的文字和图片。" id="presentBtn" disabled><svg><use href="#i-present"></use></svg></button>
   <span class="st" id="st"></span>
 </div>
+
+<div class="toolbar-tooltip" id="toolbarTooltip" role="tooltip" hidden><div class="toolbar-tooltip-name"></div><div class="toolbar-tooltip-help"></div></div>
 
 <!-- Image toolbar -->
 <div class="ctx-bar" id="imgBar">
@@ -173,11 +205,11 @@
   <button data-action="image-delete">删除</button>
 </div>
 
-<!-- Table context menu -->
-<div class="ctx-bar table-menu" id="tblBar" role="menu">
+<!-- Table tools for the browser toolbar -->
+<div class="ctx-bar table-menu" id="tblBar" role="menu" aria-label="表格操作">
   <button data-action="table-delete" class="danger" role="menuitem">删除表格</button>
   <div class="ctx-submenu">
-    <button type="button" role="menuitem" aria-haspopup="true">行</button>
+    <button type="button" role="menuitem" aria-haspopup="true" aria-label="行">行</button>
     <div class="ctx-submenu-panel" role="menu">
       <button data-action="table-delete-row" role="menuitem">删除行</button>
       <button data-action="table-add-row" data-value="before" role="menuitem">上方新增行</button>
@@ -187,7 +219,7 @@
     </div>
   </div>
   <div class="ctx-submenu">
-    <button type="button" role="menuitem" aria-haspopup="true">列</button>
+    <button type="button" role="menuitem" aria-haspopup="true" aria-label="列">列</button>
     <div class="ctx-submenu-panel" role="menu">
       <button data-action="table-delete-col" role="menuitem">删除列</button>
       <button data-action="table-add-col" data-value="before" role="menuitem">左侧新增列</button>
@@ -215,7 +247,6 @@
   <div class="presenter-stage" id="presenterStage"><canvas class="presenter-draw" id="presenterDraw"></canvas><div class="presenter-content" id="presenterContent"></div></div>
 </div>
 <div class="td-dlg" id="tdDlg"><div class="td-dlg-in"><h3>插入表格</h3><label>行数</label><input type="number" id="tRows" value="3" min="1" max="20"><label>列数</label><input type="number" id="tCols" value="3" min="1" max="10"><div class="td-dlg-b"><button data-action="hide-table-dialog">取消</button><button class="ok" data-action="insert-table">插入</button></div></div></div>
-<div class="tex-input" id="texInput" role="dialog" aria-label="编辑公式"><textarea id="texArea" aria-label="LaTeX 源码" placeholder="输入 LaTeX，如 E=mc^2"></textarea><div class="ti-preview" id="texPreview"></div><div class="ti-btns"><button data-action="hide-tex-input">取消</button><button class="ok" data-action="confirm-tex">保存</button></div></div>
 <div class="color-picker" id="hlPicker">
   <div class="color-grid" id="hlColors"></div>
 </div>
@@ -226,7 +257,9 @@
 <input type="file" id="importPicker" accept=".json" style="display:none" data-change-action="handle-import-input">
 
 <script src="./src/core/date-bootstrap.js?v=20260524-calendar-room"></script>
-<script src="./src/core/state-shell.js?v=writing-dates"></script>
+<script src="./src/editor/math-editing.js?v=task-list"></script>
+<script src="./src/tasks/task-store.js?v=3"></script>
+<script src="./src/core/state-shell.js?v=task-delete"></script>
 <script src="./src/storage/schema.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/local-store.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/conflict.js?v=20260524-calendar-room"></script>
@@ -234,14 +267,17 @@
 <script src="./src/storage/native-sync.js?v=20261205"></script>
 <script src="./src/storage/file-store.js?v=20261205"></script>
 <script src="./src/canvas/excalidraw.bundle.js?v=20260528-excalidraw"></script>
-<script src="./src/editor/writing-dates.js?v=2"></script>
-<script src="./src/editor/editor-richtext.js?v=heading-enter"></script>
-<script src="./src/presenter/presenter.js?v=20260524-calendar-room"></script>
-<script src="./src/ui/controls.js?v=writing-dates"></script>
+<script src="./src/editor/writing-dates.js?v=3"></script>
+<script src="./src/tasks/task-editor.js?v=2"></script>
+<script src="./src/editor/editor-richtext.js?v=task-list"></script>
+<script src="./src/presenter/presenter.js?v=inline-math"></script>
+<script src="./src/ui/controls.js?v=task-list"></script>
 <script src="./src/canvas/canvas.js?v=20260528-excalidraw"></script>
-<script src="./src/storage/storage-sync.js?v=0.2.5"></script>
+<script src="./src/storage/storage-sync.js?v=tasks"></script>
 <script src="./src/calendar/calendar.js?v=writing-dates"></script>
-<script src="./src/ui/events.js?v=0.2.6"></script>
+<script src="./src/tasks/task-center.js?v=3"></script>
+<script src="./src/ui/events.js?v=task-list"></script>
+<script src="./src/ui/toolbar-tooltip.js?v=1"></script>
 <script src="./src/ui/desktop-update.js?v=20261205"></script>
 <script src="./src/core/boot.js?v=20260524-calendar-room"></script>
 </body>

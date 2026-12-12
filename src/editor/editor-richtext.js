@@ -1,5 +1,5 @@
 
-const EDITOR_TEX_SELECTOR='.tex[data-tex],.tex-display[data-tex]';
+bindTexEditor();
 const CODE_LANGS=[
   ['plaintext','Text'],['python','Python'],['javascript','JavaScript'],['typescript','TypeScript'],
   ['java','Java'],['cpp','C++'],['csharp','C#'],['go','Go'],['rust','Rust'],['bash','Bash'],
@@ -268,40 +268,6 @@ function waitForLibs(){
 }
 waitForLibs();
 
-function ensureFoldButton(){
-  const bar=document.getElementById('fbar');
-  if(!bar||bar.querySelector('[data-action="toggle-fold-selection"]'))return;
-  const bodyBtn=bar.querySelector('[data-action="set-block-format"][data-format="p"]');
-  if(!bodyBtn)return;
-  const btn=document.createElement('button');
-  btn.type='button';
-  btn.dataset.action='toggle-fold-selection';
-  btn.title='折叠/展开选中行';
-  btn.setAttribute('aria-label','折叠/展开选中行');
-  btn.innerHTML='<span class="txt fold-style">⌄</span>';
-  btn.addEventListener('click',e=>{
-    e.preventDefault();
-    e.stopPropagation();
-    toggleFoldSelection();
-  });
-  bodyBtn.after(btn);
-}
-ensureFoldButton();
-let lastFoldTriggerAt=0;
-function triggerFoldFromToolbarEvent(e){
-  const btn=e.target&&e.target.closest&&e.target.closest('[data-action="toggle-fold-selection"]');
-  if(!btn)return false;
-  e.preventDefault();
-  e.stopImmediatePropagation();
-  const now=Date.now();
-  if(now-lastFoldTriggerAt<220)return true;
-  lastFoldTriggerAt=now;
-  toggleFoldSelection();
-  return true;
-}
-document.addEventListener('pointerdown',triggerFoldFromToolbarEvent,true);
-document.addEventListener('mousedown',triggerFoldFromToolbarEvent,true);
-document.addEventListener('click',triggerFoldFromToolbarEvent,true);
 document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.altKey&&e.key.toLowerCase()==='f'){
     e.preventDefault();
@@ -324,7 +290,7 @@ function renderEditorBlock(root){
   normalizeEditorTypography(root);
   syncTodoCheckboxState(root);
   const formulas=root.matches(EDITOR_TEX_SELECTOR)?[root]:root.querySelectorAll(EDITOR_TEX_SELECTOR);
-  formulas.forEach(el=>renderTexSource(el,el.dataset.tex,el.classList.contains('tex-display')));
+  formulas.forEach(el=>{if(!el.matches(TEX_EDITING))renderEditorTex(el)});
   const pres=root.matches&&root.matches('pre')?[root]:Array.from(root.querySelectorAll('pre'));
   pres.forEach(pre=>{
     ensureCodeBlock(pre);
@@ -357,101 +323,99 @@ function renderAllContent(){
   else renderEditorBlock(doc);
   queueGravityUI();
 }
-function topLevelBlockFromPointNode(node){
-  let el=node&&node.nodeType===1?node:node&&node.parentElement;
-  while(el&&el.parentElement&&el.parentElement!==doc)el=el.parentElement;
-  return el&&el.parentElement===doc?el:null;
+function foldBlockFromNode(node){
+  return node?.parentNode===doc&&node.nodeType===Node.TEXT_NODE?node:editorBlockRootFromNode(node);
 }
-function ensureTopLevelTextBlocks(){
-  Array.from(doc.childNodes).forEach(node=>{
-    if(node.nodeType!==3||!node.textContent.trim())return;
-    const p=document.createElement('p');
-    p.textContent=node.textContent;
-    node.replaceWith(p);
+function isFoldedBlock(block){
+  return !!block?.classList?.contains('folded-block');
+}
+function atFoldBlockEdge(block,node,offset,start){
+  const edge=document.createRange();
+  edge.selectNodeContents(block);
+  if(start)edge.setEnd(node,offset);
+  else edge.setStart(node,offset);
+  return !edge.toString().replace(/\u200b/g,'')&&!edge.cloneContents().querySelector('br,img,input,hr,pre,table,.tex,.tex-display');
+}
+function selectionFoldBlocks(range){
+  if(!range||!doc.contains(range.commonAncestorContainer))return [];
+  const first=foldBlockFromNode(range.startContainer);
+  if(range.collapsed){
+    if(first)return [first];
+    if(range.startContainer!==doc)return [];
+    const previous=doc.childNodes[range.startOffset-1];
+    const next=doc.childNodes[range.startOffset];
+    const block=isFoldedBlock(previous)?previous:(next||previous);
+    return block?[block]:[];
+  }
+  const last=foldBlockFromNode(range.endContainer);
+  return Array.from(doc.childNodes).filter(block=>{
+    if(block.nodeType!==Node.ELEMENT_NODE&&!(block.nodeType===Node.TEXT_NODE&&block.textContent.trim()))return false;
+    if(!range.intersectsNode(block))return false;
+    if(first===last)return true;
+    if(block===first&&atFoldBlockEdge(block,range.startContainer,range.startOffset,false))return false;
+    return block!==last||!atFoldBlockEdge(block,range.endContainer,range.endOffset,true);
   });
 }
-function selectionFoldBlocks(){
-  ensureTopLevelTextBlocks();
-  const sel=window.getSelection();
-  let range=sel&&sel.rangeCount?sel.getRangeAt(0):null;
-  if((!range||!doc.contains(range.commonAncestorContainer))&&editorSavedRange)range=editorSavedRange.cloneRange();
-  if(!range)return [];
-  if(!doc.contains(range.commonAncestorContainer))return [];
-  if(range.collapsed){
-    const block=topLevelBlockFromPointNode(range.startContainer);
-    if(block)return [block];
-    const active=activeEditorBlockRoot();
-    return active?[active]:[];
-  }
-  const blocks=Array.from(doc.children).filter(el=>range.intersectsNode(el));
-  return blocks.length?blocks:(activeEditorBlockRoot()?[activeEditorBlockRoot()]:[]);
+function foldedContents(block){
+  return Array.from((block.querySelector(':scope > .fold-content')||block).childNodes);
 }
 function wrapFoldBlocks(blocks){
-  const valid=blocks.filter(block=>block&&block.parentElement===doc);
-  if(!valid.length)return null;
   const box=document.createElement('div');
   box.className='folded-block';
-  box.setAttribute('data-folded','1');
-  box.setAttribute('contenteditable','false');
+  box.dataset.folded='1';
+  box.contentEditable='false';
+  box.tabIndex=0;
+  box.setAttribute('role','button');
+  box.setAttribute('aria-label','展开隐藏内容');
   const content=document.createElement('div');
   content.className='fold-content';
   box.appendChild(content);
-  doc.insertBefore(box,valid[0]);
-  valid.forEach(block=>content.appendChild(block));
+  doc.insertBefore(box,blocks[0]);
+  for(const block of blocks){
+    if(isFoldedBlock(block)){
+      content.append(...foldedContents(block));
+      block.remove();
+    }else if(block.nodeType===Node.TEXT_NODE){
+      const paragraph=document.createElement('p');
+      paragraph.append(block);
+      content.append(paragraph);
+    }else{
+      content.append(block);
+    }
+  }
   return box;
 }
 function unwrapFoldBlock(block){
-  if(!block||!block.classList||!block.classList.contains('folded-block'))return false;
-  const content=block.querySelector(':scope > .fold-content');
-  const parent=block.parentNode;
-  const restored=content?Array.from(content.childNodes):Array.from(block.childNodes);
-  restored.forEach(node=>parent.insertBefore(node,block));
-  block.remove();
-  return restored.find(node=>node.nodeType===1)||null;
+  const restored=foldedContents(block);
+  block.replaceWith(...restored);
+  return restored.find(node=>node.nodeType===Node.ELEMENT_NODE)||restored[0];
 }
 function setBlocksFolded(blocks,folded){
-  let target=null;
-  if(folded){
-    target=wrapFoldBlocks(blocks);
-  }else{
-    blocks.forEach(block=>{
-      const foldedBlock=block.classList&&block.classList.contains('folded-block')?block:block.closest&&block.closest('.folded-block');
-      target=unwrapFoldBlock(foldedBlock)||target;
-    });
-  }
+  if(editorReadOnly||!doc.isContentEditable)return;
+  const valid=blocks.filter(block=>block.parentNode===doc&&(folded||isFoldedBlock(block)));
+  if(!valid.length)return;
   pushUndo();
-  save();
-  return target;
-}
-function toggleFoldSelection(){
-  if(editorReadOnly)return;
-  restoreEditorSelection();
-  let blocks=selectionFoldBlocks();
-  if(!blocks.length){
-    const block=activeEditorBlockRoot()||getCursorBlock();
-    if(!block)return;
-    blocks.push(block);
-  }
-  const shouldUnfold=blocks.some(block=>block.classList&&block.classList.contains('folded-block'));
-  const target=setBlocksFolded(blocks,!shouldUnfold);
-  if(target&&target.parentNode){
+  const target=folded?wrapFoldBlocks(valid):valid.map(unwrapFoldBlock).find(Boolean);
+  // Keep the caret outside the hidden content so the next keystroke still edits the note.
+  doc.focus({preventScroll:true});
+  if(target){
     const range=document.createRange();
-    range.selectNodeContents(target);
+    if(folded)range.setStartAfter(target);
+    else range.selectNodeContents(target);
     range.collapse(false);
-    const sel=window.getSelection();
-    sel.removeAllRanges();sel.addRange(range);
+    const selection=window.getSelection();
+    selection.removeAllRanges();selection.addRange(range);
   }
   rememberEditorSelection();
+  pushUndo();
+  save();
 }
-function unfoldBlock(block){
-  const restored=setBlocksFolded([block],false);
-  if(!restored)return false;
-  const range=document.createRange();
-  range.selectNodeContents(restored);
-  range.collapse(false);
-  const sel=window.getSelection();
-  sel.removeAllRanges();sel.addRange(range);
-  return true;
+function toggleFoldSelection(){
+  const selection=window.getSelection();
+  const current=selection.rangeCount?selection.getRangeAt(0):null;
+  const range=current&&doc.contains(current.commonAncestorContainer)?current:editorSavedRange;
+  const blocks=selectionFoldBlocks(range);
+  setBlocksFolded(blocks,!blocks.every(isFoldedBlock));
 }
 
 // ===== Auto-save =====
@@ -461,6 +425,7 @@ doc.addEventListener('input',e=>{
   scheduleLocalDraftSave();
   showSt('saving');clearTimeout(saveTimer);
   saveTimer=setTimeout(()=>{saveTimer=null;queueFileWrite(latestFileSnapshot);showSt('saved')},FILE_WRITE_DELAY);
+  if(activeTex&&texSelection(activeTex.el))return;
   if(activeCode){
     if(isDeleteInput(e)&&plainTextFromCode(activeCode)===''){
       restoreFenceFromCodeBlock(activeCode);
@@ -489,11 +454,17 @@ doc.addEventListener('click',e=>{
   const folded=e.target&&e.target.closest&&e.target.closest('.folded-block');
   if(folded&&doc.contains(folded)){
     e.preventDefault();
-    unfoldBlock(folded);
+    setBlocksFolded([folded],false);
   }
 });
 doc.addEventListener('blur',flushEditorDraft);
 doc.addEventListener('keydown',function(e){
+  if(isFoldedBlock(e.target)&&(e.key==='Enter'||e.key===' ')){
+    e.preventDefault();
+    setBlocksFolded([e.target],false);
+    return;
+  }
+  if(handleTexKeydown(e))return;
   if(e.key==='Tab'&&finishTexWithTab(e))return;
   if(handleTableNavigation(e))return;
   if(e.key==='Enter'&&handleCodeEnter(e))return;
@@ -571,7 +542,8 @@ function saveLocalDraft(pending,options={}){
   flushDailyWriting();
   if(options.normalize!==false)normalizeEditorTypography(doc);
   syncTodoCheckboxState(doc);
-  const snapshot={doc:doc.innerHTML,dates:getDates(),stats:getStats(),todos:getTodos(),savedAt:new Date().toISOString()};
+  refreshTaskSources();
+  const snapshot={doc:editorSnapshotHTML(),dates:getDates(),stats:getStats(),todos:getTodos(),savedAt:new Date().toISOString()};
   try{
     trySaveLocalSnapshot(snapshot);
   }catch(e){
@@ -609,7 +581,7 @@ function flushDailyWriting(){
 // ===== Toolbar show/hide =====
 doc.addEventListener('focus',()=>document.getElementById('fbar').classList.add('show'));
 doc.addEventListener('blur',()=>setTimeout(()=>{
-  if(!document.activeElement||!document.activeElement.closest('.fbar,.ctx-bar,.tex-input,.td-dlg')){
+  if(!document.activeElement||!document.activeElement.closest('.fbar,.ctx-bar,.td-dlg')){
     hideCtxBars();
   }
 },200));
@@ -630,7 +602,7 @@ function autoRenderCheck(){
   if(!n)return;
 
   // If inside a code block, skip
-  if(n.parentElement?.closest('pre,code,[contenteditable="false"]'))return;
+  if(n.parentElement?.closest('pre,code,[contenteditable="false"],.tex-editing'))return;
 
   // Get the text node
   if(n.nodeType!==3)return;
@@ -753,13 +725,6 @@ function finishTexWithTab(e){
   return true;
 }
 
-function renderTexSource(el,latex,display){
-  if(latex&&typeof katex!=='undefined'){
-    try{katex.render(latex,el,{throwOnError:false,displayMode:display});return}catch(e){}
-  }
-  el.textContent=latex;
-}
-
 function doRenderLatex(node,start,end,latex,display){
   const before=node.textContent.substring(0,start);
   const after=node.textContent.substring(end);
@@ -768,17 +733,14 @@ function doRenderLatex(node,start,end,latex,display){
 
   const bf=document.createTextNode(before);
   const af=document.createTextNode(after||'​');
-  const el=document.createElement('span');
-  el.className=display?'tex-display':'tex';
-  el.setAttribute('data-tex',latex);
-  el.setAttribute('contenteditable','false');
+  const el=createEditorTex(latex,display);
 
   parent.insertBefore(bf,node);
   parent.insertBefore(el,node);
   parent.insertBefore(af,node);
   parent.removeChild(node);
 
-  renderTexSource(el,latex,display);
+  renderEditorTex(el);
 
   // Cursor into the after-text node so user can keep typing / press Enter
   const sel=window.getSelection();const range=document.createRange();
@@ -1019,6 +981,7 @@ function ensureEditableLine(){
 function unwrapListItem(li){
   const list=li.parentNode;
   const p=document.createElement('p');
+  if(li.dataset.taskId)p.dataset.taskId=li.dataset.taskId;
   while(li.firstChild)p.appendChild(li.firstChild);
   if(!p.childNodes.length)p.appendChild(document.createElement('br'));
   list.parentNode.insertBefore(p,list);
@@ -1103,6 +1066,7 @@ function insertList(kind,opts){
 
   const list=document.createElement(tag);
   const li=document.createElement('li');
+  if(block.dataset.taskId)li.dataset.taskId=block.dataset.taskId;
   while(block.firstChild)li.appendChild(block.firstChild);
   if(!li.textContent.trim()&&!li.querySelector('img,table,pre,.tex,.tex-display'))li.innerHTML='<br>';
   list.appendChild(li);
@@ -1433,7 +1397,7 @@ doc.addEventListener('click',function(e){
   }
 
   const formula=e.target.closest(EDITOR_TEX_SELECTOR);
-  if(formula&&editTex(formula)){
+  if(formula&&beginTexEdit(formula)){
     e.preventDefault();
     return;
   }
@@ -1498,18 +1462,68 @@ doc.addEventListener('focusin',function(e){
   const td=e.target&&e.target.closest&&e.target.closest('td,th');
   if(td&&doc.contains(td))activeTableCell=td;
 });
-doc.addEventListener('contextmenu',function(e){
-  if(editorReadOnly)return;
-  const td=e.target.closest&&e.target.closest('td,th');
-  if(!td||!doc.contains(td))return;
-  e.preventDefault();
-  activeTableCell=td;
-  placeCursorInTableCell(td);
-  showTblMenu(e.clientX,e.clientY);
+let editorContextSelection = null;
+doc.addEventListener('pointerdown', event => {
+  const range = event.button === 2 || (event.button === 0 && event.ctrlKey) ? getDocSelectionRange() : null;
+  editorContextSelection = range?.cloneRange() || null;
+});
+doc.addEventListener('contextmenu', async event => {
+  const menu = window.gravilogEditorMenu;
+  const captured = editorContextSelection;
+  editorContextSelection = null;
+  if (!menu || event.defaultPrevented || event.pointerType === 'touch' || event.target.closest('select')) return;
+  event.preventDefault();
+  hideCtxBars();
+
+  const selection = window.getSelection();
+  const targetBox = event.target.getBoundingClientRect();
+  const x = event.clientX || targetBox.left;
+  const y = event.clientY || targetBox.bottom;
+  const point = event.clientX || event.clientY ? rangeFromPoint(x, y) : null;
+  const pointed = point?.startContainer || selection.anchorNode;
+  const clicked = foldBlockFromNode(event.target) || foldBlockFromNode(pointed);
+  const range = captured && (!point || captured.comparePoint(point.startContainer, point.startOffset) === 0)
+    ? captured : getDocSelectionRange();
+  const selected = range && (!point || range.comparePoint(point.startContainer, point.startOffset) === 0);
+  const selectedBlocks = selected ? selectionFoldBlocks(range) : [];
+  const blocks = selectedBlocks.includes(clicked) ? selectedBlocks : clicked ? [clicked] : [];
+  const cell = event.target.closest('td,th');
+  const table = cell && blocks.length < 2;
+  const editable = doc.isContentEditable && !editorReadOnly;
+  const taskBlock = taskBlockFromNode(pointed) || taskBlockFromNode(event.target);
+  const taskBlocks = taskBlocksFromRange(selected ? range : null, taskBlock);
+  const task = editorTaskAction(taskBlocks);
+
+  if (editable && document.activeElement !== doc && !doc.contains(document.activeElement)) doc.focus({ preventScroll: true });
+  const caret = selected ? range : point;
+  if (caret && doc.contains(caret.commonAncestorContainer)) {
+    selection.removeAllRanges();
+    selection.addRange(caret);
+  }
+  rememberEditorSelection();
+
+  try {
+    const choice = await menu.show({
+      x, y, editable, selected: Boolean(selected), table: Boolean(table),
+      fold: blocks.length && !table ? (blocks.every(isFoldedBlock) ? 'expand' : 'hide') : '',
+      task,
+    });
+    if (choice === 'task' && task) captureEditorTasks(taskBlocks);
+    if (!doc.isContentEditable || editorReadOnly) return;
+    if (choice === 'hide' || choice === 'expand') setBlocksFolded(blocks, choice === 'hide');
+    if (choice?.startsWith('table-') && table && doc.contains(cell)) {
+      activeTableCell = cell;
+      placeCursorInTableCell(cell);
+      const [action, value] = choice.split(':');
+      actionHandlers[action]?.(null, { dataset: { value } });
+    }
+  } catch (error) {
+    console.error('无法打开编辑菜单', error);
+  }
 });
 document.addEventListener('click',function(e){
   const menu=document.getElementById('tblBar');
-  if(menu&&menu.contains(e.target))return;
+  if(menu&&(menu.contains(e.target)||e.target.closest('[data-action="show-table-dialog"]')))return;
   if(e.target.closest&&e.target.closest('td,th'))return;
   if(menu)menu.classList.remove('show');
 });
@@ -1557,6 +1571,15 @@ function imgDelete(){if(!selImg)return;selImg.remove();selImg=null;hideCtxBars()
 
 // ===== Table context menu =====
 let activeTableCell=null;
+function openEditorTableTools(button){
+  if(window.gravilogEditorMenu){showTableDlg();return}
+  const anchor=window.getSelection().anchorNode;
+  const cell=(anchor?.nodeType===Node.ELEMENT_NODE?anchor:anchor?.parentElement)?.closest('td,th');
+  if(!cell||!doc.contains(cell)){showTableDlg();return}
+  activeTableCell=cell;
+  const rect=button.getBoundingClientRect();
+  showTblMenu(rect.left,rect.bottom+5);
+}
 function showTblMenu(x,y){
   const bar=document.getElementById('tblBar');
   bar.style.left=Math.max(4,Math.min(x,window.innerWidth-180))+'px';

@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { useDesktopMenuFixture } = require('./editor-menu-fixture.cjs');
 
 test('loads the editor shell without console errors', async ({ page }) => {
   const errors = [];
@@ -12,6 +13,63 @@ test('loads the editor shell without console errors', async ({ page }) => {
   await expect(page.locator('#doc')).toBeVisible();
   await expect(page.locator('#mountGate')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('shows toolbar help after hovering and dismisses it when the pointer leaves', async ({ page }) => {
+  await page.goto('/index.html');
+  await page.evaluate(() => window.unlockEditor());
+  const toolbar = page.locator('#fbar');
+  const button = toolbar.getByRole('button', { name: '加粗', exact: true });
+  const tooltip = page.locator('#toolbarTooltip');
+  await button.hover();
+  await expect(tooltip).toBeHidden();
+  await expect(tooltip).toHaveText('加粗将选中文字加粗。');
+  await expect(tooltip).toBeVisible();
+  await expect(button).toHaveAttribute('aria-describedby', 'toolbarTooltip');
+  await page.locator('#doc').hover();
+  await expect(tooltip).toBeHidden();
+  await toolbar.getByRole('button', { name: '撤销', exact: true }).hover();
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText('撤回最近一次编辑');
+});
+
+test('hides exactly the selected paragraphs using the desktop menu and expands them after reopening', async ({ page }) => {
+  await useDesktopMenuFixture(page);
+  await page.goto('/index.html');
+  await page.evaluate(() => {
+    window.unlockEditor();
+    const editor = document.getElementById('doc');
+    editor.innerHTML = '<p>保留上文</p><p>隐藏<strong data-written-on="2026-12-12">第一段</strong></p><p>隐藏第二段</p><p>保留下文</p>';
+    window.resetUndoHistory();
+    getSelection().setBaseAndExtent(editor.children[1].firstChild, 1, editor.children[3].firstChild, 0);
+    window.editorMenuChoice = options => options.fold;
+  });
+
+  const editor = page.locator('#doc');
+  await editor.locator('p').nth(2).click({ button: 'right', position: { x: 10, y: 9 } });
+  expect(await page.evaluate(() => window.editorMenuOptions)).toMatchObject({ selected: true, editable: true, fold: 'hide' });
+  await expect(page.getByRole('menu', { name: '段落操作' })).toHaveCount(0);
+  const fold = editor.locator('.folded-block');
+  await expect(fold.locator('p')).toHaveText(['隐藏第一段', '隐藏第二段']);
+  await expect(fold.locator('.fold-content')).toBeHidden();
+  await expect(editor.locator(':scope > p')).toHaveText(['保留上文', '保留下文']);
+
+  await page.reload();
+  await page.evaluate(() => {
+    window.unlockEditor();
+    window.editorMenuChoice = options => options.fold;
+  });
+  await fold.click({ button: 'right' });
+  expect(await page.evaluate(() => window.editorMenuOptions)).toMatchObject({ fold: 'expand' });
+  await expect(editor.locator(':scope > p')).toHaveText(['保留上文', '隐藏第一段', '隐藏第二段', '保留下文']);
+  await expect(editor.locator('strong')).toHaveAttribute('data-written-on', '2026-12-12');
+
+  await editor.locator('p').nth(1).click();
+  const foldButton = page.getByRole('button', { name: '隐藏或展开段落' });
+  await foldButton.click();
+  await expect(fold.locator('p')).toHaveText('隐藏第一段');
+  await foldButton.click();
+  await expect(fold).toHaveCount(0);
 });
 
 test('renders inline and display math with Tab after an opening delimiter', async ({ page }) => {
@@ -45,7 +103,68 @@ test('renders inline and display math with Tab after an opening delimiter', asyn
   await expect(page.locator('#doc > p').nth(3).locator('.tex-display')).toHaveAttribute('data-tex', 'z^2');
 });
 
-test('edits rendered math by clicking its content or deleting next to it', async ({ page }) => {
+test('pairs dollar signs and renders on exit, then reopens at the correct edge', async ({ page }) => {
+  await page.goto('/index.html');
+  const editor = page.locator('#doc');
+  await editor.evaluate(el => {
+    window.unlockEditor();
+    el.innerHTML = '<p>前文，后文</p><p><br></p>';
+    getSelection().collapse(el.firstElementChild.firstChild, 2);
+    window.resetUndoHistory();
+  });
+  const formula = editor.locator('.tex');
+  await page.keyboard.insertText('$');
+  await expect(formula).toHaveClass(/tex-editing/);
+  expect(await formula.evaluate(el => [
+    getComputedStyle(el, '::before').content,
+    getComputedStyle(el, '::after').content,
+    el.contains(getSelection().anchorNode),
+  ])).toEqual(['"$"', '"$"', true]);
+
+  await page.keyboard.insertText('x^2');
+  await expect(formula).toHaveText(/x\^2/);
+  const saved = await page.evaluate(() => window.migrateSnapshot(window.snapshotToV2(window.saveLocalDraft(false))).doc);
+  expect(saved).toContain('data-tex="x^2"');
+  expect(saved).toContain('data-written-on=');
+  expect(saved).not.toContain('tex-editing');
+  await page.keyboard.press('ArrowRight');
+  await expect(formula.locator('.katex')).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(formula).toHaveClass(/tex-editing/);
+  await page.keyboard.press('Backspace');
+  await page.keyboard.insertText('3');
+  await page.keyboard.press('Tab');
+  await expect(formula).toHaveAttribute('data-tex', 'x^3');
+  await page.keyboard.insertText('!');
+  await expect(editor.locator('p').first()).toHaveText(/!，后文$/);
+
+  await editor.locator('p').last().click();
+  await page.keyboard.insertText('$');
+  await page.keyboard.insertText('$');
+  const display = editor.locator('.tex-display');
+  await expect(display).toHaveClass(/tex-editing/);
+  expect(await display.evaluate(el => getComputedStyle(el, '::after').content)).toBe('"$$"');
+  await page.keyboard.insertText('\\frac{1}{2}');
+  await page.keyboard.insertText('$');
+  await expect(display).toHaveClass(/tex-editing/);
+  await page.keyboard.insertText('$');
+  await expect(display.locator('.katex-display')).toBeVisible();
+  await expect(display).toHaveAttribute('data-tex', '\\frac{1}{2}');
+
+  await formula.locator('.katex-html .mord').first().click();
+  await formula.evaluate(el => getSelection().selectAllChildren(el));
+  await page.keyboard.press('Backspace');
+  await expect(formula).toHaveClass(/tex-editing/);
+  await page.keyboard.insertText('z');
+  await page.keyboard.press('Backspace');
+  await expect(formula).toHaveClass(/tex-editing/);
+  await page.keyboard.insertText('w');
+  await display.click();
+  await expect(formula).toHaveAttribute('data-tex', 'w');
+  await expect(formula.locator('.katex')).toBeVisible();
+});
+
+test('edits saved formulas within the note and preserves intentional deletion', async ({ page }) => {
   await page.goto('/index.html');
   await page.evaluate(() => {
     window.unlockEditor();
@@ -58,25 +177,24 @@ test('edits rendered math by clicking its content or deleting next to it', async
 
   const inline = page.locator('#doc .tex');
   const display = page.locator('#doc .tex-display');
-  const source = page.getByRole('textbox', { name: 'LaTeX 源码' });
   await inline.locator('.katex-html .mord').first().click();
-  await expect(source).toHaveValue('x+1');
-  await source.fill('x+2');
-  await page.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(inline).toHaveClass(/tex-editing/);
+  await page.keyboard.press('Backspace');
+  await page.keyboard.insertText('2');
+  await page.keyboard.press('Escape');
   await expect(inline).toHaveAttribute('data-tex', 'x+1');
 
-  await page.evaluate(() => {
-    const editor = document.getElementById('doc');
-    const after = editor.querySelector('.tex-display').nextSibling;
+  await display.evaluate((formula) => {
+    const after = formula.nextSibling;
     getSelection().collapse(after, after.length);
   });
   await page.keyboard.press('Backspace');
-  await expect(source).toHaveValue('y+1');
-  await source.fill('y+2');
-  await source.press('Enter');
+  await expect(display).toHaveClass(/tex-editing/);
+  await page.keyboard.press('Backspace');
+  await page.keyboard.insertText('2');
+  await page.keyboard.press('Enter');
   await expect(display).toHaveAttribute('data-tex', 'y+2');
   await expect(display.locator('.katex-display')).toBeVisible();
-  await expect(inline).toHaveAttribute('data-tex', 'x+1');
   await page.getByRole('button', { name: '撤销', exact: true }).click();
   await expect(display).toHaveAttribute('data-tex', 'y+1');
 
@@ -84,10 +202,12 @@ test('edits rendered math by clicking its content or deleting next to it', async
     document.getElementById('doc').focus();
     getSelection().collapse(formula.parentNode, 0);
   });
-  await page.keyboard.press('Delete');
-  await expect(source).toHaveValue('x+1');
-  await source.press('Escape');
-  await expect(inline).toHaveAttribute('data-tex', 'x+1');
+  await page.keyboard.press('ArrowRight');
+  await expect(inline).toHaveClass(/tex-editing/);
+  await page.keyboard.insertText('2');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await expect(inline).toHaveAttribute('data-tex', '2x+1');
 
   await inline.evaluate((formula) => {
     const range = document.createRange();
@@ -423,46 +543,29 @@ test('moves through table cells with tab and arrow keys', async ({ page }) => {
   });
 });
 
-test('opens table context menu and applies row and column commands', async ({ page }) => {
+test('offers table tools in the desktop menu and from the browser toolbar', async ({ page }) => {
+  await useDesktopMenuFixture(page);
   await page.goto('/index.html');
-  await page.waitForFunction(() => window.tblAddRow && window.tblMoveCol && window.getCursorTd);
-
-  const result = await page.evaluate(() => {
-    const editor = document.getElementById('doc');
-    editor.setAttribute('contenteditable', 'true');
-    editor.innerHTML =
+  await page.evaluate(() => {
+    window.unlockEditor();
+    document.getElementById('doc').innerHTML =
       '<table><tbody><tr><td>A1</td><td>A2</td></tr><tr><td>B1</td><td>B2</td></tr></tbody></table>';
-    const rowsText = () =>
-      Array.from(editor.querySelectorAll('tr')).map((row) =>
-        Array.from(row.cells)
-          .map((td) => td.textContent)
-          .join('|'),
-      );
-
-    editor.querySelectorAll('td')[3].dispatchEvent(
-      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 140 }),
-    );
-    const menuOpen = document.getElementById('tblBar').classList.contains('show');
-    document.querySelector('[data-action="table-add-row"][data-value="before"]').click();
-    const afterRowInsert = rowsText();
-
-    editor.querySelectorAll('td')[1].dispatchEvent(
-      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 140 }),
-    );
-    document.querySelector('[data-action="table-move-col"][data-value="left"]').click();
-    const afterColMove = rowsText();
-
-    editor.querySelectorAll('td')[0].dispatchEvent(
-      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 140 }),
-    );
-    document.querySelector('[data-action="table-delete-col"]').click();
-    const afterColDelete = rowsText();
-
-    return { menuOpen, afterRowInsert, afterColMove, afterColDelete };
+    window.editorMenuChoice = () => 'table-add-row:before';
   });
 
-  expect(result.menuOpen).toBe(true);
-  expect(result.afterRowInsert).toEqual(['A1|A2', '|', 'B1|B2']);
-  expect(result.afterColMove).toEqual(['A2|A1', '|', 'B2|B1']);
-  expect(result.afterColDelete).toEqual(['A1', '', 'B1']);
+  const editor = page.locator('#doc');
+  await editor.locator('td').filter({ hasText: 'B2' }).click({ button: 'right' });
+  expect(await page.evaluate(() => window.editorMenuOptions)).toMatchObject({ table: true, editable: true });
+  await expect(editor.locator('tr')).toHaveCount(3);
+  await page.evaluate(() => { window.gravilogEditorMenu = null; });
+  const cell = editor.locator('td').filter({ hasText: 'A2' });
+  expect(await cell.evaluate(element => element.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true,
+  })))).toBe(true);
+  await cell.click();
+  await page.getByRole('button', { name: '表格', exact: true }).click();
+  const menu = page.getByRole('menu', { name: '表格操作' });
+  await menu.getByRole('menuitem', { name: '列', exact: true }).hover();
+  await menu.getByRole('menuitem', { name: '向左移动一列' }).click();
+  await expect(editor.locator('tr').first().locator('td')).toHaveText(['A2', 'A1']);
 });

@@ -38,7 +38,7 @@ macOS 客户端会记住你选定的同步目录，之后启动时自动连接�
 
 从 [GitHub Releases](https://github.com/luxinglong/gravilog/releases) 下载 `Gravilog-Setup-x64.exe`。
 
-双击 `Gravilog-Setup-x64.exe` 安装到当前用户，安装后从开始菜单打开 Gravilog。桌面版内置 Electron、公式渲染和代码高亮资源。程序、快捷方式和安装包使用与 macOS 版相同的浅色图案，并减少 Windows 图标的透明留白。标题栏和窗口控制按钮随日间或夜间模式切换。编辑工具栏和日历位于标题栏下方。
+双击 `Gravilog-Setup-x64.exe` 安装到当前用户，安装后从开始菜单打开 Gravilog。桌面版内置 Electron、公式渲染和代码高亮资源。程序、快捷方式和安装包使用与 macOS 版相同的图标。标题栏和窗口控制按钮随日间或夜间模式切换。编辑工具栏和日历位于标题栏下方。
 
 点窗口右上角的头像可打开个人菜单，查看用户名、进入设置或检查更新。设置中可以更换本机头像、编辑用户名、查看当前链接的同步目录和版本说明。通过此版本选定的目录会显示完整路径。旧版链接会保留，重新选择一次原目录即可显示其完整路径。检查更新只会查找 GitHub Releases 上的 Windows 正式版，发现新版本时可打开浏览器下载安装包。头像和用户名保存在当前 Windows 用户的 Gravilog 配置中。
 
@@ -50,13 +50,21 @@ macOS 客户端会记住你选定的同步目录，之后启动时自动连接�
 
 从 [GitHub Releases](https://github.com/luxinglong/gravilog/releases) 下载 Android 安装包（Android 11 或以上）。Galaxy Z Fold7 和 Z Fold8 Ultra 的外屏可用单栏正文随手记，点顶部「日历」打开日历。展开到内屏后，正文和日历可并排显示。布局跟随应用窗口的可用宽度，分屏或调整显示大小后也会重新布局。
 
+点顶部「仅阅览」可以收起输入法和编辑工具栏。仍可翻看日历、选取文字和查看图片。点「继续编辑」恢复输入，应用会记住上次选择的模式。
+
 日记自动保存在本机。「文件 → 导入日记 / 导出备份」用同桌面端兼容的 JSON 格式交换数据。导入会替换当前本机日记，可先导出备份。
 
-使用 **FolderSync** 同步个人 OneDrive 时，先在手机内部存储里创建 `Documents/Gravilog`。在 FolderSync 中登录 OneDrive，建立这两个目录的双向同步，并包含子文件夹。建议关闭同步删除和同步隐藏文件，双方都改过的文件选择「跳过」。首次下载完成后，在 Gravilog 中打开「文件 → 链接手机文件夹」，选择包含 `diary.json` 和相应 `resources/` 的手机目录。
+配置了微软应用注册的 Android 版可以在「文件 → 连接 OneDrive」中登录个人微软账号。登录后填写已有日记目录的 OneDrive 路径，例如 `Gravilog`。该目录需要有 `diary.json`，画布附件保存在同目录的 `resources/`。应用会记住目录，并在打开时检查云端更新。也可以点击「文件 → 读取目录更新」。
+
+直连模式需要联网打开日记。写入前会在所选目录创建并清理一个临时测试文件，检查 OneDrive 能否拒绝过期版本的写入。检查失败、遇到同步冲突或写入中断时，应用会保留本机草稿。可以重新连接同一个 OneDrive 帐号，或从恢复界面导出备份。
+
+也可以继续使用 **FolderSync**。先在手机内部存储里创建 `Documents/Gravilog`。在 FolderSync 中登录 OneDrive，建立这两个目录的双向同步，并包含子文件夹。建议关闭同步删除和同步隐藏文件，双方都改过的文件选择「跳过」。首次下载完成后，在 Gravilog 中打开「文件 → 链接手机文件夹」，选择包含 `diary.json` 和相应 `resources/` 的手机目录。
 
 Gravilog 会记住所选目录，打开应用后检查手机目录中的更新，也可以手动点「文件 → 读取目录更新」。「已保存到手机同步目录」表示文件已写到手机，OneDrive 上传进度看 FolderSync。在另一台设备开始编辑前，等上一台同步完成。
 
 构建使用 JDK 17、Android SDK Platform 35、Build Tools 35.0.0 和 Node.js。运行 `npm ci`，再提供 `JAVA_HOME`、`ANDROID_HOME`、`GRAVILOG_ANDROID_KEYSTORE` 和 `GRAVILOG_ANDROID_KEY_PASSWORD`，用 `npm run package:android` 在 `dist/` 生成签名 APK。签名密钥的别名为 `gravilog`，后续更新同一应用时应沿用同一密钥。
+
+要启用直连，请在微软平台注册支持个人 Microsoft 帐号的应用。在「移动和桌面应用程序」平台中注册重定向 URI `app.gravilog.mobile://oauth2redirect`，并配置 Microsoft Graph 委托权限 `Files.ReadWrite`。构建时把公开的应用程序（客户端）ID 传给 `GRAVILOG_ONEDRIVE_CLIENT_ID`。手机端使用浏览器和 PKCE 登录，普通使用者只需要个人 Microsoft 帐号。发布前请先用测试 OneDrive 目录验证登录、画布资源和双设备编辑冲突。[微软应用注册说明](https://learn.microsoft.com/graph/auth-register-app-v2) [微软重定向 URI 说明](https://learn.microsoft.com/entra/identity-platform/how-to-add-redirect-uri)
 
 ### 网页版
 
@@ -98,7 +106,7 @@ http://127.0.0.1:8765/index.html
 - Markdown 快捷输入：标题、列表、引用、待办、代码块。
 - 标题层级：通过 `#` 数量动态调整标题等级，Enter 和删除行为更接近普通编辑器。
 - 待办事项：支持勾选完成，并在重新加载后保持状态。
-- LaTeX 公式：支持行内公式和块级公式。
+- LaTeX 公式：输入 `$` 自动成对，再输入一次 `$` 可切换到块级公式。光标离开公式时渲染，点击公式或用方向键进入时在正文里直接编辑。
 - 代码块：语法高亮、语言选择、粘贴整段代码、缩进和空块回退。
 - 图片：插入、粘贴、压缩、对齐、缩放、预览。
 - Excalidraw 画布：工具栏进入沉浸式绘图，保存为正文图片，支持再次编辑、复制粘贴为独立副本，以及拖拽移动到其他正文行。
@@ -106,6 +114,7 @@ http://127.0.0.1:8765/index.html
 - 演示模式：展示选中内容，支持激光笔、自由书写和局部放大镜。
 - 写作日历：自动显示写作日期和字数，农历显示在所选日期下方。打开日历后按 `1` / `2` / `3` / `4` 切换日 / 周 / 月 / 年，方向键选日期，`Enter` 打开当天。已有的旧日程可在日视图查看。
   - 日历在窗口右侧打开，也可固定于右侧。日视图显示 24 小时时间轴和当前时间，00:00–06:00 默认折叠。
+  - 选中一天会高亮当天写入的正文。悬停文字或在触屏上轻点，可查看写作日期。同一段中跨天补写的文字按各自的日期显示，早期未记录日期的文字显示为「写作日期未知」。
 - 深色模式。
 - 撤销 / 重做。
 - 本地自动保存。
