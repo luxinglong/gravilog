@@ -34,7 +34,7 @@ body.android-app.dark { --phone-bg:#121212;--phone-ink:#eeeaf2;--phone-line:#393
 .android-app .fbar > * { flex-shrink:0; }
 .android-app .fbar button,.android-app .fbar .split button { min-width:44px;height:44px; }
 .android-app.phone-reading .fbar { display:none; }
-.android-app.phone-reading .doc { padding-bottom:32px; }
+.android-app.phone-reading .doc { padding-bottom:64px; }
 .android-app.phone-reading .doc [contenteditable] { -webkit-user-modify:read-only; }
 .android-app.phone-reading .doc :is(.todo-item input,.code-lang) { pointer-events:none; }
 .android-app.phone-reading .doc .folded-block { padding:0;border:0;background:none;color:inherit;cursor:inherit;user-select:text; }

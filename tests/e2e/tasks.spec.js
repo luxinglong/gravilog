@@ -10,6 +10,11 @@ async function openEditor(page, html = '') {
   }, html);
 }
 
+async function openTasks(page) {
+  await page.locator('#profileTrigger').click();
+  await page.locator('#taskTrigger').click();
+}
+
 function taskWorkspace(page) {
   return page.getByRole('dialog', { name: '任务工作台' });
 }
@@ -53,7 +58,7 @@ test('converts only first-level unordered items and saves nested remarks and che
   await page.getByRole('button', { name: '重做', exact: true }).click();
   await expect(editor.locator('[data-task-id]')).toHaveCount(2);
 
-  await page.locator('#taskTrigger').click();
+  await openTasks(page);
   const workspace = taskWorkspace(page);
   await taskView(workspace, '收集箱').click();
   await expect(workspace.locator('.task-card-title')).toHaveText(['准备论纲', '整理参考文献']);
@@ -91,7 +96,7 @@ test('converts only first-level unordered items and saves nested remarks and che
 test('shares task state across views and persists capacity and allocations through diary.json', async ({ page }) => {
   await openEditor(page);
   const workspace = taskWorkspace(page);
-  await page.locator('#taskTrigger').click();
+  await openTasks(page);
   await workspace.getByRole('button', { name: '新建任务' }).click();
   await workspace.getByRole('textbox', { name: '任务名称', exact: true }).fill('跑通任务安排');
   await workspace.getByRole('button', { name: '添加', exact: true }).click();
@@ -132,7 +137,7 @@ test('shares task state across views and persists capacity and allocations throu
   const file = await page.evaluate(() => JSON.stringify(window.snapshotToV2(window.saveLocalDraft(false))));
   await page.reload();
   await page.evaluate(() => window.unlockEditor());
-  await page.locator('#taskTrigger').click();
+  await openTasks(page);
   await taskView(workspace, '周计划').click();
   await expect(workspace.locator('.task-budget dd')).toHaveText(['7 小时', '6 小时', '1 小时']);
   await workspace.getByRole('button', { name: '关闭任务工作台' }).click();
@@ -140,7 +145,7 @@ test('shares task state across views and persists capacity and allocations throu
   await page.locator('#importPicker').setInputFiles({
     name: 'diary.json', mimeType: 'application/json', buffer: Buffer.from(file),
   });
-  await page.locator('#taskTrigger').click();
+  await openTasks(page);
   await taskView(workspace, '周计划').click();
   await expect(taskCard(workspace, '跑通任务安排')).toContainText('本周 6 小时');
   await taskCard(workspace, '跑通任务安排').click();
@@ -187,7 +192,7 @@ test('deletes a task without deleting its source, updates the weekly budget and 
   const editor = page.locator('#doc');
   await editor.locator('strong').click();
   await page.getByRole('button', { name: '转为任务', exact: true }).click();
-  await page.locator('#taskTrigger').click();
+  await openTasks(page);
   const workspace = taskWorkspace(page);
   const inspector = workspace.getByRole('complementary', { name: '任务详情' });
   await taskView(workspace, '收集箱').click();
@@ -241,7 +246,7 @@ test('deletes a task without deleting its source, updates the weekly budget and 
   await page.reload();
   await page.evaluate(() => window.unlockEditor());
   await expect(editor.locator('[data-task-id]')).toHaveCount(0);
-  await page.locator('#taskTrigger').click();
+  await openTasks(page);
   await taskView(workspace, '周计划').click();
   await expect(taskCard(workspace, '删除关联任务')).toHaveCount(0);
 });
@@ -253,7 +258,7 @@ test('keeps priority and urgency distinct in both themes', async ({ page }) => {
       ...createTask('级别 ' + priority), priority, urgency: index % 2 ? 'low' : 'high',
     }));
   }));
-  await page.locator('#taskTrigger').click();
+  await openTasks(page);
   const workspace = taskWorkspace(page);
   await taskView(workspace, '收集箱').click();
   await expect(workspace.locator('.task-priority-chip')).toHaveText(['P0', 'P1', 'P2', 'P3']);
@@ -277,7 +282,9 @@ test('supports toolbar capture, darker theme and a narrow read-only workspace', 
   await page.locator('#doc li').click({ position: { x: 16, y: 6 } });
   await page.getByRole('button', { name: '转为任务', exact: true }).click();
   await expect(page.locator('#doc li')).toHaveAttribute('data-task-id', /^task_/);
+  await page.locator('#profileTrigger').click();
   await page.locator('#darkBtn').click();
+  await page.locator('#profileTrigger').click();
   await expect(page.locator('body')).toHaveClass(/dark/);
   await page.setViewportSize({ width: 390, height: 740 });
   await page.evaluate(() => {
@@ -286,7 +293,7 @@ test('supports toolbar capture, darker theme and a narrow read-only workspace', 
     document.dispatchEvent(new Event('gravilog:tasks'));
   });
   await expect(page.locator('#doc').getByRole('checkbox')).toBeDisabled();
-  await page.locator('#taskTrigger').click();
+  await openTasks(page);
   const workspace = taskWorkspace(page);
   await expect(workspace.getByRole('button', { name: '新建任务' })).toBeHidden();
   await taskView(workspace, '收集箱').click();

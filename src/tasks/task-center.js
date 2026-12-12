@@ -369,7 +369,9 @@ taskCenter.addEventListener('submit', event => {
 });
 
 function updateTaskCenter() {
-  taskTrigger.hidden = !syncReady;
+  taskTrigger.disabled = !syncReady;
+  if (syncReady) taskTrigger.removeAttribute('title');
+  else taskTrigger.title = '连接日记后可打开任务';
   if (!taskCenter.open) return;
   if (!syncReady) {
     taskCenter.close();

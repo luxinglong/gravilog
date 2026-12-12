@@ -268,10 +268,10 @@ function waitForLibs(){
 }
 waitForLibs();
 
-document.addEventListener('keydown',e=>{
-  if((e.ctrlKey||e.metaKey)&&e.altKey&&e.key.toLowerCase()==='f'){
-    e.preventDefault();
-    toggleFoldSelection();
+doc.addEventListener('keydown',event=>{
+  if((event.ctrlKey||event.metaKey)&&event.altKey&&!event.shiftKey&&event.code==='KeyF'&&!event.isComposing){
+    event.preventDefault();
+    if(!event.repeat)toggleFoldSelection();
   }
 },true);
 
@@ -423,8 +423,8 @@ doc.addEventListener('input',e=>{
   const activeCode=getCursorCode();
   trackDailyWriting();
   scheduleLocalDraftSave();
-  showSt('saving');clearTimeout(saveTimer);
-  saveTimer=setTimeout(()=>{saveTimer=null;queueFileWrite(latestFileSnapshot);showSt('saved')},FILE_WRITE_DELAY);
+  clearTimeout(saveTimer);
+  saveTimer=setTimeout(()=>{saveTimer=null;queueFileWrite(latestFileSnapshot)},FILE_WRITE_DELAY);
   if(activeTex&&texSelection(activeTex.el))return;
   if(activeCode){
     if(isDeleteInput(e)&&plainTextFromCode(activeCode)===''){
@@ -557,7 +557,6 @@ function saveLocalDraft(pending,options={}){
   latestFileSnapshot=snapshot;
   return snapshot;
 }
-function showSt(s){const e=document.getElementById('st');e.textContent=s==='saving'?'...':'OK';if(s==='saved')setTimeout(()=>{e.textContent=''},1500)}
 function markDate(){const d=getDates();const t=todayStr();if(!d.includes(t)){d.push(t);saveDates(d)}}
 function writingLength(){return (doc.innerText||'').replace(/\s+/g,'').replace(/\u200b/g,'').length}
 function resetWritingBaseline(){lastWritingLen=writingLength()}
@@ -1234,8 +1233,8 @@ function handleTab(e){
   if(code){
     e.preventDefault();
     e.shiftKey?outdentCodeSelection(code):indentCodeSelection(code);
-    showSt('saving');clearTimeout(saveTimer);
-    saveTimer=setTimeout(()=>{save();showSt('saved')},FILE_WRITE_DELAY);
+    clearTimeout(saveTimer);
+    saveTimer=setTimeout(()=>{save()},FILE_WRITE_DELAY);
     return;
   }
   const blk=getCursorBlock();if(!blk)return;
@@ -1319,8 +1318,8 @@ function handleCodeEnter(e){
   const next=text.slice(0,sel.start)+insert+text.slice(sel.end);
   const nextOffset=sel.start+insert.length;
   setCodeTextPlain(code,next,nextOffset,nextOffset,false);
-  showSt('saving');clearTimeout(saveTimer);
-  saveTimer=setTimeout(()=>{save();showSt('saved')},FILE_WRITE_DELAY);
+  clearTimeout(saveTimer);
+  saveTimer=setTimeout(()=>{save()},FILE_WRITE_DELAY);
   return true;
 }
 
@@ -1433,30 +1432,6 @@ doc.addEventListener('click',function(e){
   // Image double-click → modal
   if(e.target.tagName==='IMG'&&e.detail===2){document.getElementById('imgModalSrc').src=e.target.src;document.getElementById('imgModal').classList.add('show');return}
 
-});
-doc.addEventListener('beforeinput',e=>{
-  if(e.defaultPrevented||e.isComposing||!e.cancelable||!/^deleteContent(Backward|Forward)$/.test(e.inputType))return;
-  const selection=window.getSelection();
-  if(!selection.rangeCount||!selection.isCollapsed)return;
-  const caret=selection.getRangeAt(0);
-  const anchor=caret.startContainer;
-  const element=anchor.nodeType===Node.ELEMENT_NODE?anchor:anchor.parentElement;
-  if(!doc.contains(element)||element.closest('pre,code,[contenteditable="false"]'))return;
-  const block=element.closest('p,div,li,td,th,blockquote,h1,h2,h3,h4,h5,h6')||doc;
-  const backward=e.inputType==='deleteContentBackward';
-  for(const formula of block.querySelectorAll(EDITOR_TEX_SELECTOR)){
-    const gap=document.createRange();
-    gap.selectNode(formula);
-    gap.collapse(!backward);
-    const side=caret.comparePoint(gap.startContainer,gap.startOffset);
-    if(backward?side>0:side<0)continue;
-    if(backward)gap.setEnd(anchor,caret.startOffset);
-    else gap.setStart(anchor,caret.startOffset);
-    const fragment=gap.cloneContents();
-    if(fragment.textContent.replace(/\u200b/g,'')||fragment.querySelector('br,img,input,hr,table,pre,.tex,.tex-display'))continue;
-    if(editTex(formula))e.preventDefault();
-    return;
-  }
 });
 doc.addEventListener('focusin',function(e){
   const td=e.target&&e.target.closest&&e.target.closest('td,th');

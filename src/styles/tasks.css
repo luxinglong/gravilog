@@ -32,7 +32,7 @@ body.dark .task-center{
   --task-p3:#b8cec3;--task-p3-bg:#2c3b34;
   --task-urgent:#efae85;--task-no-rush:#a6c5b9;
 }
-.task-center [hidden],.task-trigger[hidden]{display:none}
+.task-center [hidden]{display:none}
 .doc :is(li,p)[data-task-id]{position:relative}
 .doc li[data-task-id]{list-style:none}
 .doc p[data-task-id]{padding-inline-start:24px!important}
@@ -63,18 +63,13 @@ body.dark .task-center{
   color:var(--task-muted);font-size:.9em;
 }
 .doc [data-task-id]>:is(ul,ol) :is(ul,ol){list-style:none;margin-block:0}
-.task-trigger,.task-feedback{
-  position:fixed;right:18px;bottom:53px;z-index:105;
+.task-feedback{
+  position:fixed;inset-inline-start:calc(var(--profile-left) + 48px);bottom:calc(var(--profile-bottom) + 7px);z-index:105;
+  padding:7px 11px;pointer-events:none;
   border:1px solid var(--task-line);border-radius:999px;background:var(--task-paper);color:var(--task-muted);
   font:500 12px var(--editor-font-family);
 }
-.task-trigger{display:flex;gap:6px;align-items:center;padding:6px 11px;cursor:pointer}
-.task-trigger:hover{background:var(--task-hover);color:var(--task-ink)}
-.task-trigger svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.task-feedback{right:82px;padding:7px 11px;pointer-events:none}
 .task-feedback:empty{display:none}
-.android-app :is(.task-trigger,.task-feedback){bottom:60px}
-.android-app.phone-reading :is(.task-trigger,.task-feedback){bottom:18px}
 
 .task-center{
   --task-p0:#8b3751;--task-p0-bg:#f7e9ee;
@@ -95,7 +90,7 @@ body.dark .task-center::backdrop{background:#0008}
 .task-center button{padding:5px 10px;cursor:pointer}
 .task-center button:hover:not(:disabled){background:var(--task-hover)}
 .task-center :disabled{opacity:.62;cursor:default}
-.task-center :focus-visible,.task-trigger:focus-visible{outline:2px solid var(--task-accent);outline-offset:2px}
+.task-center :focus-visible{outline:2px solid var(--task-accent);outline-offset:2px}
 .task-center :is(input,select,textarea){padding:6px 8px;width:100%;min-width:0}
 .task-center textarea{resize:vertical}
 .task-center :is(input,select,textarea):focus{outline-offset:0}

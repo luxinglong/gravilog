@@ -19,8 +19,8 @@ test('keeps the editor toolbar and calendar clear of the desktop title bar on a 
   expect(calendar.y).toBeGreaterThan(title.y + title.height);
   expect(formatting.x + formatting.width).toBeLessThan(calendar.x);
 
-  await toolbar.evaluate(el => { el.scrollLeft = el.scrollWidth; });
-  expect(await toolbar.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  expect(await toolbar.evaluate(el => el.scrollWidth)).toBe(await toolbar.evaluate(el => el.clientWidth));
+  await expect(page.getByRole('button', { name: '个人菜单' })).toHaveCount(1);
   await trigger.click();
   const panel = page.getByRole('region', { name: '写作日历' });
   await expect(panel).toBeVisible();

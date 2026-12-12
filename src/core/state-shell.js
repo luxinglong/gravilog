@@ -23,7 +23,7 @@ function updateDarkBtn(){
   const btn=document.getElementById('darkBtn');
   const dark=document.body.classList.contains('dark');
   window.gravilogAppearance?.setDark(dark);
-  btn.setAttribute('aria-label',dark?'切换到日间模式':'切换到夜间模式');
+  btn.querySelector('span').textContent=dark?'切换浅色':'切换深色';
   const symbol=`./src/assets/symbol-${dark?'dark':'light'}.svg?v=toolbar`;
   document.getElementById('appIcon').href=symbol;
   document.getElementById('mountLogo').src=symbol;

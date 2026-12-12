@@ -45,7 +45,6 @@ const header = `<header class="phone-header">
       <button type="button" id="phoneDisconnectOneDrive" hidden>断开 OneDrive</button>
       <button type="button" data-action="import-file">导入日记</button>
       <button type="button" data-action="export-file">导出备份</button>
-      <button type="button" data-action="toggle-dark">切换日夜模式</button>
     </div>
   </details>
 </header>`;
