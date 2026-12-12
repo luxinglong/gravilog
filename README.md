@@ -38,7 +38,7 @@ macOS 客户端会记住你选定的同步目录，之后启动时自动连接�
 
 从 [GitHub Releases](https://github.com/luxinglong/gravilog/releases) 下载 `Gravilog-Setup-x64.exe`。
 
-双击 `Gravilog-Setup-x64.exe` 安装到当前用户，安装后从开始菜单打开 Gravilog。桌面版内置 Electron、公式渲染和代码高亮资源。程序、快捷方式和安装包使用与 macOS 版相同的浅色图案，并减少 Windows 图标的透明留白。标题栏和窗口控制按钮随日间或夜间模式切换。编辑工具栏和日历位于标题栏下方。
+双击 `Gravilog-Setup-x64.exe` 安装到当前用户，安装后从开始菜单打开 Gravilog。桌面版内置 Electron、公式渲染和代码高亮资源。程序、快捷方式和安装包使用与 macOS 版相同的图标。标题栏和窗口控制按钮随日间或夜间模式切换。编辑工具栏和日历位于标题栏下方。
 
 点窗口右上角的头像可打开个人菜单，查看用户名、进入设置或检查更新。设置中可以更换本机头像、编辑用户名、查看当前链接的同步目录和版本说明。通过此版本选定的目录会显示完整路径。旧版链接会保留，重新选择一次原目录即可显示其完整路径。检查更新只会查找 GitHub Releases 上的 Windows 正式版，发现新版本时可打开浏览器下载安装包。头像和用户名保存在当前 Windows 用户的 Gravilog 配置中。
 
