@@ -20,5 +20,5 @@ test('keeps the editor toolbar and calendar clear of the desktop title bar on a 
   await page.getByRole('button', { name: '日历', exact: true }).click();
   const panel = page.getByRole('region', { name: '写作日历' });
   await expect(panel).toBeVisible();
-  expect((await panel.boundingBox()).y).toBeGreaterThanOrEqual(formatting.y + formatting.height);
+  expect((await panel.boundingBox()).y).toBeGreaterThanOrEqual(title.y + title.height);
 });
