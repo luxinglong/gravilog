@@ -8,7 +8,10 @@
   const dock = find('profileDock');
   const trigger = find('profileTrigger');
   const menu = find('profileMenu');
+  const writingGrid = find('profileWritingGrid');
+  const writingDetail = find('profileWritingDetail');
   const settings = find('profileSettings');
+  const android = document.body.classList.contains('android-app');
   const avatarFile = find('profileAvatarFile');
   const avatarChoose = find('profileAvatarChoose');
   const avatarRemove = find('profileAvatarRemove');
@@ -16,10 +19,12 @@
   const usernameInput = find('profileUsername');
   const directoryChoose = find('profileDirectoryChoose');
   const directoryMessage = find('profileDirectoryMessage');
+  const calendarRestore = find('profileCalendarRestore');
   const settingsAPI = window.gravilogSettings || window.gravilogWindows;
   let username = defaultName;
 
   function showMenu() {
+    renderWritingHeatmap();
     menu.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
   }
@@ -51,14 +56,20 @@
   function renderDirectory() {
     const handle = directoryHandle || fileHandle;
     const location = find('profileDirectoryName');
-    location.textContent = directoryHandle?.displayPath || handle?.name || '未连接目录';
+    location.textContent = directoryHandle?.displayPath || handle?.name || (android ? '手机本地日记' : '未连接目录');
     location.title = location.textContent;
-    directoryChoose.textContent = !handle ? '选择目录…' : directoryHandle ? '更换目录…' : '更换文件…';
+    if (android) {
+      directoryChoose.textContent = directoryHandle?.id?.startsWith('folder-') ? '更换手机文件夹…' : '选择手机文件夹…';
+    } else {
+      directoryChoose.textContent = !handle ? '选择目录…' : directoryHandle ? '更换目录…' : '更换文件…';
+      calendarRestore.disabled = directoryChoose.disabled || !syncReady || !handle;
+    }
   }
 
   function openSettings() {
     closeMenu(true);
     if (settings.open) return;
+    directoryMessage.textContent = '';
     renderDirectory();
     renderUsername();
     settings.showModal();
@@ -67,8 +78,85 @@
   window.closeProfileMenu = closeMenu;
   window.openProfileSettings = openSettings;
 
-  const menuItems = () => Array.from(menu.querySelectorAll('button:not(:disabled)'));
+  function showWritingDetail(cell) {
+    const day = Number(cell.dataset.date.slice(-2));
+    writingDetail.textContent = `${day}日 · ${cell.dataset.amount}`;
+  }
 
+  function renderWritingHeatmap() {
+    const now = new Date();
+    const today = calendarDateKey(now);
+    const first = calendarMonthStart(now);
+    first.setHours(0, 0, 0, 0);
+    const nextMonth = calendarMonthStart(first, 1);
+    find('profileWritingMonth').textContent = `${now.getFullYear()}年${now.getMonth() + 1}月`;
+    const stats = getStats();
+    const todos = getTodos();
+    const written = new Set(getDates().filter(date => !todos[date]?.length));
+    const cells = document.createDocumentFragment();
+    for (let day = getMon(first); day < nextMonth; day = shiftCalendarDay(day, 1)) {
+      if (day < first || day > now) {
+        const blank = document.createElement('span');
+        blank.setAttribute('aria-hidden', 'true');
+        if (day > now) blank.className = 'profile-writing-future';
+        cells.append(blank);
+        continue;
+      }
+      const date = calendarDateKey(day);
+      const total = (stats[date] || 0) + (pendingWritingChars.get(date) || 0);
+      const chars = Number.isFinite(total) ? total : 0;
+      const dateOnly = !chars && written.has(date);
+      const selected = date === today;
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.tabIndex = selected ? 0 : -1;
+      cell.dataset.date = date;
+      cell.dataset.level = chars >= 1000 ? '4' : chars >= 500 ? '3' : chars >= 100 ? '2' : chars > 0 ? '1' : '0';
+      if (dateOnly) cell.dataset.dateOnly = '';
+      const amount = dateOnly ? '字数未记录' : `${calendarNumberFormat.format(chars)} 字`;
+      cell.dataset.amount = amount;
+      cell.setAttribute('aria-label', `${date} · ${amount}`);
+      if (selected) {
+        cell.setAttribute('aria-current', 'date');
+        showWritingDetail(cell);
+      }
+      cells.append(cell);
+    }
+    writingGrid.replaceChildren(cells);
+  }
+
+  writingGrid.addEventListener('pointerover', event => {
+    if (event.target.matches('button')) showWritingDetail(event.target);
+  });
+  writingGrid.addEventListener('pointerleave', () => showWritingDetail(writingGrid.querySelector('[tabindex="0"]')));
+  writingGrid.addEventListener('focusin', event => {
+    writingGrid.querySelector('[tabindex="0"]').tabIndex = -1;
+    event.target.tabIndex = 0;
+    showWritingDetail(event.target);
+  });
+  writingGrid.addEventListener('click', event => {
+    if (event.target.matches('button')) {
+      event.target.focus({ preventScroll: true });
+      showWritingDetail(event.target);
+    }
+  });
+  writingGrid.addEventListener('keydown', event => {
+    const offsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    const offset = offsets[event.key];
+    if (!offset) return;
+    event.preventDefault();
+    const index = Array.from(writingGrid.children).indexOf(event.target);
+    const day = index % 7;
+    if ((day === 0 && offset === -1) || (day === 6 && offset === 1)) return;
+    const next = writingGrid.children[index + offset];
+    if (next?.matches('button')) next.focus({ preventScroll: true });
+  });
+
+  const menuItems = () => Array.from(menu.querySelectorAll(':scope > button:not(:disabled)'));
+
+  trigger.addEventListener('mousedown', event => {
+    if (event.button === 0 && document.activeElement === doc) event.preventDefault();
+  });
   trigger.addEventListener('click', event => {
     if (!menu.hidden) closeMenu();
     else {
@@ -82,14 +170,16 @@
   dock.addEventListener('focusout', event => {
     if (event.relatedTarget && !dock.contains(event.relatedTarget)) closeMenu();
   });
-  dock.addEventListener('keydown', event => {
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented) return;
+    const inDock = dock.contains(event.target);
     if (event.key === 'Escape' && !menu.hidden) {
       event.preventDefault();
       event.stopPropagation();
-      closeMenu(true);
+      closeMenu(inDock);
       return;
     }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    if (!inDock || writingGrid.contains(event.target) || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     if (menu.hidden) {
       if (event.target !== trigger || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
       showMenu();
@@ -171,12 +261,7 @@
   });
 
   directoryChoose.addEventListener('click', async () => {
-    const phoneFolder = find('phoneLinkFolder');
-    if (phoneFolder) {
-      settings.close();
-      phoneFolder.click();
-      return;
-    }
+    if (android) return;
     if (find('mountGate').classList.contains('checking')) {
       directoryMessage.textContent = '正在检查上次连接的目录，请稍后再试。';
       return;
@@ -190,7 +275,7 @@
       directoryMessage.textContent = '请先保存日记或处理同步冲突，再切换目录。';
       return;
     }
-    directoryChoose.disabled = true;
+    directoryChoose.disabled = calendarRestore.disabled = true;
     directoryMessage.textContent = '';
     try {
       const previous = directoryHandle || fileHandle;
@@ -203,6 +288,22 @@
         console.error('Unable to configure the sync directory', error);
         directoryMessage.textContent = '所选目录暂不可用，请检查目录权限。';
       }
+    } finally {
+      directoryChoose.disabled = false;
+      renderDirectory();
+    }
+  });
+
+  calendarRestore.hidden = android;
+  calendarRestore.addEventListener('click', async () => {
+    flushEditorDraft();
+    if (mountConflict || fileWritePending || hasPendingSync()) {
+      directoryMessage.textContent = '请等待日记同步完成，再恢复日历日程。';
+      return;
+    }
+    calendarRestore.disabled = directoryChoose.disabled = true;
+    try {
+      await restoreCalendarFromCloud(message => { directoryMessage.textContent = message; });
     } finally {
       directoryChoose.disabled = false;
       renderDirectory();

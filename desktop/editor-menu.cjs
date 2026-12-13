@@ -31,9 +31,10 @@ function registerEditorMenu(entry) {
         { role: 'selectAll', label: '全选' },
       ];
       const actions = [];
+      if (editable && options.book) actions.push(command('book', '关联书籍'));
       if (editable && options.fold === 'hide') actions.push(command('hide', '隐藏段落'));
       if (editable && options.fold === 'expand') actions.push(command('expand', '展开隐藏内容'));
-      if (editable && options.task === 'capture') actions.push(command('task', '转为任务'));
+      if (editable && options.task === 'capture') actions.push(command('task', '加入任务'));
       if (options.task === 'open') actions.push(command('task', '打开任务'));
       if (editable && options.table === true) {
         for (const [label, commands] of Object.entries(tableCommands)) {
@@ -46,7 +47,12 @@ function registerEditorMenu(entry) {
       const { width, height } = window.getContentBounds();
       const x = Number.isFinite(options.x) ? Math.max(0, Math.min(width - 1, Math.round(options.x))) : -1;
       const y = Number.isFinite(options.y) ? Math.max(0, Math.min(height - 1, Math.round(options.y))) : -1;
-      Menu.buildFromTemplate(items).popup({
+      const template = options.editable && options.readingStateMenu
+        ? ['想读', '在读', '已读'].map(state => ({
+          ...command(state, state), type: 'checkbox', checked: options.readingState === state,
+        }))
+        : items;
+      Menu.buildFromTemplate(template).popup({
         window, frame, x, y,
         callback: () => setImmediate(resolve, null),
       });

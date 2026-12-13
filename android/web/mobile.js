@@ -1,9 +1,8 @@
 (() => {
   const wide = matchMedia('(min-width: 600px)');
   const calendar = document.getElementById('calendarPanel');
-  const calendarButton = document.getElementById('phoneCalendar');
   const readingButton = document.getElementById('phoneReadingMode');
-  const files = document.getElementById('phoneFiles');
+  const settings = document.getElementById('profileSettings');
   const appStatus = document.getElementById('phoneSave');
   const cloudStatus = document.getElementById('cloudStatus');
   const toolbar = document.getElementById('fbar');
@@ -12,6 +11,7 @@
   const reloadButton = document.getElementById('phoneReloadFolder');
   const connectButton = document.getElementById('phoneLinkOneDrive');
   const disconnectButton = document.getElementById('phoneDisconnectOneDrive');
+  document.getElementById('profileAndroidSync').hidden = false;
   let folderBusy = false;
   let composing = false;
   doc.addEventListener('compositionstart', () => { composing = true; });
@@ -65,25 +65,15 @@
   function adaptCalendar() {
     if (previousVisibility[key()]) openCalendar(false);
     else if (!calendar.hidden) closeCalendar(false);
-    calendarButton.setAttribute('aria-expanded', String(!calendar.hidden));
   }
 
   new MutationObserver(() => {
     previousVisibility[key()] = !calendar.hidden;
-    calendarButton.setAttribute('aria-expanded', String(!calendar.hidden));
   }).observe(calendar, { attributes: true, attributeFilter: ['hidden'] });
   wide.addEventListener('change', adaptCalendar);
-  calendarButton.addEventListener('click', event => {
-    event.stopPropagation();
-    if (calendar.hidden) openCalendar(false);
-    else closeCalendar(false);
-  });
   // A wide pane stays available while the user writes, without changing the desktop pin preference.
   content.addEventListener('click', event => {
     if (wide.matches) event.stopPropagation();
-  });
-  files.addEventListener('click', event => {
-    if (event.target.closest('button')) files.open = false;
   });
   function updateStatus() {
     reloadButton.hidden = !linked();
@@ -175,6 +165,7 @@
 
   disconnectButton.addEventListener('click', async () => {
     if (folderBusy) return;
+    settings.close();
     folderBusy = true;
     try {
       flushEditorDraft();
@@ -216,11 +207,20 @@
       updateStatus();
     }
   };
-  document.getElementById('phoneLinkFolder').addEventListener('click', chooseFolder);
+  document.getElementById('profileDirectoryChoose').addEventListener('click', () => {
+    settings.close();
+    chooseFolder();
+  });
   document.getElementById('phoneRelinkFolder').addEventListener('click', chooseFolder);
-  connectButton.addEventListener('click', connectOneDrive);
+  connectButton.addEventListener('click', () => {
+    settings.close();
+    connectOneDrive();
+  });
   document.getElementById('phoneRelinkOneDrive').addEventListener('click', connectOneDrive);
-  reloadButton.addEventListener('click', () => gravilogCheckFolder(true));
+  reloadButton.addEventListener('click', () => {
+    settings.close();
+    gravilogCheckFolder(true);
+  });
   setInterval(() => gravilogCheckFolder(false), 20000);
   // Finger scrolling uses the platform's native momentum.
   docWrap.removeEventListener('wheel', handleEditorWheel);
@@ -243,8 +243,11 @@
     window.GravilogDevice.exportBackup('diary_' + todayStr() + '.json', JSON.stringify(snapshot, null, 2));
   };
   window.gravilogBack = () => {
-    if (files.open) { files.open = false; return true; }
-    if (!calendar.hidden && !wide.matches) { closeCalendar(false); return true; }
+    if (taskInspector.open) { taskInspector.close(); return true; }
+    if (taskCenter.open) { closeTaskCenter(); return true; }
+    if (settings.open) { settings.close(); return true; }
+    if (!document.getElementById('profileMenu').hidden) { closeProfileMenu(true); return true; }
+    if (!calendar.hidden) { closeCalendar(false); return true; }
     return false;
   };
   adaptCalendar();

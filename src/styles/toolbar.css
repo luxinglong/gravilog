@@ -35,9 +35,6 @@
   content:"";position:absolute;bottom:5px;left:50%;width:10px;height:1.5px;
   transform:translateX(-50%);border-radius:2px;background:var(--mark-color);
 }
-@media (max-width:750px) {
-  .fbar {left:12px;right:104px;margin-inline:auto;max-width:calc(100% - 116px);transform:none}
-}
 @media (pointer:coarse) {
   .fbar button {width:44px;height:44px}
 }

@@ -96,6 +96,7 @@ if (!app.requestSingleInstanceLock()) {
       return { version: app.getVersion(), notes: releaseNotes };
     });
     registerSyncDirectory(entry, userData);
+    require('./book-ocr.cjs').registerBookOCR(entry);
     registerEditorMenu(entry);
     registerUpdate(entry, showWindow);
     protocol.handle(scheme, serveResource);

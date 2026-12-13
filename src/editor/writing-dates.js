@@ -111,10 +111,11 @@ function paintWritingDay(reveal = false) {
   firstVisible?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-function highlightWritingDay(date, reveal = false) {
+function highlightWritingDay(date = '', reveal = false) {
   if (date === highlightedWritingDay && !reveal) return;
   highlightedWritingDay = date;
-  paintWritingDay(reveal);
+  if (date) paintWritingDay(reveal);
+  else CSS.highlights?.delete(WRITING_HIGHLIGHT);
 }
 
 new MutationObserver(() => {

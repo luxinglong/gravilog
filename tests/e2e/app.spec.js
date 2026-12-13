@@ -31,9 +31,15 @@ test('opens the profile menu from the avatar and preserves local profile and app
   await expect(trigger.locator('img')).toHaveAttribute('src', 'data:image/png;base64,' + avatar);
   await expect(menu).toBeHidden();
   await trigger.press('ArrowDown');
-  await expect(settingsButton).toBeFocused();
+  await expect(menu.getByRole('button', { name: '日历', exact: true })).toBeFocused();
   await expect(menu.getByRole('button', { name: '任务' })).toBeDisabled();
   await expect(menu.getByText('旧用户名')).toBeVisible();
+  const headerAvatar = menu.locator('.profile-identity img');
+  await expect(headerAvatar).toBeVisible();
+  await expect(headerAvatar).toHaveAttribute('src', 'data:image/png;base64,' + avatar);
+  expect(await menu.evaluate(el => Array.from(el.querySelectorAll(
+    '#profileName, :scope > button, #profileWritingMonth, .profile-writing-weekdays span, #profileWritingDetail',
+  ), item => getComputedStyle(item).fontSize))).toEqual(Array(15).fill('12px'));
   await settingsButton.press('Escape');
   await expect(menu).toBeHidden();
   await expect(trigger).toBeFocused();
@@ -56,9 +62,88 @@ test('opens the profile menu from the avatar and preserves local profile and app
   await expect(trigger.locator('img')).toBeHidden();
   await trigger.click();
   await expect(menu.getByText('新用户名')).toBeVisible();
+  await expect(headerAvatar).toBeHidden();
+  await expect(menu.locator('.profile-identity .profile-face > span')).toHaveText('新');
   await expect(menu.getByRole('button', { name: '切换浅色' })).toBeVisible();
   await page.mouse.click(8, 8);
   await expect(menu).toBeHidden();
+});
+
+test('keeps the corner status compact and consolidates diary files under the avatar', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.showDirectoryPicker = async () => {
+      window.directoryPickerCalled = true;
+      throw new DOMException('Picker canceled', 'AbortError');
+    };
+  });
+  await page.goto('/index.html');
+  const editor = page.locator('#doc');
+  await editor.evaluate(el => {
+    unlockEditor();
+    el.innerHTML = '<p>测试备份</p>';
+  });
+  const status = page.locator('.stor');
+  const before = await status.boundingBox();
+  await status.hover();
+  expect(await status.boundingBox()).toEqual(before);
+  await expect(status.locator('button')).toHaveCount(0);
+  await expect(status.locator('#linkStatus')).toBeVisible();
+  await expect(status.locator('#cloudStatus')).toBeVisible();
+
+  const avatar = page.getByRole('button', { name: '个人菜单' });
+  const settings = page.getByRole('dialog', { name: '设置' });
+  const storage = settings.getByRole('region', { name: '存储与同步' });
+  const openStorage = async () => {
+    await avatar.click();
+    const menu = page.getByRole('navigation', { name: '个人菜单' });
+    await expect(menu.getByRole('button', { name: '存储与同步', exact: true })).toHaveCount(0);
+    await menu.getByRole('button', { name: '设置', exact: true }).click();
+    await expect(storage).toBeVisible();
+  };
+  await openStorage();
+  await expect(storage.getByRole('button', { name: '恢复日历日程' })).toBeDisabled();
+  await storage.getByRole('button', { name: '选择目录…' }).click();
+  await expect.poll(() => page.evaluate(() => window.directoryPickerCalled)).toBe(true);
+  await expect(storage).toBeVisible();
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    storage.getByRole('button', { name: '导出备份' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^diary_.*\.json$/);
+  await expect(storage).toBeHidden();
+
+  await openStorage();
+  const [picker] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    storage.getByRole('button', { name: '导入日记' }).click(),
+  ]);
+  await picker.setFiles({ name: 'diary.json', mimeType: 'application/json', buffer: Buffer.from('{"doc":"<p>导入恢复</p>"}') });
+  await expect(editor).toContainText('导入恢复');
+  await expect(storage).toBeHidden();
+
+  await page.evaluate(() => {
+    latestFileSnapshot = null;
+    setPendingSync(false);
+    fileHandle = {
+      name: 'diary.json',
+      async getFile() {
+        const data = { doc: '<p>同步旧正文</p>', todos: { '2026-12-12': [{ id: 'schedule', text: '旧日程' }] } };
+        return new File([JSON.stringify(data)], this.name);
+      },
+      async createWritable() {
+        return { async write(data) { window.writtenBackup = JSON.parse(data); }, async close() {} };
+      },
+    };
+    fileWritable = true;
+    updateStorStatus(true);
+  });
+  await openStorage();
+  await expect(storage.locator('#profileDirectoryName')).toHaveText('diary.json');
+  await storage.getByRole('button', { name: '恢复日历日程' }).click();
+  await expect(storage.locator('#profileDirectoryMessage')).toHaveText('已恢复日历日程。');
+  await expect(editor).toContainText('导入恢复');
+  await expect.poll(() => page.evaluate(() => window.writtenBackup?.calendar.todos['2026-12-12'][0].text)).toBe('旧日程');
 });
 
 test('shows toolbar help after hovering and dismisses it when the pointer leaves', async ({ page }) => {
@@ -134,7 +219,7 @@ test('uses one icon per color tool and keeps the selection when applying colors'
       const style = getComputedStyle(icon);
       return [style.width, style.height, style.strokeWidth];
     }));
-  expect(styles.length).toBe(14);
+  expect(styles.length).toBe(13);
   expect(styles.every(([width, height, stroke]) => width === '18px' && height === '18px' && stroke === styles[0][2])).toBe(true);
 
   const bold = toolbar.getByRole('button', { name: '加粗', exact: true });
@@ -590,6 +675,64 @@ test('persists checked editor todo state through saved html', async ({ page }) =
   expect(result.checked).toBe(true);
   expect(result.attr).toBe(true);
   expect(result.className).toContain('checked');
+});
+
+test('moves the caret outside the last active table and adjusts unordered list levels', async ({ page }) => {
+  await page.goto('/index.html');
+  const editor = page.locator('#doc');
+  await editor.evaluate(el => {
+    window.unlockEditor();
+    el.innerHTML = '<table><tbody><tr><td>表格</td></tr></tbody></table>' +
+      '<p>第一行</p><p>第二行</p><ul><li>第一项</li><li><p><span data-written-on="2026-12-12">第二项</span></p></li><li>第三项</li></ul>';
+    window.resetUndoHistory();
+    window.placeCursorInTableCell(el.querySelector('td'));
+    getSelection().collapse(el.querySelector('p').firstChild, 1);
+  });
+  const selection = () => editor.evaluate(() => {
+    const { anchorNode, anchorOffset } = getSelection();
+    return [anchorNode.textContent, anchorOffset];
+  });
+  await page.keyboard.press('ArrowRight');
+  expect(await selection()).toEqual(['第一行', 2]);
+  await page.keyboard.press('ArrowLeft');
+  expect(await selection()).toEqual(['第一行', 1]);
+  await page.keyboard.press('ArrowDown');
+  expect(await selection()).toEqual(['第二行', 1]);
+  await page.keyboard.press('ArrowUp');
+  expect(await selection()).toEqual(['第一行', 1]);
+
+  const dated = editor.locator('[data-written-on]');
+  await dated.evaluate(el => getSelection().collapse(el.firstChild, 1));
+  await page.keyboard.press('Tab');
+  await expect(editor.locator(':scope > ul > li:first-child > ul > li')).toContainText('第二项');
+  expect(await selection()).toEqual(['第二项', 1]);
+  await page.keyboard.press('Shift+Tab');
+  await expect(editor.locator(':scope > ul > li')).toHaveText(['第一项', '第二项', '第三项']);
+  await expect(dated).toHaveAttribute('data-written-on', '2026-12-12');
+  expect(await selection()).toEqual(['第二项', 1]);
+  await page.keyboard.press('Shift+Tab');
+  await expect(editor.locator(':scope > ul > li')).toHaveText(['第一项', '第二项', '第三项']);
+  await page.keyboard.press('Control+z');
+  await expect(editor.locator(':scope > ul > li:first-child > ul > li')).toContainText('第二项');
+});
+
+test('adjusts levels in older lists while preserving the order of later notes', async ({ page }) => {
+  await page.goto('/index.html');
+  const editor = page.locator('#doc');
+  await editor.evaluate(el => {
+    window.unlockEditor();
+    el.innerHTML = '<ul><li>上级</li><ul><li>先写的备注</li><li data-move><strong>调整这条</strong></li><li>后写的备注</li></ul><li>最后一项</li></ul>';
+    window.resetUndoHistory();
+    getSelection().collapse(el.querySelector('strong').firstChild, 2);
+  });
+  await page.keyboard.press('Shift+Tab');
+  const moved = editor.locator('[data-move]');
+  await expect(editor.locator(':scope > ul > [data-move]')).toBeVisible();
+  await expect(editor.locator(':scope > ul > ul > li')).toHaveText('先写的备注');
+  await expect(moved.locator('ul > li')).toHaveText('后写的备注');
+  await page.keyboard.press('Tab');
+  await expect(editor.locator(':scope > ul > li:first-child > ul > li')).toHaveText(['先写的备注', '调整这条后写的备注']);
+  await expect(moved.locator('strong')).toHaveText('调整这条');
 });
 
 test('moves through table cells with tab and arrow keys', async ({ page }) => {

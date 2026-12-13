@@ -63,20 +63,12 @@ body.dark .sidebar{
   --cal-line:#37343c;--cal-accent:#c8baf0;--cal-fill:#362c4c;--cal-rest:#222127;
   box-shadow:0 20px 60px rgba(0,0,0,.42);
 }
-body.dark .cal-trigger{background:rgba(18,18,18,.92);border-color:var(--dark-line);color:#c8d3df;box-shadow:0 18px 46px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.05)}
-body.dark .cal-trigger:hover{background:rgba(139,156,255,.16);color:#fff;border-color:rgba(139,156,255,.42)}
-body.dark .cal-trigger:focus-visible{outline-color:var(--dark-accent)}
 
 body.dark .stor{background:rgba(18,18,18,.9);border-color:var(--dark-line);box-shadow:0 18px 46px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.04)}
-body.dark .stor-title{color:var(--dark-muted)}
 body.dark .stor-status{color:#9deee4}
 body.dark .stor-status .dot-ok{background:#34d399;box-shadow:0 0 0 1px rgba(52,211,153,.38),0 0 8px rgba(52,211,153,.58)}
 body.dark .stor-status .dot-wait{background:#fbbf24;box-shadow:0 0 0 1px rgba(251,191,36,.42),0 0 8px rgba(251,191,36,.55)}
 body.dark .stor-status .dot-no{background:#64748b;box-shadow:0 0 0 1px rgba(148,163,184,.25)}
-body.dark .stor-btns button{background:rgba(18,18,18,.92);border-color:var(--dark-line);color:#c8d3df}
-body.dark .stor-btns button:hover{background:rgba(139,156,255,.14);border-color:rgba(139,156,255,.5);color:#fff}
-body.dark .stor-btns button.primary{background:linear-gradient(135deg,var(--dark-accent),var(--dark-accent-2));color:#071018;border-color:transparent}
-body.dark .stor-hint{color:var(--dark-faint)}
 
 body.dark .mount-gate{background:rgba(18,18,18,.78)}
 body.dark .mount-panel{background:rgba(18,18,18,.96);border-color:var(--dark-line);box-shadow:0 24px 80px rgba(0,0,0,.42)}

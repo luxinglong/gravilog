@@ -10,8 +10,6 @@ contextBridge.exposeInMainWorld('gravilogAppearance', {
 
 contextBridge.exposeInMainWorld('desktopDiarySync', {
   legacyFallback: true,
-  confirmCopyToEmpty: true,
-  retrySave: true,
   restore: () => ipcRenderer.invoke('diary-sync:restore'),
   choose: () => ipcRenderer.invoke('diary-sync:choose'),
   remember: id => ipcRenderer.invoke('diary-sync:remember', id),
@@ -22,9 +20,17 @@ contextBridge.exposeInMainWorld('desktopDiarySync', {
   write: (id, file, data, revision) => ipcRenderer.invoke('diary-sync:write', id, file, data, revision),
 });
 
-contextBridge.exposeInMainWorld('gravilogSettings', {
-  platform: 'win32',
+contextBridge.exposeInMainWorld('gravilogWindows', {
   versionInfo: () => ipcRenderer.invoke('gravilog-windows:version'),
   checkForUpdates: () => ipcRenderer.invoke('gravilog-windows:check-update'),
   openUpdate: () => ipcRenderer.invoke('gravilog-windows:open-update'),
+});
+
+contextBridge.exposeInMainWorld('gravilogDouban', {
+  search: (title,start) => ipcRenderer.invoke('library:douban','search',title,start),
+  book: id => ipcRenderer.invoke('library:douban','book',id),
+});
+contextBridge.exposeInMainWorld('gravilogBookSources', {
+  lookup: isbn => ipcRenderer.invoke('library:lookup-isbn',isbn),
+  title: title => ipcRenderer.invoke('library:lookup-title',title),
 });

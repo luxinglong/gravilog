@@ -52,19 +52,6 @@ body.dark .desktop-titlebar {
   top: var(--desktop-titlebar-height);
 }
 
-/* Reserve the same row for the calendar whether it is closed, open or pinned. */
-.desktop-client .fbar {
-  top: var(--desktop-tools-top);
-  left: 12px;
-  right: 116px;
-  width: max-content;
-  max-width: calc(100% - 128px);
-  margin-inline: auto;
-  transform: none;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-.desktop-client .fbar > * { flex-shrink: 0; }
-.desktop-client .cal-trigger { top: var(--desktop-tools-top); }
+.desktop-client .fbar { top: var(--desktop-tools-top); }
 .desktop-client .sidebar { --cal-top: calc(var(--desktop-titlebar-height) + 64px); }
 .desktop-client .doc { padding-top: 68px; }

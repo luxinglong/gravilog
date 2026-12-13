@@ -1,0 +1,87 @@
+#library,#libraryDetail{color:var(--profile-ink);background:#fff;font:14px/1.55 var(--editor-font-family);border:0}
+body.dark :is(#library,#libraryDetail){background:#121212;color-scheme:dark}
+#library{inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0}
+#library[open]{display:flex;flex-direction:column}
+#library main{width:min(1020px,100%);margin:auto;padding:clamp(20px,4vw,52px);flex:1;overflow:auto}
+.lib-row,.lib-tools{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.lib-tools{justify-content:flex-start;flex-wrap:wrap;border-bottom:1px solid var(--profile-line);padding:18px 0;margin-bottom:24px}
+.lib-tools input{margin-left:auto;width:min(175px,100%)}
+:is(#library,#libraryDetail) :is(button,select,input){font:inherit;color:inherit;background:transparent;border:1px solid var(--profile-line);border-radius:6px;padding:5px 9px}
+:is(#library,#libraryDetail) button,#calendarBooks button{cursor:pointer}
+#library .task-back,#bookClose{border:0}
+#libraryAdd,#libraryDetail button[type=submit]{background:var(--profile-accent);color:var(--profile-accent-ink)}
+#libraryGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(112px,42%),1fr));gap:18px}
+#libraryGrid p{grid-column:1/-1;color:var(--profile-muted)}
+#library .lib-card{display:grid;align-content:start;justify-items:start;min-width:0}
+#library .lib-open{display:grid;gap:5px;width:100%;text-align:left;padding:0;border:0}
+.lib-art{display:grid;place-items:center;width:100%;aspect-ratio:1/.98;background:var(--profile-hover);border-radius:5px;padding:12%;overflow:hidden}
+.lib-art img{width:100%;height:100%;object-fit:contain;min-height:0}
+.lib-art span{display:grid;place-items:center;background:var(--profile-paper);color:var(--profile-accent-ink);width:70%;height:100%;padding:10px;text-align:center;overflow:hidden}
+.lib-open small,#bookBody small{color:var(--profile-muted)}
+#library .lib-status{padding:3px 0;border:0;font-size:12px;color:var(--profile-muted)}
+.lib-status::before{content:"";display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;background:#999}
+.lib-status[data-state="在读"]::before{background:var(--writing-4)}.lib-status[data-state="已读"]::before{background:#72937b}
+#libraryDetail{margin:auto;padding:22px;width:min(480px,94vw);max-height:86vh;border:1px solid var(--profile-line);border-radius:12px}
+#libraryDetail::backdrop{background:#17141d50}
+#bookBody{display:grid;gap:12px;margin-top:16px}#bookBody form{display:grid;gap:10px}
+#bookBody label{display:grid;gap:3px;color:var(--profile-muted);font-size:12px}
+#bookBody a{color:var(--profile-accent-ink)}
+#bookBody .lib-art{width:110px;padding:6px;aspect-ratio:3/4}
+#bookBody :is(input,select){width:100%;font-size:14px;color:var(--profile-ink)}
+.lib-note{text-align:left}
+#calendarBooks{display:flex;gap:5px;flex-wrap:wrap}#calendarBooks button{background:transparent;color:inherit;border:0;font:inherit}#calendarBooks .lib-art{width:32px;height:44px;padding:1px;font-size:9px}#calendarBooks .lib-art span{width:100%;padding:2px}
+.lib-batch-rows{display:grid;gap:6px}
+.lib-batch-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--profile-line)}
+#bookBody .lib-batch-row input[type=checkbox]{width:16px;flex:none}
+.lib-batch-row>div{flex:1;min-width:0}
+.lib-batch-row img{width:30px;height:64px;object-fit:contain}
+.lib-batch-row summary{font-size:11px;color:var(--profile-muted);cursor:pointer}
+.lib-batch-row small{white-space:pre-line}
+.lib-field-review{display:flex;align-items:center;gap:6px;margin:6px 0}
+#bookBody .lib-field-review label{display:flex;align-items:center;white-space:nowrap}
+.lib-batch-row details p{font-size:12px;white-space:pre-line;color:var(--profile-muted)}
+.lib-catalog{display:grid;gap:5px;margin-top:5px}
+.lib-catalog button{justify-self:start}
+.lib-catalog select{max-width:100%}
+#bookBody .lib-catalog .lib-art{width:54px;height:72px;float:left;margin-right:8px;padding:0}
+.lib-art:has(img),#bookBody .lib-art:has(img),#calendarBooks .lib-art:has(img){padding:0;background:transparent;border-radius:0}
+.lib-open .lib-art:has(img){aspect-ratio:3/4}
+.lib-art img{object-fit:contain}
+#library .lib-open .lib-art{background:var(--profile-hover);border:1px solid var(--profile-line);border-radius:4px;padding:3px;aspect-ratio:3/4}
+.lib-rating{font-variant-numeric:tabular-nums}
+.lib-duplicate{justify-self:start;font-size:11px;border-radius:4px;padding:1px 4px;background:var(--profile-accent);color:var(--profile-accent-ink)}
+#library .lib-open[data-select-book]{position:relative}
+.lib-open[data-select-book]::after{content:"";position:absolute;top:7px;right:7px;width:21px;height:21px;border-radius:50%;border:1px solid #888;background:#fff;color:#fff;text-align:center;line-height:20px}
+.lib-open[data-select-book][aria-pressed=true]::after{content:"✓";background:#66517d;border-color:#66517d}
+#libraryDetail:has(.lib-photo-review){width:min(960px,94vw)}
+.lib-photo-review{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:18px}
+.lib-photo-review:has(.lib-photo-pane[hidden]){grid-template-columns:1fr}
+.lib-result-pane{display:grid;align-content:start;gap:10px;max-height:58vh;overflow:auto;min-width:0}
+.lib-photo-pane{min-width:0}
+#bookBody .lib-photo-pane select{width:auto;max-width:68%}
+.lib-photo-scroll{overflow:auto;max-height:56vh;margin-top:8px}
+.lib-photo-scroll img{display:block;width:100%;height:auto}
+.lib-photo-scroll.enlarged img{width:auto;max-width:none}
+@media(max-width:650px){.lib-photo-review{grid-template-columns:1fr}.lib-photo-scroll{max-height:30vh}.lib-result-pane{max-height:40vh}}
+.lib-bibliographic-paste textarea{display:block;width:100%;margin:8px 0;padding:6px;font:inherit;color:inherit;background:transparent;border:1px solid var(--profile-line);border-radius:6px;resize:vertical}
+.lib-bibliographic-paste summary{cursor:pointer}
+.lib-bibliographic-paste a{display:inline-block;margin-top:6px}
+.lib-group-heading{grid-column:1/-1;margin:10px 0 0;padding-bottom:7px;border-bottom:1px solid var(--profile-line);font-size:13px;color:var(--profile-muted)}
+
+/* Keep the scroll position available without a permanent track beside the shelf. */
+:is(#library main, #libraryDetail, .lib-photo-scroll, .lib-result-pane)::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+:is(#library main, #libraryDetail, .lib-photo-scroll, .lib-result-pane)::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
+:is(#library main, #libraryDetail, .lib-photo-scroll, .lib-result-pane)::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--profile-muted) 32%, transparent);
+}
+:is(#library main, #libraryDetail, .lib-photo-scroll, .lib-result-pane)::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in srgb, var(--profile-muted) 52%, transparent);
+}

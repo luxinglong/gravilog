@@ -31,23 +31,12 @@ function setMountFileText(text){
   const el=document.getElementById('mountFile');
   if(el)el.textContent=text;
 }
-function ensureCalendarRestoreButton(){
-  const buttons=document.querySelector('.stor-btns');
-  if(!buttons||buttons.querySelector('[data-action="restore-calendar-from-cloud"]'))return;
-  const btn=document.createElement('button');
-  btn.type='button';
-  btn.dataset.action='restore-calendar-from-cloud';
-  btn.textContent='Restore Cal';
-  btn.title='Restore calendar todos from the linked cloud file';
-  buttons.insertBefore(btn,buttons.children[1]||null);
-}
 function prepareMountGate(hasLast){
   const primary=document.getElementById('mountPrimary'),choose=document.getElementById('mountChoose');
   if(primary)primary.textContent=hasLast?'加载上次同步位置':'选择同步目录';
   if(choose)choose.style.display=hasLast&&desktopDirectoryAPI?'':'none';
   setConflictActions(false);
 }
-ensureCalendarRestoreButton();
 function updateEditorEditability(){
   doc.setAttribute('contenteditable',String(syncReady&&!editorReadOnly));
 }
@@ -409,15 +398,6 @@ function updateStorStatus(ok){
     else cloudEl.innerHTML=row('dot-no','云端','未保存');
   }
 }
-async function linkFile(){
-  if(desktopDirectoryAPI&&syncReady){
-    flushEditorDraft();
-    await fileWritePromise;
-    if(syncReady&&!hasPendingSync())await chooseAndMountFile();
-    return;
-  }
-  await mountStartupFile();
-}
 async function mountStartupFile(){
   if(!hasFSAP){setMountMsg('当前浏览器不支持文件系统 API，请使用 Chrome 或 Edge。',true);return false}
   try{
@@ -516,23 +496,23 @@ async function readFileSnapshot({reconcile=false}={}){
   const handle=native&&!reconcile?nativeSyncDirectory(directoryHandle):directoryHandle;
   return readSnapshotFromDirectoryHandle(handle,{requireDiary:native});
 }
-async function restoreCalendarFromCloud(){
+async function restoreCalendarFromCloud(report){
   if(!fileHandle&&!directoryHandle){
-    setMountMsg('No linked cloud file. Please link diary.json first.',true);
+    report('请先连接同步目录。');
     return false;
   }
   try{
     setMountBusy(true);
     const ok=fileWritable||await verifyHandle(true);
     if(!ok){
-      setMountMsg('Need file permission before restoring calendar todos.',true);
+      report('请授予同步目录的读写权限后再试。');
       return false;
     }
     const remote=await readFileSnapshot();
     const remoteTodos=normalizeTodos(remote&&remote.todos);
     const count=Object.values(remoteTodos).reduce((sum,items)=>sum+items.length,0);
     if(!count){
-      setMountMsg('No calendar todos found in the linked cloud file.',true);
+      report('同步文件中没有可恢复的日历日程。');
       return false;
     }
     const snapshot={
@@ -546,11 +526,11 @@ async function restoreCalendarFromCloud(){
     latestFileSnapshot=snapshot;
     renderCal();
     queueFileWrite(snapshot);
-    setMountMsg('Calendar todos restored from the linked cloud file.');
+    report('已恢复日历日程。');
     return true;
   }catch(e){
     console.error('Restore calendar from cloud failed',e);
-    setMountMsg('Failed to restore calendar todos from the linked cloud file.',true);
+    report('无法读取同步文件中的日历日程，请稍后重试。');
     return false;
   }finally{
     setMountBusy(false);

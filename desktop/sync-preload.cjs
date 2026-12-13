@@ -1,4 +1,5 @@
 const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('gravilogBookOCR',{read:image=>ipcRenderer.invoke('library:recognize',image),shelf:image=>ipcRenderer.invoke('library:recognize',image,'shelf')});
 
 contextBridge.exposeInMainWorld('gravilogEditorMenu', {
   show: options => ipcRenderer.invoke('gravilog-editor:context-menu', options),
@@ -31,3 +32,9 @@ contextBridge.exposeInMainWorld('gravilogSettings', {
   versionInfo: () => ipcRenderer.invoke('gravilog-settings:version'),
   onOpen: callback => { ipcRenderer.on('gravilog-settings:open', () => callback()); },
 });
+
+contextBridge.exposeInMainWorld('gravilogDouban', {
+  search: (title,start) => ipcRenderer.invoke('library:douban','search',title,start),
+  book: id => ipcRenderer.invoke('library:douban','book',id),
+});
+contextBridge.exposeInMainWorld('gravilogBookSources', { lookup: isbn => ipcRenderer.invoke('library:lookup-isbn',isbn), title: title => ipcRenderer.invoke('library:lookup-title',title), epub: bytes => ipcRenderer.invoke('library:epub-metadata',bytes) });

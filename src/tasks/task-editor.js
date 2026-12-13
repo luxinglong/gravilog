@@ -35,7 +35,7 @@ function editorTaskAction(blocks) {
   return blocks.some(block => known.has(block.dataset.taskId)) ? 'open' : '';
 }
 
-function captureEditorTasks(blocks = taskBlocksFromRange(editorClipboardRange() || editorSavedRange)) {
+function captureEditorTasks(blocks) {
   const valid = blocks.filter(block => doc.contains(block) && taskBlockTitle(block));
   const action = editorTaskAction(valid);
   if (action === 'open') {
@@ -59,23 +59,56 @@ function captureEditorTasks(blocks = taskBlocksFromRange(editorClipboardRange() 
     taskStore.tasks.unshift(...created);
   })) {
     doc.focus({ preventScroll: true });
-    const title = pending[0].querySelector('.task-source-title');
-    if (title) placeCursorInBlock(title);
+    placeCursorInBlock(pending[0]);
     rememberEditorSelection();
-    showTaskFeedback(pending.length === 1 ? '已加入任务收集箱' : '已加入 ' + pending.length + ' 项任务');
+    showTaskFeedback(pending.length === 1 ? '已加入待办' : '已加入 ' + pending.length + ' 项待办');
   }
 }
 
-doc.addEventListener('keydown', event => {
-  if (event.target.closest('.task-source-check')) event.stopImmediatePropagation();
+const taskSelectionAction = document.getElementById('taskSelectionAction');
+let taskSelectionFrame = 0;
+
+function updateTaskSelectionAction() {
+  const range = editorClipboardRange();
+  const selected = syncReady && !document.getElementById('taskCenter').open &&
+    range && !range.collapsed && range.toString().trim();
+  const action = selected ? editorTaskAction(taskBlocksFromRange(range)) : '';
+  taskSelectionAction.hidden = !action;
+  if (!action) return;
+  const bounds = range.getBoundingClientRect();
+  const editorBounds = doc.getBoundingClientRect();
+  const viewport = window.visualViewport;
+  const bottom = (viewport?.offsetTop || 0) + (viewport?.height || window.innerHeight);
+  if (bounds.bottom < editorBounds.top || bounds.top > Math.min(bottom, editorBounds.bottom)) {
+    taskSelectionAction.hidden = true;
+    return;
+  }
+  taskSelectionAction.textContent = action === 'open' ? '打开任务' : '加入任务';
+  const width = taskSelectionAction.offsetWidth;
+  const height = taskSelectionAction.offsetHeight;
+  const left = Math.max(8, Math.min(bounds.left, window.innerWidth - width - 8));
+  const top = bounds.bottom + height + 16 <= bottom ? bounds.bottom + 8 : bounds.top - height - 8;
+  taskSelectionAction.style.left = left + 'px';
+  taskSelectionAction.style.top = Math.max((viewport?.offsetTop || 0) + 8, top) + 'px';
+}
+
+function queueTaskSelectionAction() {
+  if (taskSelectionFrame) return;
+  taskSelectionFrame = requestAnimationFrame(() => {
+    taskSelectionFrame = 0;
+    updateTaskSelectionAction();
+  });
+}
+
+taskSelectionAction.addEventListener('pointerdown', event => event.preventDefault());
+taskSelectionAction.addEventListener('click', () => {
+  const range = editorClipboardRange();
+  if (!range || range.collapsed) return;
+  taskSelectionAction.hidden = true;
+  captureEditorTasks(taskBlocksFromRange(range));
 });
-doc.addEventListener('click', event => {
-  const button = event.target.closest('.task-source-check');
-  if (!button || !taskCanEdit()) return;
-  const task = taskStore.tasks.find(item => item.id === button.closest(TASK_SOURCE)?.dataset.taskId);
-  if (!task) return;
-  changeTasks(() => setTaskStatus(task, task.status === 'done' ? task.statusBeforeDone || 'ready' : 'done'));
-});
-document.addEventListener('gravilog:tasks', () => {
-  for (const button of doc.querySelectorAll('.task-source-check')) button.disabled = !taskCanEdit();
-});
+document.addEventListener('selectionchange', queueTaskSelectionAction);
+document.addEventListener('gravilog:tasks', queueTaskSelectionAction);
+doc.addEventListener('scroll', queueTaskSelectionAction, { passive: true });
+window.addEventListener('resize', queueTaskSelectionAction);
+window.visualViewport?.addEventListener('resize', queueTaskSelectionAction);

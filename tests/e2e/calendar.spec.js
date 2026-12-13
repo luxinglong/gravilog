@@ -11,12 +11,20 @@ async function openDiary(page, snapshot, time = '2026-12-06T12:00:00+08:00') {
   }, snapshot);
 }
 
+async function openWritingCalendar(page) {
+  await page.getByRole('button', { name: '个人菜单' }).click();
+  await page.getByRole('navigation', { name: '个人菜单' }).getByRole('button', { name: '日历', exact: true }).click();
+}
+
 test('navigates all four views using the keyboard without moving focus into the diary', async ({ page }) => {
   await openDiary(page);
-  const trigger = page.getByRole('button', { name: '打开日历' });
+  const trigger = page.getByRole('button', { name: '个人菜单' });
   const calendar = page.getByRole('region', { name: '写作日历' });
   await trigger.focus();
   await page.keyboard.press('Enter');
+  const entry = page.getByRole('button', { name: '日历', exact: true });
+  await expect(entry).toBeFocused();
+  await entry.press('Enter');
   await expect(calendar.getByRole('button', { name: '月', exact: true })).toBeFocused();
   await expect(calendar.getByRole('heading')).toHaveText('2026年12月');
 
@@ -53,7 +61,7 @@ test('navigates all four views using the keyboard without moving focus into the 
 test('shows the current hour and minute on a full-day scale with rest hours folded', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-06T14:36:05+08:00') });
   await openDiary(page, undefined, null);
-  await page.getByRole('button', { name: '打开日历' }).click();
+  await openWritingCalendar(page);
   const calendar = page.getByRole('region', { name: '写作日历' });
   await calendar.getByRole('button', { name: '日', exact: true }).click();
   await expect(calendar.locator('time')).toHaveText('14:36');
@@ -77,7 +85,7 @@ test('shows the current hour and minute on a full-day scale with rest hours fold
 
 test('indicates the current hour overnight and locates it when the rest strip is opened', async ({ page }) => {
   await openDiary(page, undefined, '2026-12-06T02:18:00+08:00');
-  await page.getByRole('button', { name: '打开日历' }).click();
+  await openWritingCalendar(page);
   const calendar = page.getByRole('region', { name: '写作日历' });
   await calendar.getByRole('button', { name: '日', exact: true }).click();
   await expect(calendar.locator('time')).toHaveText('02:18');
@@ -109,7 +117,7 @@ test('opens and pins in the same right-side position without shifting or defocus
   });
   const before = await measure();
   const calendar = page.getByRole('region', { name: '写作日历' });
-  await page.getByRole('button', { name: '打开日历' }).click();
+  await openWritingCalendar(page);
   const floating = await calendar.boundingBox();
   expect(floating.x).toBeGreaterThan(before.x + before.width);
   expect(floating.x + floating.width).toBe(1682);
@@ -136,7 +144,7 @@ test('separates writing marks and lunar details, and preserves legacy schedules'
     stats: { '2026-12-06': 1234 },
     todos: { '2026-12-05': [schedule] },
   });
-  await page.getByRole('button', { name: '打开日历' }).click();
+  await openWritingCalendar(page);
   const calendar = page.getByRole('region', { name: '写作日历' });
   const today = calendar.getByRole('button', { name: '12月6日周日，有写作记录' });
   await expect(today).toHaveText('6');
@@ -160,7 +168,7 @@ test('separates writing marks and lunar details, and preserves legacy schedules'
 
 test('records new writing automatically while a pinned calendar remains open', async ({ page }) => {
   await openDiary(page);
-  await page.getByRole('button', { name: '打开日历' }).click();
+  await openWritingCalendar(page);
   const calendar = page.getByRole('region', { name: '写作日历' });
   await calendar.getByRole('button', { name: '固定在右侧' }).click();
   await expect(calendar.getByRole('button', { name: '取消固定' })).toHaveAttribute('aria-pressed', 'true');
@@ -176,6 +184,63 @@ test('records new writing automatically while a pinned calendar remains open', a
   await expect(calendar).toBeVisible();
   await calendar.getByRole('button', { name: '关闭日历' }).click();
   await expect(calendar).toBeHidden();
+});
+
+test('shows saved and new writing for the current month in the avatar heatmap', async ({ page }) => {
+  await openDiary(page, {
+    dates: ['2026-12-04'],
+    stats: { '2026-11-29': { chars: 60 }, '2026-12-05': 380, '2026-12-06': 1100, '2026-12-07': 200 },
+  });
+  const avatar = page.getByRole('button', { name: '个人菜单' });
+  const heatmap = page.getByRole('region', { name: '写作热力图' });
+  const detail = heatmap.locator('footer p');
+  const day = date => heatmap.locator(`[data-date="${date}"]`);
+  const cells = heatmap.locator('#profileWritingGrid > *');
+  const largestCellSkew = () => cells.evaluateAll(items => Math.max(...items.map(cell => {
+    const { width, height } = cell.getBoundingClientRect();
+    return Math.abs(width - height);
+  })));
+  await avatar.click();
+  expect(await largestCellSkew()).toBeLessThan(0.05);
+  await expect(heatmap.getByText('写作热力图', { exact: true })).toHaveCount(0);
+  await expect(heatmap.getByText('2026年12月')).toBeVisible();
+  await expect(detail).toHaveText('6日 · 1,100 字');
+  await expect(day('2026-12-06')).toHaveAccessibleName('2026-12-06 · 1,100 字');
+  await expect(day('2026-12-06')).toHaveAttribute('data-level', '4');
+  await expect(day('2026-12-01')).toBeVisible();
+  await expect(day('2026-11-29')).toHaveCount(0);
+  await expect(day('2026-12-07')).toHaveCount(0);
+  await day('2026-12-05').hover();
+  await expect(detail).toHaveText('5日 · 380 字');
+  await day('2026-12-04').click();
+  await expect(detail).toHaveText('4日 · 字数未记录');
+  await day('2026-12-04').press('ArrowLeft');
+  await expect(detail).toHaveText('3日 · 0 字');
+  await day('2026-12-06').click();
+  await day('2026-12-06').press('ArrowUp');
+  await expect(day('2026-12-06')).toBeFocused();
+  await day('2026-12-06').press('ArrowLeft');
+  await expect(day('2026-12-05')).toBeFocused();
+  await expect(detail).toHaveText('5日 · 380 字');
+  await day('2026-12-05').press('Escape');
+  await expect(heatmap).toBeHidden();
+  await expect(avatar).toBeFocused();
+
+  await page.locator('#doc').focus();
+  await page.keyboard.insertText('新增四字');
+  await avatar.click();
+  await expect(detail).toHaveText('6日 · 1,104 字');
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await largestCellSkew()).toBeLessThan(0.05);
+  const lastDay = await day('2026-12-06').boundingBox();
+  expect(lastDay.x + lastDay.width).toBeLessThanOrEqual(320);
+
+  await avatar.click();
+  await page.clock.setFixedTime(new Date('2027-01-01T12:00:00+08:00'));
+  await avatar.click();
+  await expect(heatmap.getByText('2027年1月')).toBeVisible();
+  await expect(day('2026-12-06')).toHaveCount(0);
+  await expect(day('2027-01-01')).toBeVisible();
 });
 
 test('shows and highlights writing dates independently inside the same paragraph', async ({ page }) => {
@@ -199,15 +264,47 @@ test('shows and highlights writing dates independently inside the same paragraph
   await editor.locator('p').first().hover({ position: { x: 6, y: 7 } });
   await expect(tooltip).toHaveText('写作日期未知');
 
-  await page.getByRole('button', { name: '打开日历' }).click();
+  await openWritingCalendar(page);
   const calendar = page.getByRole('region', { name: '写作日历' });
-  const highlightText = () => page.evaluate(() => Array.from(CSS.highlights.get('diary-writing-day'), range => range.toString()).join(''));
+  const highlightText = () => page.evaluate(() => Array.from(CSS.highlights.get('diary-writing-day') ?? [], range => range.toString()).join(''));
+  const hasHighlight = () => page.evaluate(() => CSS.highlights.has('diary-writing-day'));
+  await expect.poll(hasHighlight).toBe(false);
   await calendar.locator('[data-cal-date="2026-12-06"]').click();
   await expect.poll(highlightText).toBe('第一天。');
   await page.keyboard.press('ArrowRight');
   await expect.poll(highlightText).toBe('第二天。');
   await page.keyboard.press('ArrowRight');
   await expect.poll(highlightText).toBe('');
+
+  const firstDate = calendar.locator('[data-cal-date="2026-12-06"]');
+  await firstDate.click();
+  await calendar.getByRole('button', { name: '关闭日历' }).click();
+  await expect(calendar).toBeHidden();
+  await expect.poll(hasHighlight).toBe(false);
+  await openWritingCalendar(page);
+  await expect.poll(hasHighlight).toBe(false);
+  await firstDate.click();
+  await expect.poll(highlightText).toBe('第一天。');
+  await page.keyboard.press('Escape');
+  await expect(calendar).toBeHidden();
+  await expect.poll(hasHighlight).toBe(false);
+
+  await openWritingCalendar(page);
+  await firstDate.click();
+  await expect.poll(highlightText).toBe('第一天。');
+  await editor.locator('p').first().click();
+  await expect(calendar).toBeHidden();
+  await expect.poll(hasHighlight).toBe(false);
+
+  await openWritingCalendar(page);
+  await firstDate.click();
+  await expect.poll(highlightText).toBe('第一天。');
+  await page.getByRole('button', { name: '个人菜单' }).click();
+  const entry = page.getByRole('button', { name: '日历', exact: true });
+  await expect(entry).toHaveAttribute('aria-expanded', 'true');
+  await entry.click();
+  await expect(calendar).toBeHidden();
+  await expect.poll(hasHighlight).toBe(false);
 
   await page.evaluate(() => window.save());
   await page.reload();

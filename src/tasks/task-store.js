@@ -7,12 +7,12 @@ const TASK_STATES = {
 };
 const TASK_KINDS = { delivery: '交付', asset: '资产建设', exploration: '探索', maintenance: '日常维护' };
 const TASK_QUADRANTS = {
-  q1: ['重要且紧急', '优先处理', 'high', 'high'],
-  q2: ['重要不紧急', '提前安排', 'high', 'low'],
-  q3: ['紧急不重要', '集中处理或委派', 'low', 'high'],
-  q4: ['不重要不紧急', '考虑暂缓', 'low', 'low'],
+  q2: { label: '重要但不紧急', importance: 'high', urgency: 'low' },
+  q1: { label: '重要且紧急', importance: 'high', urgency: 'high' },
+  q4: { label: '不重要也不紧急', importance: 'low', urgency: 'low' },
+  q3: { label: '紧急但不重要', importance: 'low', urgency: 'high' },
 };
-const TASK_CAPACITY = { minutes: 2400, buffer: 20 };
+const TASK_WIP_LIMIT = 2;
 let taskStore = { tasks: [], weeks: {}, deletions: Object.create(null) };
 
 function taskVersion(value) {
@@ -95,6 +95,7 @@ function appendTaskMetadata(html, store) {
 function loadDiaryDocument(html, { fromHistory = false } = {}) {
   const previous = taskStore;
   doc.innerHTML = html || '';
+  diaryLibrary.load();
   const metadata = Array.from(doc.querySelectorAll(TASK_METADATA));
   taskStore = metadata.length ? readTaskMetadata(metadata[0]) : normalizeTaskStore(null);
   if (fromHistory) restoreTaskDeletionHistory(previous);
@@ -157,55 +158,25 @@ function taskBlockNotes(block) {
   return notes;
 }
 
-function renderTaskSource(block, task) {
-  let title = block.querySelector(':scope > .task-source-title');
-  if (!title) {
-    title = document.createElement('span');
-    title.className = 'task-source-title';
-    title.append(taskBlockTextRange(block).extractContents());
-    block.prepend(title);
-  }
-  let check = block.querySelector(':scope > .task-source-check');
-  if (!check) {
-    check = document.createElement('button');
-    check.type = 'button';
-    check.className = 'task-source-check';
-    check.dataset.taskUi = '';
-    check.contentEditable = 'false';
-    check.setAttribute('role', 'checkbox');
-    title.after(check);
-  }
-  const done = task.status === 'done';
-  check.setAttribute('aria-checked', String(done));
-  check.setAttribute('aria-label', (done ? '重新打开任务：' : '完成任务：') + task.title);
-  check.disabled = !taskCanEdit();
-  let meta = block.querySelector(':scope > .task-source-meta');
-  if (!meta) {
-    meta = document.createElement('span');
-    meta.className = 'task-source-meta';
-    meta.dataset.taskUi = '';
-    meta.contentEditable = 'false';
-    check.after(meta);
-  }
-  const info = [task.priority && 'P' + task.priority, TASK_STATES[task.status], TASK_KINDS[task.category],
-    task.deadline && task.deadline + ' 截止'].filter(Boolean).join(' · ');
-  meta.dataset.label = info;
-  meta.setAttribute('aria-label', info);
-}
-
-function clearTaskSource(block) {
-  block.removeAttribute('data-task-id');
+function stripLegacyTaskSourceUI(block) {
   block.querySelectorAll(':scope > [data-task-ui]').forEach(element => element.remove());
   const title = block.querySelector(':scope > .task-source-title');
   if (title?.attributes.length === 1 && title.className === 'task-source-title') title.replaceWith(...title.childNodes);
   else title?.classList.remove('task-source-title');
 }
 
+function clearTaskSource(block) {
+  block.removeAttribute('data-task-id');
+  stripLegacyTaskSourceUI(block);
+}
+
 function refreshTaskSources() {
-  if (!taskStore.tasks.length && !Object.keys(taskStore.deletions).length) return;
+  const blocks = doc.querySelectorAll(TASK_SOURCE);
+  if (!blocks.length) return;
+  blocks.forEach(stripLegacyTaskSourceUI);
   const tasks = new Set(taskStore.tasks.map(task => task.id));
   const sources = taskSourceBlocks();
-  for (const block of doc.querySelectorAll(TASK_SOURCE)) {
+  for (const block of blocks) {
     const id = block.dataset.taskId;
     if (sources.get(id) !== block || (taskStore.deletions[id] && !tasks.has(id))) {
       clearTaskSource(block);
@@ -217,7 +188,6 @@ function refreshTaskSources() {
     if (!source) continue;
     task.title = liveTaskTitle(task, sources);
     task.notes = taskBlockNotes(source);
-    renderTaskSource(source, task);
   }
 }
 
@@ -227,6 +197,7 @@ function liveTaskTitle(task, sources) {
 }
 
 function diaryHTMLWithTasks(html) {
+  html += diaryLibrary.metadata();
   if (!taskStore.tasks.length) return appendTaskMetadata(html, taskStore);
   const sources = taskSourceBlocks();
   return appendTaskMetadata(html, {
@@ -298,7 +269,7 @@ function taskCanEdit() {
 function createTask(title) {
   const timestamp = new Date().toISOString();
   const id = 'task_' + Array.from(crypto.getRandomValues(new Uint32Array(3)), number => number.toString(36)).join('_');
-  return normalizeTaskStore({ tasks: [{ id, title, createdAt: timestamp, updatedAt: timestamp }] }).tasks[0];
+  return normalizeTaskStore({ tasks: [{ id, title, status: 'ready', createdAt: timestamp, updatedAt: timestamp }] }).tasks[0];
 }
 
 function taskIsOpen(task) {
@@ -313,15 +284,35 @@ function setTaskStatus(task, status) {
   task.updatedAt = now;
 }
 
-function taskQuadrant(task) {
-  return Object.keys(TASK_QUADRANTS).find(key => {
-    const quadrant = TASK_QUADRANTS[key];
-    return quadrant[2] === task.importance && quadrant[3] === task.urgency;
-  }) || '';
+function taskBoardState(task) {
+  if (task.status === 'doing' || !taskIsOpen(task)) return task.status;
+  return 'ready';
 }
 
-function taskWeek(day) {
-  return calendarDateKey(getMon(new Date(day + 'T12:00:00')));
+function taskWipCount() {
+  return taskStore.tasks.filter(task => task.status === 'doing').length;
+}
+
+function moveBoardTask(task, status) {
+  if (!task) return false;
+  const current = taskBoardState(task);
+  const allowed = {
+    ready: ['doing'], doing: ['ready', 'done'], done: ['ready'], cancelled: ['ready'],
+  };
+  if (!allowed[current].includes(status)) return false;
+  if (status === 'doing' && taskWipCount() >= TASK_WIP_LIMIT) return false;
+  return changeTasks(() => setTaskStatus(task, status));
+}
+
+function taskQuadrant(task) {
+  return Object.keys(TASK_QUADRANTS).find(key =>
+    TASK_QUADRANTS[key].importance === task.importance && TASK_QUADRANTS[key].urgency === task.urgency) || '';
+}
+
+function moveTaskQuadrant(task, key) {
+  if (!task || taskBoardState(task) !== 'ready' || !Object.hasOwn(TASK_QUADRANTS, key) || taskQuadrant(task) === key) return false;
+  const { importance, urgency } = TASK_QUADRANTS[key];
+  return changeTasks(() => Object.assign(task, { importance, urgency, updatedAt: new Date().toISOString() }));
 }
 
 function changeTasks(mutate) {

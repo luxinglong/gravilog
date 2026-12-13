@@ -77,7 +77,7 @@ function turnCalendarPage(direction) {
 
 function goToday() {
   calendarDate = new Date();
-  renderCal();
+  renderCal({ revealWriting: true });
 }
 
 function calendarCell({ key, label, name, selected, recorded, current = false }) {
@@ -208,16 +208,7 @@ function updateCalendarClock() {
   }
 }
 
-function renderCal({ focus = false, revealWriting = false } = {}) {
-  if (calendarPanel.hidden) return;
-  const active = document.activeElement;
-  const restoreFocus = calendarBody.contains(active);
-  const selectedKey = calendarDateKey(calendarDate);
-  highlightWritingDay(selectedKey, revealWriting);
-  const sameDate = calendarBody.dataset.date === selectedKey;
-  const sameView = calendarBody.dataset.view === calView;
-  const stats = getStats();
-  const todos = getTodos();
+function calendarWrittenDays(stats = getStats(), todos = getTodos()) {
   // Older diaries can contain date-only writing records. Schedule-only dates also used this list.
   const written = new Set(getDates().filter(key => !todos[key]?.length));
   for (const [key, count] of Object.entries(stats)) {
@@ -226,6 +217,20 @@ function renderCal({ focus = false, revealWriting = false } = {}) {
   for (const run of doc.querySelectorAll(WRITTEN_TEXT)) {
     if (run.textContent.trim()) written.add(run.dataset.writtenOn);
   }
+  return written;
+}
+
+function renderCal({ focus = false, revealWriting = false } = {}) {
+  if (calendarPanel.hidden) return;
+  const active = document.activeElement;
+  const restoreFocus = calendarBody.contains(active);
+  const selectedKey = calendarDateKey(calendarDate);
+  if (revealWriting || highlightedWritingDay) highlightWritingDay(selectedKey, revealWriting);
+  const sameDate = calendarBody.dataset.date === selectedKey;
+  const sameView = calendarBody.dataset.view === calView;
+  const stats = getStats();
+  const todos = getTodos();
+  const written = calendarWrittenDays(stats, todos);
   const record = stats[selectedKey] > 0
     ? `已记录 · ${calendarNumberFormat.format(stats[selectedKey])} 字`
     : written.has(selectedKey) ? '有写作记录' : '暂无写作记录';
@@ -257,6 +262,7 @@ function renderCal({ focus = false, revealWriting = false } = {}) {
   document.getElementById('calDate').textContent = calendarDateFormat.format(calendarDate);
   document.getElementById('calLunar').textContent = calendarLunarDetails(calendarDate, selectedKey);
   document.getElementById('calRecord').textContent = record;
+  diaryLibrary.calendar(selectedKey);
   if (focus || restoreFocus) {
     const summary = active?.matches('.cal-day summary') ? active.parentElement.className : '';
     const next = (summary && calendarBody.querySelector(`.${summary} summary`)) ||

@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.ActionMode;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
@@ -142,6 +143,20 @@ public final class MainActivity extends Activity {
         });
         web.loadUrl(HOME);
         oneDrive.callback(getIntent().getData());
+    }
+
+    @Override
+    public void onActionModeStarted(ActionMode mode) {
+        super.onActionModeStarted(mode);
+        if (web == null || !web.hasFocus() || mode.getType() != ActionMode.TYPE_FLOATING) return;
+        String canFold = "document.activeElement === doc && doc.isContentEditable && !!getDocSelectionRange()";
+        web.evaluateJavascript(canFold, enabled -> {
+            if (!"true".equals(enabled) || isDestroyed()) return;
+            mode.getMenu().add("折叠段落").setOnMenuItemClickListener(item -> {
+                web.evaluateJavascript("if (" + canFold + ") toggleFoldSelection()", result -> mode.finish());
+                return true;
+            });
+        });
     }
 
     @Override

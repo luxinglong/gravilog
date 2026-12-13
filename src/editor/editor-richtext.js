@@ -1229,6 +1229,7 @@ function handleMdEnter(e){
 }
 
 function handleTab(e){
+  if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||!doc.isContentEditable)return;
   const code=getCursorCode();
   if(code){
     e.preventDefault();
@@ -1237,8 +1238,73 @@ function handleTab(e){
     saveTimer=setTimeout(()=>{save()},FILE_WRITE_DELAY);
     return;
   }
-  const blk=getCursorBlock();if(!blk)return;
-  if(blk.nodeName==='LI'){e.preventDefault();e.shiftKey?document.execCommand('outdent'):document.execCommand('indent')}
+  changeListLevel(e);
+}
+
+function changeListLevel(event) {
+  const selection = window.getSelection();
+  if (!selection.rangeCount) return;
+  const range = selection.getRangeAt(0);
+  const first = rangeElement(range.startContainer)?.closest('li');
+  const last = rangeElement(range.endContainer)?.closest('li');
+  const list = first?.parentElement;
+  if (!list?.matches('ul,ol') || !doc.contains(list) || last?.parentElement !== list) return;
+  const siblings = Array.from(list.children);
+  const end = siblings.indexOf(last) + 1;
+  const items = siblings.slice(siblings.indexOf(first), end);
+  if (!items.every(item => item.matches('li'))) return;
+
+  event.preventDefault();
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+  if (event.shiftKey) {
+    if (!outdentListItems(list, items, siblings.slice(end))) return;
+  } else if (!indentListItems(list, items)) return;
+  selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+  rememberEditorSelection();
+  pushUndo();
+  save();
+}
+
+function indentListItems(list, items) {
+  let previous = items[0].previousElementSibling;
+  const legacyLists = [];
+  // Older browser commands sometimes stored sublists beside their parent item.
+  while (previous?.matches('ul,ol')) {
+    legacyLists.unshift(previous);
+    previous = previous.previousElementSibling;
+  }
+  if (!previous?.matches('li')) return false;
+
+  pushUndo();
+  previous.append(...legacyLists);
+  let nested = previous.lastElementChild;
+  if (nested?.tagName !== list.tagName) {
+    nested = document.createElement(list.tagName);
+    previous.append(nested);
+  }
+  nested.append(...items);
+  return true;
+}
+
+function outdentListItems(list, items, following) {
+  const owner = list.parentElement.matches('li') ? list.parentElement : list;
+  const outer = owner.parentElement;
+  if (!outer?.matches('ul,ol')) return false;
+
+  pushUndo();
+  owner.after(...items);
+  if (following.length) {
+    // Keep later siblings after the moved items in reading order.
+    const tail = list.firstElementChild === following[0] ? list : list.cloneNode(false);
+    if (tail !== list) {
+      tail.removeAttribute('id');
+      tail.append(...following);
+    }
+    items.at(-1).append(tail);
+  } else if (!list.firstElementChild) {
+    list.remove();
+  }
+  return true;
 }
 
 function getCellTextStart(cell){
@@ -1284,8 +1350,8 @@ function moveToTableCell(cell,dr,dc){
 }
 
 function handleTableNavigation(e){
-  if(e.altKey||e.ctrlKey||e.metaKey)return false;
-  const cell=getCursorTd();
+  if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||!doc.isContentEditable)return false;
+  const cell=getCursorTd({allowInactive:false});
   if(!cell)return false;
   if(e.key==='Tab'){
     const cells=flatTableCells(cell.closest('table'));
@@ -1481,8 +1547,9 @@ doc.addEventListener('contextmenu', async event => {
     const choice = await menu.show({
       x, y, editable, selected: Boolean(selected), table: Boolean(table),
       fold: blocks.length && !table ? (blocks.every(isFoldedBlock) ? 'expand' : 'hide') : '',
-      task,
+      task, book: editable && blocks.length === 1 && diaryLibrary.hasBooks(),
     });
+    if (choice === 'book' && editable) diaryLibrary.pick(blocks[0]);
     if (choice === 'task' && task) captureEditorTasks(taskBlocks);
     if (!doc.isContentEditable || editorReadOnly) return;
     if (choice === 'hide' || choice === 'expand') setBlocksFolded(blocks, choice === 'hide');
@@ -1561,13 +1628,13 @@ function showTblMenu(x,y){
   bar.style.top=Math.max(4,Math.min(y,window.innerHeight-190))+'px';
   bar.classList.add('show');
 }
-function getCursorTd(){
+function getCursorTd({allowInactive=true}={}){
   const s=window.getSelection();
-  if(s.rangeCount){
+  if(s.rangeCount&&doc.contains(s.anchorNode)){
     let n=s.anchorNode;
     while(n&&n!==doc){if(n.tagName==='TD'||n.tagName==='TH')return n;n=n.parentNode}
   }
-  return activeTableCell&&doc.contains(activeTableCell)?activeTableCell:null;
+  return allowInactive&&activeTableCell&&doc.contains(activeTableCell)?activeTableCell:null;
 }
 function tblAddRow(pos){
   const td=getCursorTd();if(!td)return;const tr=td.parentNode;const section=tr.parentNode;

@@ -1,14 +1,18 @@
 const actionHandlers={
-  'toggle-calendar':event=>{event.stopPropagation();openCalendar(event.detail===0||document.activeElement!==doc)},
+  'toggle-calendar':(event,button)=>{
+    event.stopPropagation();
+    const focus=event.detail===0||document.activeElement!==doc;
+    closeProfileMenu();
+    if(button.getAttribute('aria-expanded')==='true')closeCalendar();
+    else openCalendar(focus);
+  },
   'close-calendar':()=>closeCalendar(),
   'calendar-prev':()=>turnCalendarPage(-1),
   'calendar-today':()=>goToday(),
   'toggle-calendar-pin':event=>toggleCalendarPin(event),
   'calendar-next':()=>turnCalendarPage(1),
-  'link-file':()=>linkFile(),
-  'restore-calendar-from-cloud':()=>restoreCalendarFromCloud(),
-  'export-file':()=>exportFile(),
-  'import-file':()=>importFile(),
+  'export-file':(_event,el)=>{el.closest('#profileSettings')?.close();exportFile()},
+  'import-file':(_event,el)=>{el.closest('#profileSettings')?.close();importFile()},
   'mount-startup-file':()=>mountStartupFile(),
   'choose-and-mount-file':()=>chooseAndMountFile(),
   'resolve-mount-conflict':(_event,el)=>resolveMountConflict(el.dataset.source),
@@ -21,7 +25,6 @@ const actionHandlers={
     updateFormatButtons();
   },
   'set-block-format':(_event,el)=>setBlockFormat(el.dataset.format),
-  'capture-task':()=>captureEditorTasks(),
   'open-task-center':()=>{ closeProfileMenu(true); openTaskCenter(); },
   'open-profile-settings':()=>openProfileSettings(),
   'show-table-dialog':(_event,el)=>openEditorTableTools(el),

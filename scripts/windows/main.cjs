@@ -10,7 +10,7 @@ const appHost = 'gravilog://app';
 const entry = `${appHost}/index.html`;
 const webRoot = path.join(__dirname, 'web');
 const appIcon = path.join(__dirname, 'gravilog.ico');
-const titleBarHeight = 38;
+const titleBarHeight = 36;
 const contentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
@@ -154,7 +154,9 @@ if (!app.requestSingleInstanceLock()) {
     });
     registerSettings();
     registerEditorMenu(entry);
-    registerSyncDirectory(entry, app.getPath('userData'), { windows: true });
+    require('./douban.cjs').registerDouban(entry);
+    require('./library-sources.cjs').registerLibrarySources(entry);
+    registerSyncDirectory(entry, app.getPath('userData'), { showPath: true });
     window = createWindow();
   });
   app.on('window-all-closed', () => app.quit());

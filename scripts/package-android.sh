@@ -27,15 +27,7 @@ if [[ -n "$client_id" ]]; then
   printf '%s' "$client_id" > "$stage/assets/onedrive-client-id"
 fi
 node scripts/stage-android-web.mjs "$stage/assets/web"
-# Use the PNG frame from the same macOS icon used by the desktop packages.
-mkdir -p "$stage/res/drawable-nodpi"
-if [[ -d android/res ]]; then cp -R android/res/. "$stage/res/"; fi
-node - "$stage/res/drawable-nodpi/gravilog_icon.png" <<'NODE'
-const fs = require('node:fs');
-const { getMacIcon } = require('./desktop/mac-icon.cjs');
-fs.writeFileSync(process.argv[2], getMacIcon(fs.readFileSync('desktop/Gravilog.icns')));
-NODE
-"$build_tools/aapt2" compile --dir "$stage/res" -o "$stage/resources.zip"
+"$build_tools/aapt2" compile --dir android/res -o "$stage/resources.zip"
 debug=()
 suffix=''
 if [[ ${GRAVILOG_ANDROID_DEBUG:-0} == 1 ]]; then

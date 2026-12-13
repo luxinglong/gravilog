@@ -9,18 +9,11 @@ body.android-app.dark { --phone-bg:#121212;--phone-ink:#eeeaf2;--phone-line:#393
 }
 .phone-heading { flex:1;min-width:0;font-weight:650;font-size:16px; }
 .phone-save { display:block;font-size:11px;font-weight:400;opacity:.78;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
-.phone-header button,.phone-files summary {
+.phone-header button {
   min-height:44px;padding:0 12px;border:1px solid var(--phone-line);border-radius:9px;
   color:inherit;background:var(--phone-bg);font:inherit;font-size:14px;white-space:nowrap;
 }
-.phone-files { position:relative; }
-.phone-files summary { display:grid;place-items:center;list-style:none; }
-.phone-files summary::-webkit-details-marker { display:none; }
-.phone-files div {
-  position:absolute;right:0;top:calc(100% + 6px);display:grid;gap:4px;min-width:132px;
-  padding:6px;background:var(--phone-bg);border:1px solid var(--phone-line);border-radius:10px;
-}
-.android-app :is(.cal-trigger,.stor,#calPin) { display:none; }
+.android-app :is(.stor,#calPin) { display:none; }
 .android-app .main { position:relative;min-height:0; }
 .android-app .doc-wrap { padding:0 clamp(16px,4vw,32px); }
 .android-app .doc {
@@ -28,11 +21,11 @@ body.android-app.dark { --phone-bg:#121212;--phone-ink:#eeeaf2;--phone-line:#393
 }
 .android-app .fbar {
   position:relative;inset:auto;transform:none;flex-shrink:0;justify-content:flex-start;
-  width:100%;overflow-x:auto;overflow-y:hidden;border:0;border-top:1px solid var(--phone-line);
+  width:100%;max-width:none;margin:0;overflow-x:auto;overflow-y:hidden;border:0;border-top:1px solid var(--phone-line);
   border-radius:0;background:var(--phone-bg);box-shadow:none;padding:2px 8px;scrollbar-width:none;
 }
-.android-app .fbar > * { flex-shrink:0; }
-.android-app .fbar button,.android-app .fbar .split button { min-width:44px;height:44px; }
+.android-app .fbar button { width:44px;height:44px; }
+.android-app .color-picker button { width:34px;height:34px; }
 .android-app.phone-reading .fbar { display:none; }
 .android-app.phone-reading .doc { padding-bottom:64px; }
 .android-app.phone-reading .doc [contenteditable] { -webkit-user-modify:read-only; }

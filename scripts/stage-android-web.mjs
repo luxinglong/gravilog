@@ -35,18 +35,6 @@ await cp(path.join(root, 'android/EXCALIDRAW-LICENSE'), path.join(destination, '
 const header = `<header class="phone-header">
   <div class="phone-heading">重力日记<span class="phone-save" id="phoneSave" role="status">正在打开日记</span></div>
   <button type="button" id="phoneReadingMode" aria-controls="doc">仅阅览</button>
-  <button type="button" id="phoneCalendar" aria-controls="calendarPanel" aria-expanded="false">日历</button>
-  <details class="phone-files" id="phoneFiles">
-    <summary>文件</summary>
-    <div>
-      <button type="button" id="phoneLinkOneDrive">连接 OneDrive</button>
-      <button type="button" id="phoneLinkFolder">链接手机文件夹</button>
-      <button type="button" id="phoneReloadFolder" hidden>读取目录更新</button>
-      <button type="button" id="phoneDisconnectOneDrive" hidden>断开 OneDrive</button>
-      <button type="button" data-action="import-file">导入日记</button>
-      <button type="button" data-action="export-file">导出备份</button>
-    </div>
-  </details>
 </header>`;
 html = html
   .replace('</head>', '<link rel="stylesheet" href="./mobile.css"><script src="./device.js"></script></head>')
