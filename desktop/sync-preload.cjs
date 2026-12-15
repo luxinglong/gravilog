@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('gravilogAppearance', {
 });
 
 contextBridge.exposeInMainWorld('desktopDiarySync', {
+  desktopDrafts: true,
+  unchangedResources: (id, paths) => ipcRenderer.invoke('diary-sync:resources', id, paths),
   confirmCopyToEmpty: true,
   restore: () => ipcRenderer.invoke('diary-sync:restore'),
   choose: () => ipcRenderer.invoke('diary-sync:choose'),

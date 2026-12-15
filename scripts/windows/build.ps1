@@ -66,6 +66,7 @@ try {
     [IO.File]::WriteAllText($manifestPath, ($iconManifest | ConvertTo-Json), $utf8)
     $iconScript = Join-Path $app 'build-icon.cjs'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'build-icon.cjs') -Destination $iconScript
+    Copy-Item -LiteralPath (Join-Path $root 'desktop/mac-icon.cjs') -Destination $app
     $iconArgs = @(('--icon-icns="' + $macIcon + '"'), ('--icon-ico="' + $icon + '"'), ('--icon-png="' + $webIcon + '"'), ('--user-data-dir="' + $iconProfile + '"'))
     $iconProcess = Start-Process -FilePath $launcher -ArgumentList $iconArgs -WindowStyle Hidden -PassThru
     if (!$iconProcess.WaitForExit(30000)) {
@@ -73,7 +74,7 @@ try {
         throw 'Icon generation timed out.'
     }
     if ($iconProcess.ExitCode -ne 0 -or !(Test-Path -LiteralPath $icon) -or !(Test-Path -LiteralPath $webIcon)) { throw 'Icon generation failed.' }
-    Remove-Item -LiteralPath $iconScript
+    Remove-Item -LiteralPath $iconScript, (Join-Path $app 'mac-icon.cjs')
     [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), $utf8)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'main.cjs'), (Join-Path $PSScriptRoot 'preload.cjs'), (Join-Path $PSScriptRoot 'release.json'), (Join-Path $root 'desktop/release-info.cjs'), (Join-Path $root 'desktop/sync-directory.cjs'), (Join-Path $root 'desktop/editor-menu.cjs'), (Join-Path $root 'desktop/douban.cjs'), (Join-Path $root 'desktop/library-sources.cjs') -Destination $app
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'titlebar.css'), (Join-Path $PSScriptRoot 'settings.js') -Destination $web

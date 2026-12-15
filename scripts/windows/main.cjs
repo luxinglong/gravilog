@@ -2,7 +2,7 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, s
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { fetchUpdate } = require('./release-info.cjs');
-const { registerSyncDirectory } = require('./sync-directory.cjs');
+const { registerSyncDirectory, guardDiaryClose } = require('./sync-directory.cjs');
 const { registerEditorMenu } = require('./editor-menu.cjs');
 const release = require('./release.json');
 
@@ -115,6 +115,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
+  guardDiaryClose(window, entry);
   window.once('ready-to-show', () => window.show());
   window.webContents.on('will-navigate', (event, url) => {
     if (url.startsWith(`${appHost}/`)) return;
@@ -156,7 +157,7 @@ if (!app.requestSingleInstanceLock()) {
     registerEditorMenu(entry);
     require('./douban.cjs').registerDouban(entry);
     require('./library-sources.cjs').registerLibrarySources(entry);
-    registerSyncDirectory(entry, app.getPath('userData'), { showPath: true });
+    registerSyncDirectory(entry, app.getPath('userData'), { windows: true });
     window = createWindow();
   });
   app.on('window-all-closed', () => app.quit());

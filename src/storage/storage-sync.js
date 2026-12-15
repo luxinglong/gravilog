@@ -9,6 +9,7 @@ async function ensureDirectoryDiaryHandle(create){
 }
 function setMountBusy(busy){
   const primary=document.getElementById('mountPrimary'),choose=document.getElementById('mountChoose');
+  committingSelection=busy;
   if(primary)primary.disabled=busy;
   if(choose)choose.disabled=busy;
   document.querySelectorAll('#mountConflict button,#mergeView button').forEach(btn=>btn.disabled=busy);
@@ -43,17 +44,22 @@ function updateEditorEditability(){
 function unlockEditor(){
   syncReady=true;
   mountConflict=null;
+  mergeEdited=false;
   setConflictActions(false);
   document.getElementById('mountGate').classList.add('hide');
   document.body.classList.remove('mounting');
   updateEditorEditability();
   updateStorStatus(fileWritable);
-  if(latestFileSnapshot)queueFileWrite();
+  for(const id of ['mergeLocal','mergeRemote','mergeEditor'])document.getElementById(id)?.replaceChildren();
   if(doc.isContentEditable)doc.focus();
   notifyTaskChange();
 }
 function rememberConflictBackup(local,remote){
   try{
+    if(local.doc.length+remote.doc.length>=500000){
+      localStorage.removeItem(CONFLICT_BACKUP_KEY);
+      return;
+    }
     const payload=JSON.stringify({local,remote,createdAt:new Date().toISOString()});
     if(payload.length<500000)localStorage.setItem(CONFLICT_BACKUP_KEY,payload);
     else localStorage.removeItem(CONFLICT_BACKUP_KEY);
@@ -90,13 +96,40 @@ function htmlBlocks(html){
   });
 }
 function matchedBlockIndexes(base,other){
-  const m=base.length,n=other.length,dp=Array.from({length:m+1},()=>Array(n+1).fill(0));
-  for(let i=m-1;i>=0;i--)for(let j=n-1;j>=0;j--)dp[i][j]=base[i].text&&base[i].text===other[j].text?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);
   const matched=new Set();
-  let i=0,j=0;
+  let i=0,j=0,m=base.length,n=other.length;
+  const equal=(a,b)=>base[a].text&&base[a].text===other[b].text;
+  while(i<m&&j<n&&equal(i,j)){matched.add(i++);j++}
+  while(i<m&&j<n&&equal(m-1,n-1)){matched.add(--m);n--}
+  if(i===m||j===n)return matched;
+  // Bound the exact diff to 4 MiB. For larger changes highlight conservatively
+  // with an ordered scan. This affects highlighting only, never the merged text.
+  if((m-i+1)*(n-j+1)>1000000){
+    const positions=new Map();
+    for(let k=n-1;k>=j;k--){
+      const text=other[k].text;
+      if(!text)continue;
+      if(!positions.has(text))positions.set(text,[]);
+      positions.get(text).push(k);
+    }
+    for(;i<m;i++){
+      const indexes=positions.get(base[i].text);
+      while(indexes?.length&&indexes.at(-1)<j)indexes.pop();
+      if(indexes?.length){matched.add(i);j=indexes.pop()+1}
+    }
+    return matched;
+  }
+  const width=n-j+1,dp=new Uint32Array((m-i+1)*width);
+  const startRow=i,startColumn=j;
+  const index=(a,b)=>(a-startRow)*width+(b-startColumn);
+  for(let a=m-1;a>=i;a--)for(let b=n-1;b>=j;b--){
+    const k=index(a,b);
+    dp[k]=equal(a,b)?dp[k+width+1]+1:Math.max(dp[k+width],dp[k+1]);
+  }
   while(i<m&&j<n){
-    if(base[i].text&&base[i].text===other[j].text){matched.add(i);i++;j++}
-    else if(dp[i+1][j]>=dp[i][j+1])i++;
+    const k=index(i,j);
+    if(equal(i,j)){matched.add(i++);j++}
+    else if(dp[k+width]>=dp[k+1])i++;
     else j++;
   }
   return matched;
@@ -167,6 +200,13 @@ async function confirmMergedConflict(){
   }
 }
 async function applyMountedSnapshot(snapshot,writeBack){
+  // The selected version supersedes the failed write, including its delayed callbacks.
+  editVersion++;
+  cancelDraftTimers();
+  clearTimeout(fileRetryTimer);
+  fileRetryTimer=null;
+  latestFileSnapshot=null;
+  pendingWritingChars.clear();
   try{localStorage.removeItem(CONFLICT_BACKUP_KEY)}catch(e){}
   snapshot=trySaveLocalSnapshot(snapshot);
   loadDiaryDocument(snapshot.doc);
@@ -178,10 +218,11 @@ async function applyMountedSnapshot(snapshot,writeBack){
   if(writeBack){
     setPendingSync(true);
     const wrote=await writeToHandle(snapshot);
-    if(!wrote){latestFileSnapshot=snapshot;return false}
+    if(!wrote)return false;
   }else{
     latestFileSnapshot=null;
-    if(directoryHandle?.nativeSync)await desktopDirectoryAPI.clearDraft(directoryHandle.id);
+    if(directoryHandle?.nativeSync)await clearRecoveryDraft(directoryHandle.id);
+    unsavedRecovery=null;
     rememberSyncedSnapshot(snapshot);
     setPendingSync(false);
   }
@@ -244,6 +285,10 @@ async function restoreNativeMount(){
   }
 }
 async function mountNativeLocation(link,{remember=false,initialize=false,protectLocal=false,copyExistingDiary=false}={}){
+  if(unsavedRecovery&&directoryHandle?.id!==link.id){
+    setMountMsg('恢复草稿尚未保存，请先重试原目录或导出当前日记。',true);
+    return false;
+  }
   pausedDirectorySave=null;
   lockEditorForSync();
   directoryHandle=nativeSyncDirectory(link);
@@ -255,7 +300,7 @@ async function mountNativeLocation(link,{remember=false,initialize=false,protect
   setMountMsg('');
   try{
     const recoveryDraft=await desktopDirectoryAPI.readDraft(link.id);
-    const local=recoveryDraft||getLocalSnapshot();
+    const local=unsavedRecovery||recoveryDraft||getLocalSnapshot();
     let remote;
     try{remote=await readFileSnapshot({reconcile:true})}
     catch(error){
@@ -274,8 +319,11 @@ async function mountNativeLocation(link,{remember=false,initialize=false,protect
       unlockEditor();
       return true;
     }
-    const conflict=different&&(recoveryDraft||hasPendingSync()||snapshotHasContent(local)&&
-      (protectLocal||snapshotChangedSinceBaseline(local,baseline)));
+    const hasContent=snapshotHasContent(local);
+    // A desktop pending marker alone is not a recoverable document.
+    const pending=hasPendingSync()&&(!usesDesktopDrafts()||local.savedAt||hasContent);
+    const conflict=different&&(unsavedRecovery||recoveryDraft||pending||
+      hasContent&&(protectLocal||snapshotChangedSinceBaseline(local,baseline)));
     if(conflict&&protectLocal)await desktopDirectoryAPI.saveDraft(link.id,local);
     if(remember)await desktopDirectoryAPI.remember(link.id);
     fileWritable=true;
@@ -393,7 +441,7 @@ function updateStorStatus(ok){
   if(cloudEl){
     if(fileWritePending)cloudEl.innerHTML=row('dot-wait','云端','保存中');
     else if(ok&&hasHandle&&pending)cloudEl.innerHTML=row('dot-wait','云端','待同步');
-    else if(ok&&hasHandle)cloudEl.innerHTML=row('dot-ok','云端','已同步');
+    else if(ok&&hasHandle)cloudEl.innerHTML=row('dot-ok','存储',usingDirectoryStorage()?'已写入目录':'已写入文件');
     else if(pending)cloudEl.innerHTML=row('dot-wait','云端','仅本地');
     else cloudEl.innerHTML=row('dot-no','云端','未保存');
   }
@@ -558,26 +606,95 @@ async function syncFromLinkedFile(){
     return false;
   }
 }
+let editVersion=0;
+let draftTail=Promise.resolve();
+let draftTarget=null;
+let unsavedRecovery=null;
+let committingSelection=false;
+let mergeEdited=false;
+document.getElementById('mergeEditor').addEventListener('input',()=>{mergeEdited=true});
+
+// Order saves and removals together. An older write must never erase a newer draft.
+function persistDesktopDraft(snapshot){
+  if(draftTarget===snapshot)return draftTail;
+  const id=directoryHandle.id;
+  draftTarget=snapshot;
+  draftTail=draftTail.then(async()=>{
+    try{
+      await desktopDirectoryAPI.saveDraft(id,snapshot);
+      unsavedRecovery=null;
+    }catch(error){
+      draftTarget=null;
+      unsavedRecovery=snapshot;
+      console.error('无法保存本地恢复草稿',error);
+      if(!localSaveErrorShown){
+        localSaveErrorShown=true;
+        alert('本地恢复草稿写入失败。请等待同步目录保存成功，或导出备份后再退出。');
+      }
+    }
+  });
+  return draftTail;
+}
+function clearRecoveryDraft(id){
+  draftTarget=null;
+  const result=draftTail.then(()=>desktopDirectoryAPI.clearDraft(id));
+  draftTail=result.catch(error=>console.error('无法清理已同步的本地草稿',error));
+  return result;
+}
+async function prepareDiaryClose(){
+  if(committingSelection&&mountConflict)return false;
+  if(!syncReady&&!fileWritePending&&!unsavedRecovery)return !mergeEdited;
+  document.body.inert=true;
+  let timeout,approved=false;
+  try{
+    flushEditorDraft();
+    const finished=await Promise.race([
+      (async()=>{
+        await fileWritePromise;
+        await draftTail;
+        return true;
+      })(),
+      new Promise(resolve=>{timeout=setTimeout(()=>resolve(false),15000)})
+    ]);
+    if(!finished||fileWritePending||unsavedRecovery||latestFileSnapshot||localSaveTimer||
+       (syncReady&&hasPendingSync()))return false;
+    approved=!mergeEdited;
+    return approved;
+  }finally{
+    clearTimeout(timeout);
+    if(!approved)document.body.inert=false;
+  }
+}
+
 function queueFileWrite(snapshot){
   if(snapshot)latestFileSnapshot=snapshot;
-  if(!syncReady)return;
+  if(!syncReady||!latestFileSnapshot)return;
+  clearTimeout(fileRetryTimer);
+  fileRetryTimer=null;
   if((!fileHandle&&!directoryHandle)||!fileWritable){setPendingSync(true);return}
   setPendingSync(true);
-  if(fileWritePending){updateStorStatus(fileWritable);return}
+  if(fileWritePending){
+    // The previous directory write may be blocked by a cloud drive. Do not
+    // make the recovery file wait behind it.
+    if(usesDesktopDrafts())persistDesktopDraft(latestFileSnapshot);
+    updateStorStatus(fileWritable);
+    return;
+  }
   fileWritePending=true;
   updateStorStatus(fileWritable);
   fileWritePromise=fileWritePromise.then(drainFileWrites).finally(()=>{
     fileWritePending=false;
     updateStorStatus(fileWritable);
-    if(latestFileSnapshot&&syncReady&&(fileHandle||directoryHandle)&&fileWritable)queueFileWrite();
+    if(!fileRetryTimer&&latestFileSnapshot&&syncReady&&(fileHandle||directoryHandle)&&fileWritable)queueFileWrite();
   });
 }
 async function drainFileWrites(){
-  while(latestFileSnapshot&&(fileHandle||directoryHandle)&&fileWritable){
+  while(syncReady&&latestFileSnapshot&&(fileHandle||directoryHandle)&&fileWritable){
     const snapshot=latestFileSnapshot;
     latestFileSnapshot=null;
     const ok=await writeToHandle(snapshot);
     if(!ok){
+      if(!syncReady)break;
       latestFileSnapshot??=snapshot;
       scheduleFileRetry();
       break;
@@ -587,40 +704,52 @@ async function drainFileWrites(){
 function scheduleFileRetry(){
   clearTimeout(fileRetryTimer);
   if(!syncReady||(!fileHandle&&!directoryHandle)||!fileWritable)return;
-  fileRetryTimer=setTimeout(()=>queueFileWrite(),2000);
+  fileRetryTimer=setTimeout(()=>{fileRetryTimer=null;queueFileWrite()},2000);
 }
 async function writeToHandle(snapshot,{retrySave=true}={}){
   if(!fileHandle&&!directoryHandle){setPendingSync(true);return false}
   try{
+    const version=editVersion;
+    const current=()=>version===editVersion&&!latestFileSnapshot&&!localSaveTimer;
     const ok=fileWritable||await verifyHandle(false);
     if(!ok){updateStorStatus(false);return false}
     const target=snapshot||getLocalSnapshot();
+    if(usesDesktopDrafts())await persistDesktopDraft(target);
     if(directoryHandle?.nativeSync&&desktopDirectoryAPI.beforeWrite){
       await desktopDirectoryAPI.beforeWrite(directoryHandle.id,target);
     }
     if(usingDirectoryStorage())await writeSnapshotToDirectoryHandle(directoryHandle,target);
     else await writeSnapshotToHandle(fileHandle,target);
-    if(directoryHandle?.nativeSync){
-      try{await desktopDirectoryAPI.clearDraft(directoryHandle.id)}
-      catch(error){console.error('无法清理已同步的本地草稿',error)}
+    if(current()&&directoryHandle?.nativeSync){
+      unsavedRecovery=null;
+      try{await clearRecoveryDraft(directoryHandle.id)}
+      catch(error){
+        // A stale recovery file must not win on the next launch.
+        if(usesDesktopDrafts())throw error;
+      }
     }
-    rememberSyncedSnapshot(target);
-    setPendingSync(false);
+    if(current()){
+      rememberSyncedSnapshot(target);
+      setPendingSync(false);
+    }
     updateStorStatus(true);
     clearTimeout(fileRetryTimer);
     return true;
   }catch(e){
     console.error('写入失败',e);
     if(directoryHandle?.nativeSync){
+      if(localSaveTimer)saveLocalDraft(true,{normalize:false});
+      cancelDraftTimers();
+      const draft=latestFileSnapshot||snapshot||getLocalSnapshot();
+      latestFileSnapshot=null;
       lockEditorForSync();
       setPendingSync(true);
-      const draft=latestFileSnapshot||snapshot||getLocalSnapshot();
       pausedDirectorySave=null;
-      let draftSaved=false;
-      try{
-        await desktopDirectoryAPI.saveDraft(directoryHandle.id,draft);
-        draftSaved=true;
-      }catch(error){console.error('无法保存本地恢复草稿',error)}
+      if(usesDesktopDrafts())await persistDesktopDraft(draft);
+      else{
+        try{await desktopDirectoryAPI.saveDraft(directoryHandle.id,draft)}
+        catch(error){console.error('无法保存本地恢复草稿',error)}
+      }
       if(e.name==='DiaryRevisionChanged'){
         try{
           showMountConflict(draft,await readFileSnapshot({reconcile:true}));
@@ -629,6 +758,7 @@ async function writeToHandle(snapshot,{retrySave=true}={}){
       }
       fileWritable=false;
       updateStorStatus(false);
+      const draftSaved=!unsavedRecovery;
       if(desktopDirectoryAPI.retrySave){
         if(retrySave&&!mountConflict&&e.name!=='DiaryRevisionChanged'){
           pausedDirectorySave={directory:directoryHandle,snapshot:draft};
@@ -644,7 +774,6 @@ async function writeToHandle(snapshot,{retrySave=true}={}){
     if(e&&['NotAllowedError','SecurityError'].includes(e.name))fileWritable=false;
     setPendingSync(true);
     updateStorStatus(fileWritable);
-    scheduleFileRetry();
     return false;
   }
 }

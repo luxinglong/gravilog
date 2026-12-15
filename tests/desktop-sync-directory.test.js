@@ -91,3 +91,37 @@ test.each([false, true])('Windows retries a locked diary without overwriting a c
     await fs.rm(directory, { recursive: true, force: true });
   }
 });
+
+test('keeps drafts across restarts and revalidates unchanged resources before skipping writes', async () => {
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'gravilog-profile-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gravilog-sync-'));
+  try {
+    const api = await setupDesktop(profile, directory);
+    const { id } = await api('choose');
+    await api('remember', id);
+    const draft = { doc: '<p>未同步日记</p>', stats: { '2026-12-15': 5 } };
+    await api('recovery', id, draft);
+    const restarted = await setupDesktop(profile, directory);
+    const link = await restarted('restore');
+    expect(await restarted('recovery', link.id)).toEqual(draft);
+    await restarted('recovery', link.id, null);
+    expect(await restarted('recovery', link.id)).toBeNull();
+
+    const relative = 'resources/canvas_1-aabb/preview.png';
+    const file = path.join(directory, relative);
+    const check = () => restarted('resources', link.id, [relative]);
+    expect(await check()).toEqual([]);
+    const data = Buffer.from('preview');
+    await restarted('write', link.id, relative, data, null);
+    expect(await check()).toEqual([relative]);
+    await fs.writeFile(file, 'other content');
+    expect(await check()).toEqual([]);
+    await restarted('write', link.id, relative, data, null);
+    expect(await fs.readFile(file, 'utf8')).toBe('preview');
+    await fs.unlink(file);
+    expect(await check()).toEqual([]);
+  } finally {
+    await fs.rm(profile, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});

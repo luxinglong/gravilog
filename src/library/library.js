@@ -108,7 +108,9 @@ const diaryLibrary = (() => {
       }
     });
   }
+  let metadataCache = null;
   function load() {
+    metadataCache = null;
     selected = null;
     collection = new Map();
     doc.querySelectorAll(':scope > template[data-library-book]').forEach(record => {
@@ -123,7 +125,7 @@ const diaryLibrary = (() => {
     if (shelf.open) draw();
   }
   function metadata() {
-    return Array.from(collection.values(), b => {
+    return metadataCache ??= Array.from(collection.values(), b => {
       const record = element('template');
       record.dataset.blockId = 'book_' + b.id;
       record.dataset.libraryBook = JSON.stringify(b);
@@ -134,6 +136,7 @@ const diaryLibrary = (() => {
     if (!taskCanEdit()) return false;
     pushUndo();
     action();
+    metadataCache = null;
     pushUndo();
     save();
     draw();

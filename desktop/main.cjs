@@ -2,7 +2,7 @@ const { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, shell }
 const { mkdirSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { registerSyncDirectory } = require('./sync-directory.cjs');
+const { registerSyncDirectory, guardDiaryClose } = require('./sync-directory.cjs');
 const { registerUpdate } = require('./update.cjs');
 const releaseNotes = require('./release-notes.json');
 const { registerEditorMenu } = require('./editor-menu.cjs');
@@ -64,6 +64,7 @@ function showWindow() {
     },
   });
 
+  guardDiaryClose(window, entry);
   window.once('ready-to-show', () => window.show());
   window.on('page-title-updated', (event) => event.preventDefault());
   window.webContents.on('will-navigate', (event) => event.preventDefault());

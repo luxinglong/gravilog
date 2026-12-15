@@ -89,7 +89,6 @@ loadDiaryDocument(localStorage.getItem(STORAGE_KEY));
 doc.setAttribute('contenteditable','false');
 document.body.classList.add('mounting');
 const docWrap=document.getElementById('docWrap');
-let lastWritingLen=0;
 let gravityRaf=0,gravityMotion=0,gravityDir=1,gravityLast=0,gravityVelocity=0,gravityScrollRaf=0,gravityScrollLast=0;
 const TYPOGRAPHY_STYLE_PROPS=['font','font-family','font-size','line-height'];
 const INDENT_STYLE_PROPS=['margin-left','padding-left','text-indent'];
@@ -204,37 +203,89 @@ removeDateRailArtifacts();
 queueGravityUI();
 
 // ===== Undo / Redo =====
-const MAX_UNDO=80;
-let undoStack=[],redoStack=[],undoPaused=false;
+// Snapshots retain shared blocks, never a second joined copy of the document.
+// Count UTF-16 payloads and reference arrays conservatively. Keep the current
+// state and one undo even when a single imported block exceeds the budget.
+const MAX_UNDO=80,UNDO_BYTES=32*1024*1024;
+let undoStack=[],redoStack=[],undoPaused=false,historyBytes=0,undoPending=false;
+const historyBlocks=new WeakMap();
+function invalidateBlocks(records){
+  for(const record of records){
+    if(record.target===doc){
+      for(const node of record.addedNodes)historyBlocks.delete(node);
+      continue;
+    }
+    let block=record.target;
+    while(block.parentNode&&block.parentNode!==doc)block=block.parentNode;
+    historyBlocks.delete(block);
+  }
+}
+const historyObserver=new MutationObserver(invalidateBlocks);
+historyObserver.observe(doc,{subtree:true,childList:true,characterData:true,attributes:true});
 function undoEscapeHTML(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function ensureEditorBlockId(el){
   if(!el.dataset.blockId)el.dataset.blockId='blk_'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
   return el.dataset.blockId;
 }
-function captureSnapshot(){
-  refreshTaskSources();
-  const blocks=Array.from(doc.childNodes).filter(node=>node.nodeType!==3||node.textContent.trim()).map((node,index)=>{
-    if(node.nodeType===1)return {id:ensureEditorBlockId(node),html:editorSnapshotElement(node).outerHTML};
-    return {id:'text_'+index,html:undoEscapeHTML(node.textContent||'')};
-  });
-  return {blocks,html:diaryHTMLWithTasks(blocks.map(block=>block.html).join(''))};
+function sharedBlock(html,prior){
+  return prior?.html===html?prior:{html,refs:0};
 }
-function snapshotHTML(snapshot){return typeof snapshot==='string'?snapshot:snapshot&&snapshot.html||''}
+function captureSnapshot(previous){
+  refreshTaskSources();
+  invalidateBlocks(historyObserver.takeRecords());
+  const blocks=[];
+  for(let node=doc.firstChild;node;node=node.nextSibling){
+    let block=historyBlocks.get(node);
+    if(!block){
+      if(node.nodeType===1)ensureEditorBlockId(node);
+      const html=node.nodeType===1?editorSnapshotElement(node).outerHTML:undoEscapeHTML(node.textContent);
+      block=sharedBlock(html,previous?.[blocks.length]);
+      historyBlocks.set(node,block);
+    }
+    blocks.push(block);
+  }
+  // Assigning missing block IDs above was synchronous and is already reflected
+  // in the cached HTML. Do not invalidate those blocks on the next keystroke.
+  historyObserver.takeRecords();
+  // Metadata is not part of the editable DOM.
+  blocks.push(sharedBlock(diaryHTMLWithTasks(''),previous?.at(-1)));
+  return blocks;
+}
+function snapshotHTML(snapshot){return snapshot.map(block=>block.html).join('')}
+function accountHistory(blocks,change){
+  historyBytes+=change*blocks.length*8;
+  for(const block of blocks){
+    block.refs+=change;
+    if(block.refs===(change>0?1:0))historyBytes+=change*(64+block.html.length*2);
+  }
+}
+function trimHistory(){
+  while(undoStack.length>MAX_UNDO||(historyBytes>UNDO_BYTES&&undoStack.length>2)){
+    accountHistory(undoStack.shift(),-1);
+  }
+}
 function pushUndo(){
   if(undoPaused)return;
-  const snap=captureSnapshot();
-  if(undoStack.length>0&&snapshotHTML(undoStack[undoStack.length-1])===snap.html)return;
-  undoStack.push(snap);
-  if(undoStack.length>MAX_UNDO)undoStack.shift();
+  undoPending=false;
+  const previous=undoStack.at(-1);
+  const blocks=captureSnapshot(previous);
+  if(previous?.length===blocks.length&&blocks.every((block,i)=>block===previous[i]))return previous;
+  for(const snapshot of redoStack)accountHistory(snapshot,-1);
   redoStack=[];
+  accountHistory(blocks,1);
+  undoStack.push(blocks);
+  trimHistory();
   updateUndoRedoBtns();
+  return blocks;
 }
 function doUndo(){
+  if(undoPending)pushUndo();
   if(undoStack.length<=1)return;
   redoStack.push(undoStack.pop());
   restoreUndoSnapshot();
 }
 function doRedo(){
+  if(undoPending)pushUndo();
   if(!redoStack.length)return;
   undoStack.push(redoStack.pop());
   restoreUndoSnapshot();
@@ -242,11 +293,17 @@ function doRedo(){
 function restoreUndoSnapshot(){
   const index=undoStack.length-1;
   undoPaused=true;
-  loadDiaryDocument(snapshotHTML(undoStack[index]),{fromHistory:true});
-  resetWritingBaseline();
-  renderAllContent();
-  undoStack[index]=captureSnapshot();
-  undoPaused=false;
+  try{
+    const previous=undoStack[index];
+    loadDiaryDocument(snapshotHTML(previous),{fromHistory:true});
+    resetWritingBaseline();
+    renderAllContent();
+    const restored=captureSnapshot(previous);
+    accountHistory(previous,-1);
+    accountHistory(restored,1);
+    undoStack[index]=restored;
+    trimHistory();
+  }finally{undoPaused=false}
   save();updateUndoRedoBtns();
 }
 function updateUndoRedoBtns(){
@@ -254,20 +311,15 @@ function updateUndoRedoBtns(){
   document.getElementById('redoBtn').disabled=redoStack.length===0;
 }
 function resetUndoHistory(){
-  clearTimeout(undoTimer);
-  undoPaused=true;
+  for(const snapshot of [...undoStack,...redoStack])accountHistory(snapshot,-1);
   undoStack=[];
   redoStack=[];
-  undoPaused=false;
   pushUndo();
 }
-// Capture initial state
 pushUndo();
-// Push snapshot on input and after save-triggering actions
-doc.addEventListener('input',()=>{clearTimeout(undoTimer);undoTimer=setTimeout(pushUndo,400)});
-let undoTimer=null;
 // Keyboard shortcuts
 doc.addEventListener('keydown',function(e){
+  if(e.isComposing)return;
   if((e.ctrlKey||e.metaKey)&&e.key==='z'&&!e.shiftKey){e.preventDefault();doUndo();return}
   if((e.ctrlKey||e.metaKey)&&(e.key==='y'||(e.key==='z'&&e.shiftKey))){e.preventDefault();doRedo();return}
 });

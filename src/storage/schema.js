@@ -199,7 +199,13 @@ function htmlBlockFromElement(el,assets,savedAt){
   };
 }
 
-function snapshotToBlocksAndAssets(html,savedAt){
+// Keep this optimization out of the V1 draft, IPC and V2 file formats.
+// Only the exact immutable HTML that produced these blocks may reuse them.
+const snapshotBlocks=new WeakMap();
+function rememberSnapshotBlocks(snapshot,blocks){
+  snapshotBlocks.set(snapshot,{doc:snapshot.doc,blocks});
+}
+function snapshotToBlocksAndAssets(html,savedAt,history){
   const assets={};
   if(typeof document==='undefined'){
     return {
@@ -208,9 +214,8 @@ function snapshotToBlocksAndAssets(html,savedAt){
     };
   }
   const tpl=document.createElement('template');
-  tpl.innerHTML=html||'';
   const blocks=[];
-  Array.from(tpl.content.childNodes).forEach(node=>{
+  function appendNode(node){
     if(node.nodeType===3&&!node.textContent.trim())return;
     if(node.nodeType!==1){
       blocks.push({id:'blk_'+Math.random().toString(36).slice(2,10),type:'html',html:schemaEscapeHTML(node.textContent||''),createdAt:savedAt,updatedAt:savedAt});
@@ -219,7 +224,23 @@ function snapshotToBlocksAndAssets(html,savedAt){
     if(node.tagName==='IMG')blocks.push(imageBlockFromElement(node,assets,savedAt));
     else if(node.tagName==='PRE')blocks.push(codeBlockFromElement(node,savedAt));
     else blocks.push(htmlBlockFromElement(node,assets,savedAt));
-  });
+  }
+  function parse(fragment){
+    tpl.innerHTML=fragment;
+    tpl.content.childNodes.forEach(appendNode);
+  }
+  if(history){
+    for(const block of history){
+      const source=block.html;
+      if(!source)continue;
+      // Already serialized by the editor. Images, code, raw text and grouped
+      // task/library metadata still need the original extraction pipeline.
+      if(/^<(p|h[1-6]|div|ul|ol|blockquote|table)(?:\s|>)/i.test(source)&&!/<img\b/i.test(source)){
+        blocks.push({id:'blk_'+Math.random().toString(36).slice(2,10),
+          type:/^<table\b/i.test(source)?'table':'html',html:source,createdAt:savedAt,updatedAt:savedAt});
+      }else parse(source);
+    }
+  }else parse(html||'');
   return {
     blocks:blocks.length?blocks:(html?[{id:'legacy_001',type:'legacy-html',html,createdAt:savedAt,updatedAt:savedAt}]:[]),
     assets
@@ -272,7 +293,8 @@ function snapshotToV2(snapshot){
   }
   const v1=normalizeSnapshot(snapshot);
   const savedAt=snapshotSavedAt(v1);
-  const structured=snapshotToBlocksAndAssets(v1.doc,savedAt);
+  const cached=snapshotBlocks.get(snapshot);
+  const structured=snapshotToBlocksAndAssets(v1.doc,savedAt,cached?.doc===v1.doc?cached.blocks:null);
   return {
     version:SNAPSHOT_VERSION_V2,
     blocks:structured.blocks,

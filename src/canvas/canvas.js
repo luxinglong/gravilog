@@ -21,16 +21,30 @@ function decodeCanvasScene(value) {
   }
 }
 
-function ensureCanvasRuntime() {
-  if (!window.GravilogExcalidraw || !window.GravilogExcalidraw.open) {
-    alert('Canvas is still loading. Please try again in a moment.');
-    return false;
+let loadingCanvas = false;
+async function openCanvasEditor(img) {
+  if (loadingCanvas) return;
+  if (!window.GravilogExcalidraw?.open) {
+    loadingCanvas = true;
+    rememberEditorSelection();
+    try {
+      await new Promise((resolve,reject) => {
+        const script = document.createElement('script');
+        script.src = './src/canvas/excalidraw.bundle.js?v=20260528-excalidraw';
+        script.onload = resolve;
+        script.onerror = reject;
+        document.head.append(script);
+      });
+      if (!window.GravilogExcalidraw?.open) throw new Error('Missing canvas runtime');
+    } catch (error) {
+      console.error('画布加载失败',error);
+      alert('画布加载失败，请重试。');
+      return;
+    } finally {
+      loadingCanvas = false;
+    }
   }
-  return true;
-}
-
-function openCanvasEditor(img) {
-  if (!ensureCanvasRuntime()) return;
+  if (!doc.isContentEditable || (img && !doc.contains(img))) return;
   const overlay = document.getElementById('canvasOverlay');
   const mount = document.getElementById('canvasMount');
   if (!overlay || !mount) return;

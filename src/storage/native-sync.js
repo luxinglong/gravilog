@@ -8,6 +8,8 @@ function nativeSyncDirectory({id,name,displayPath}){
   }
   const directory=(prefix='')=>({
     id,name,displayPath,kind:'directory',nativeSync:true,
+    unchangedResources:desktopDirectoryAPI.unchangedResources
+      ?paths=>desktopDirectoryAPI.unchangedResources(id,paths):null,
     async hasExternalChange(){return (await desktopDirectoryAPI.revision(id))!==revision},
     async getDirectoryHandle(child){return directory(prefix+child+'/')},
     async getFileHandle(child,{create=false}={}){
@@ -24,7 +26,7 @@ function nativeSyncDirectory({id,name,displayPath}){
         async createWritable(){
           let data;
           return {
-            async write(value){data=new Uint8Array(await new Blob([value]).arrayBuffer())},
+            async write(value){data=typeof value==='string'?new TextEncoder().encode(value):new Uint8Array(await value.arrayBuffer())},
             async close(){
               const written=checked(await desktopDirectoryAPI.write(id,file,data,revision));
               if(written.changed)throw new DOMException('The diary changed on disk','DiaryRevisionChanged');

@@ -419,12 +419,25 @@ function toggleFoldSelection(){
 }
 
 // ===== Auto-save =====
-doc.addEventListener('input',e=>{
-  const activeCode=getCursorCode();
-  trackDailyWriting();
+let activeRenderTimer=null;
+function scheduleActiveRender(){
+  clearTimeout(activeRenderTimer);
+  activeRenderTimer=setTimeout(()=>{
+    autoRenderCheck();
+    renderActiveEditorBlock();
+  },0);
+}
+function scheduleEditorSave(){
+  undoPending=true;
   scheduleLocalDraftSave();
   clearTimeout(saveTimer);
   saveTimer=setTimeout(()=>{saveTimer=null;queueFileWrite(latestFileSnapshot)},FILE_WRITE_DELAY);
+}
+doc.addEventListener('input',e=>{
+  trackDailyWriting(e);
+  scheduleEditorSave();
+  if(e.isComposing||composingStats)return;
+  const activeCode=getCursorCode();
   if(activeTex&&texSelection(activeTex.el))return;
   if(activeCode){
     if(isDeleteInput(e)&&plainTextFromCode(activeCode)===''){
@@ -443,8 +456,7 @@ doc.addEventListener('input',e=>{
     return;
   }
   // Trigger auto-render checks (also handles markdown shortcuts like ```python)
-  setTimeout(()=>{autoRenderCheck()},0);
-  setTimeout(()=>{renderActiveEditorBlock()},0);
+  scheduleActiveRender();
   // Real-time syntax highlighting in code blocks
   highlightCodeBlock();
   queueGravityUI();
@@ -459,6 +471,7 @@ doc.addEventListener('click',e=>{
 });
 doc.addEventListener('blur',flushEditorDraft);
 doc.addEventListener('keydown',function(e){
+  if(e.isComposing||composingStats)return;
   if(isFoldedBlock(e.target)&&(e.key==='Enter'||e.key===' ')){
     e.preventDefault();
     setBlocksFolded([e.target],false);
@@ -476,11 +489,19 @@ doc.addEventListener('keydown',function(e){
   if(e.key==='Enter'){handleMdEnter(e)}
   if(e.key==='Tab'){handleTab(e)}
 });
+function cancelDraftTimers(){
+  clearTimeout(saveTimer);
+  clearTimeout(localSaveTimer);
+  clearTimeout(maxDraftTimer);
+  clearTimeout(activeRenderTimer);
+  saveTimer=localSaveTimer=maxDraftTimer=null;
+}
 function flushEditorDraft(){
   if(!syncReady||(!saveTimer&&!localSaveTimer&&!latestFileSnapshot))return;
-  clearTimeout(saveTimer);
-  saveTimer=null;
-  save();
+  if(latestFileSnapshot&&!localSaveTimer&&!undoPending){
+    cancelDraftTimers();
+    queueFileWrite(latestFileSnapshot);
+  }else save();
 }
 window.addEventListener('beforeunload',flushEditorDraft);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushEditorDraft()});
@@ -520,50 +541,75 @@ function syncTodoCheckboxState(root=doc){
 }
 
 function save(){
-  clearTimeout(saveTimer);
-  saveTimer=null;
-  clearTimeout(localSaveTimer);
-  localSaveTimer=null;
+  cancelDraftTimers();
   const snapshot=saveLocalDraft(true);
   renderCal();
   queueFileWrite(snapshot);
 }
+let maxDraftTimer=null;
+function captureLocalDraft(){
+  clearTimeout(localSaveTimer);
+  clearTimeout(maxDraftTimer);
+  localSaveTimer=maxDraftTimer=null;
+  const snapshot=saveLocalDraft(true,{normalize:false});
+  if(usesDesktopDrafts())persistDesktopDraft(snapshot);
+  renderCal();
+}
 function scheduleLocalDraftSave(){
+  editVersion++;
   setPendingSync(true);
   clearTimeout(localSaveTimer);
-  localSaveTimer=setTimeout(()=>{
-    localSaveTimer=null;
-    latestFileSnapshot=saveLocalDraft(true,{normalize:false});
-    renderCal();
-  },LOCAL_SAVE_DELAY);
+  localSaveTimer=setTimeout(captureLocalDraft,LOCAL_SAVE_DELAY);
+  if(!maxDraftTimer)maxDraftTimer=setTimeout(captureLocalDraft,3000);
 }
 function saveLocalDraft(pending,options={}){
   markDate();
   flushDailyWriting();
   if(options.normalize!==false)normalizeEditorTypography(doc);
   syncTodoCheckboxState(doc);
-  refreshTaskSources();
-  const snapshot={doc:editorSnapshotHTML(),dates:getDates(),stats:getStats(),todos:getTodos(),savedAt:new Date().toISOString()};
-  try{
-    trySaveLocalSnapshot(snapshot);
-  }catch(e){
-    console.error('本地保存失败',e);
-    if(!localSaveErrorShown){
-      localSaveErrorShown=true;
-      alert('本地缓存空间不足，图片可能太大。Gravilog 会继续尝试写入云文档，请等右侧显示“已保存到云文档”后再刷新。');
-    }
+  const history=undoPending&&!composingStats?pushUndo():null;
+  if(!history)refreshTaskSources();
+  const snapshot={doc:history?snapshotHTML(history):editorSnapshotHTML(),dates:getDates(),stats:getStats(),todos:getTodos(),savedAt:new Date().toISOString()};
+  if(history)rememberSnapshotBlocks(snapshot,history);
+  trySaveLocalSnapshot(snapshot);
+  if(cacheWriteFailed&&!usesDesktopDrafts()&&!localSaveErrorShown){
+    localSaveErrorShown=true;
+    alert('本地缓存空间不足，当前修改尚未保存在本机。请等待文件写入完成或导出备份。');
   }
   if(pending)setPendingSync(true);
   latestFileSnapshot=snapshot;
   return snapshot;
 }
 function markDate(){const d=getDates();const t=todayStr();if(!d.includes(t)){d.push(t);saveDates(d)}}
-function writingLength(){return (doc.innerText||'').replace(/\s+/g,'').replace(/\u200b/g,'').length}
-function resetWritingBaseline(){lastWritingLen=writingLength()}
-function trackDailyWriting(){
-  const len=writingLength();
-  const delta=len-lastWritingLen;
-  lastWritingLen=len;
+let replacedChars=0,composingStats=false;
+function writtenChars(text){return (text||'').replace(/[\s\u200b]+/g,'').length}
+function resetWritingBaseline(){replacedChars=0;composingStats=false}
+function selectedWritingChars(){
+  const selection=window.getSelection();
+  return selection.isCollapsed?0:writtenChars(selection.toString());
+}
+doc.addEventListener('beforeinput',event=>{
+  if(composingStats||event.isComposing)return;
+  replacedChars=event.inputType.startsWith('insert')?selectedWritingChars():0;
+});
+doc.addEventListener('compositionstart',()=>{
+  clearTimeout(activeRenderTimer);
+  composingStats=true;
+  replacedChars=selectedWritingChars();
+});
+doc.addEventListener('compositionend',event=>{
+  composingStats=false;
+  trackDailyWriting(event);
+  scheduleEditorSave();
+  const code=getCursorCode();
+  if(code)updateCodeHighlightLayer(code,plainTextFromCode(code));
+  else scheduleActiveRender();
+});
+function trackDailyWriting(event){
+  if(event.isComposing||composingStats)return;
+  const incoming=event.data??event.dataTransfer?.getData('text/plain');
+  const delta=writtenChars(incoming)-replacedChars;
+  replacedChars=0;
   if(delta>0){
     const date=todayStr();
     pendingWritingChars.set(date,(pendingWritingChars.get(date)||0)+delta);
@@ -1234,8 +1280,7 @@ function handleTab(e){
   if(code){
     e.preventDefault();
     e.shiftKey?outdentCodeSelection(code):indentCodeSelection(code);
-    clearTimeout(saveTimer);
-    saveTimer=setTimeout(()=>{save()},FILE_WRITE_DELAY);
+    scheduleEditorSave();
     return;
   }
   changeListLevel(e);
@@ -1384,8 +1429,7 @@ function handleCodeEnter(e){
   const next=text.slice(0,sel.start)+insert+text.slice(sel.end);
   const nextOffset=sel.start+insert.length;
   setCodeTextPlain(code,next,nextOffset,nextOffset,false);
-  clearTimeout(saveTimer);
-  saveTimer=setTimeout(()=>{save()},FILE_WRITE_DELAY);
+  scheduleEditorSave();
   return true;
 }
 

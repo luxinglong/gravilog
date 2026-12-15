@@ -18,12 +18,12 @@ function createContext({ failWrites = false } = {}) {
     JSON,
     console,
     localStorage: {
-      getItem: key => (data.has(key) ? data.get(key) : null),
+      getItem: (key) => (data.has(key) ? data.get(key) : null),
       setItem: (key, value) => {
         if (failWrites) throw new Error('quota exceeded');
         data.set(key, String(value));
       },
-      removeItem: key => data.delete(key),
+      removeItem: (key) => data.delete(key),
     },
     updateStorStatus: () => {},
     fileWritable: false,
@@ -36,7 +36,7 @@ function createContext({ failWrites = false } = {}) {
       fs.readFileSync(localStorePath, 'utf8'),
     ].join('\n'),
     context,
-    { filename: localStorePath }
+    { filename: localStorePath },
   );
   return { context, data };
 }
@@ -94,4 +94,14 @@ test('pending marker writes do not throw when browser storage is full', () => {
 
   expect(() => context.setPendingSync(true)).not.toThrow();
   expect(() => context.setPendingSync(false)).not.toThrow();
+});
+
+test('quota failure preserves the previous persistent copy and returns the new in-memory draft', () => {
+  const { context, data } = createContext({ failWrites: true });
+  data.set('diary_doc', '<p>before</p>');
+  context.trySaveLocalSnapshot({ doc: '<p>after</p>' });
+  expect(data.get('diary_doc')).toBe('<p>before</p>');
+  expect(context.getLocalSnapshot().doc).toBe('<p>after</p>');
+  context.setPendingSync(true);
+  expect(context.hasPendingSync()).toBe(true);
 });

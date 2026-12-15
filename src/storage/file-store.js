@@ -68,6 +68,7 @@ function fileStoreDataURLToBlob(data){
   const payload=data.slice(separator+1);
   const type=header.replace(/;base64$/i,'');
   if(type!==header){
+    if(Uint8Array.fromBase64)return new Blob([Uint8Array.fromBase64(decodeURIComponent(payload))],{type});
     const decoded=atob(decodeURIComponent(payload));
     return new Blob([Uint8Array.from(decoded,character=>character.charCodeAt(0))],{type});
   }
@@ -115,9 +116,10 @@ async function writeSnapshotToDirectoryHandle(handle,snapshot){
 
 async function hydrateDirectorySnapshotAssets(raw,handle,strict=false){
   if(!raw||raw.version!==SNAPSHOT_VERSION_V2||!raw.assets)return raw;
-  const out=JSON.parse(JSON.stringify(raw));
-  for(const [id,asset] of Object.entries(out.assets||{})){
-    if(!asset||asset.type!=='excalidraw')continue;
+  const out={...raw,assets:{...raw.assets}};
+  for(const [id,source] of Object.entries(out.assets)){
+    if(source?.type!=='excalidraw')continue;
+    const asset=out.assets[id]={...source};
     try{
       if(!asset.data&&asset.preview)asset.data=await fileStoreReadDataURL(handle,asset.preview);
       if(typeof asset.scene==='string')asset.scene=JSON.parse(await fileStoreReadText(handle,asset.scene));
@@ -133,21 +135,28 @@ async function hydrateDirectorySnapshotAssets(raw,handle,strict=false){
 }
 
 async function externalizeDirectorySnapshotAssets(snapshot,handle){
-  const out=JSON.parse(JSON.stringify(snapshot||createEmptySnapshot()));
-  if(!out.assets||typeof out.assets!=='object')return out;
-  for(const [id,asset] of Object.entries(out.assets)){
-    if(!asset||asset.type!=='excalidraw')continue;
+  if(!snapshot?.assets)return snapshot||createEmptySnapshot();
+  const out={...snapshot,assets:{...snapshot.assets}};
+  const resources=[];
+  for(const [id,source] of Object.entries(snapshot.assets)){
+    if(source?.type!=='excalidraw')continue;
+    const asset=out.assets[id]={...source};
     const baseFolder=canvasAssetFolderName(id);
     const folder=handle.nativeSync?await handle.canvasResourceFolder(baseFolder,asset):baseFolder;
     const base='resources/'+folder;
     const previewPath=base+'/preview.png';
     const scenePath=base+'/scene.excalidraw.json';
+    resources.push({asset,previewPath,scenePath});
+  }
+  const paths=resources.flatMap(({previewPath,scenePath})=>[previewPath,scenePath]);
+  const known=new Set(paths.length&&handle.unchangedResources?await handle.unchangedResources(paths):[]);
+  for(const {asset,previewPath,scenePath} of resources){
     try{
-      if(asset.data&&/^data:image\//i.test(asset.data)){
+      if(!known.has(previewPath)&&asset.data&&/^data:image\//i.test(asset.data)){
         const previewFile=await fileStoreGetFileByPath(handle,previewPath,true);
         await fileStoreWriteBlob(previewFile,fileStoreDataURLToBlob(asset.data));
       }
-      if(asset.scene&&typeof asset.scene==='object'){
+      if(!known.has(scenePath)&&asset.scene&&typeof asset.scene==='object'){
         const sceneFile=await fileStoreGetFileByPath(handle,scenePath,true);
         await fileStoreWriteText(sceneFile,JSON.stringify(asset.scene,null,2));
       }
@@ -156,7 +165,7 @@ async function externalizeDirectorySnapshotAssets(snapshot,handle){
       delete asset.data;
     }catch(e){
       if(handle.nativeSync)throw e;
-      console.warn('Failed to externalize canvas resource',id,e);
+      console.warn('Failed to externalize canvas resource',previewPath,e);
     }
   }
   return out;

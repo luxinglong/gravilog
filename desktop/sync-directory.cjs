@@ -1,4 +1,4 @@
-const { BrowserWindow, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const { createHash, randomUUID } = require('node:crypto');
 const { constants } = require('node:fs');
 const fs = require('node:fs/promises');
@@ -161,6 +161,7 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
     const record = selectedLink(id);
     const { root, dev, ino } = record;
     await atomicWrite(settings, JSON.stringify({ root, dev, ino }));
+    resourceStamps.clear();
     linked = record;
     if (candidate?.id === id) candidate = null;
   });
@@ -187,6 +188,34 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
     return { data, revision: relative === 'diary.json' ? revision(data) : undefined };
   });
 
+  // Only reuse resources verified by a previous write in this session.
+  // Recheck file identity and timestamps so removed or changed files are repaired.
+  const resourceStamps = new Map();
+  async function resourceStamp(file) {
+    const stat = await withRetry(() => fs.lstat(file, { bigint: true }));
+    if (!stat.isFile()) throw new Error('Expected a regular diary resource');
+    return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+  }
+  handle('resources', async (_event, id, paths) => {
+    const root = await activeRoot(id);
+    const unchanged = [];
+    const active = new Set(paths.map(relative => path.join(root, relative)));
+    for (const key of resourceStamps.keys()) {
+      if (!active.has(key)) resourceStamps.delete(key);
+    }
+    for (const relative of paths) {
+      const key = path.join(root, relative);
+      if (!resourceStamps.has(key)) continue;
+      try {
+        const file = await filePath(root, relative, false);
+        if (resourceStamps.get(key) === await resourceStamp(file)) unchanged.push(relative);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+    return unchanged;
+  });
+
   handle('write', async (_event, id, relative, data, expected) => {
     const root = await activeRoot(id);
     if (!(data instanceof Uint8Array)) throw new Error('Invalid diary data');
@@ -194,10 +223,15 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
       await activeRoot(id);
       return revision(await readRegular(path.join(root, 'diary.json'))) === expected;
     };
-    if (!await unchanged()) return { changed: true };
     const file = await filePath(root, relative, true);
-    const previous = await readRegular(file);
-    if (relative !== 'diary.json' && previous?.equals(data)) return { changed: false };
+    if (relative !== 'diary.json') {
+      const previous = await readRegular(file);
+      if (previous?.equals(data)) {
+        resourceStamps.set(file, await resourceStamp(file));
+        return { changed: false };
+      }
+      if (!await unchanged()) return { changed: true };
+    }
     let changed = false;
     const conflict = new Error('Diary changed');
     await atomicWrite(file, data, async () => {
@@ -206,8 +240,43 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
       if (error !== conflict) throw error;
       changed = true;
     });
-    return { changed, revision: relative === 'diary.json' ? revision(data) : undefined };
+    if (relative !== 'diary.json') resourceStamps.set(file, await resourceStamp(file));
+    if (changed) return { changed: true };
+    return { changed: false, revision: relative === 'diary.json' ? revision(data) : undefined };
   });
 }
 
-module.exports = { registerSyncDirectory };
+// Electron does not wait for asynchronous beforeunload work. Hold the native
+// close event until the renderer has flushed the editor and its write queue.
+function guardDiaryClose(window, entry) {
+  let closing = false;
+  let approved = false;
+  let quitting = false;
+  const onQuit = () => { quitting = true; };
+  app.on('before-quit', onQuit);
+  window.once('closed', () => app.removeListener('before-quit', onQuit));
+  window.on('close', async event => {
+    if (approved || window.webContents.getURL() !== entry || window.webContents.isCrashed()) return;
+    event.preventDefault();
+    if (closing) return;
+    closing = true;
+    try {
+      approved = await window.webContents.executeJavaScript(
+        'typeof prepareDiaryClose !== "function" || prepareDiaryClose()'
+      );
+    } catch (error) {
+      console.error('无法确认日记保存状态', error);
+    }
+    if (window.isDestroyed()) return;
+    closing = false;
+    if (approved) {
+      if (quitting) app.quit();
+      else window.close();
+    } else {
+      quitting = false;
+      dialog.showErrorBox('日记尚未保存', '已取消关闭。请检查存储空间和同步目录，处理未保存的修改后重试。');
+    }
+  });
+}
+
+module.exports = { registerSyncDirectory, guardDiaryClose };

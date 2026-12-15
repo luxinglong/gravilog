@@ -1,0 +1,197 @@
+const { test, expect } = require('@playwright/test');
+
+async function openDesktop(page) {
+  await page.addInitScript(() => {
+    window.disk = { doc: '<p>start</p>' };
+    window.revision = 1;
+    window.writes = [];
+    window.desktopDiarySync = {
+      desktopDrafts: true,
+      restore: async () => ({ id: 'test', name: 'test' }),
+      readDraft: async () => JSON.parse(sessionStorage.getItem('draft')),
+      saveDraft: async (_, draft) => sessionStorage.setItem('draft', JSON.stringify(draft)),
+      clearDraft: async () => sessionStorage.removeItem('draft'),
+      read: async () => ({ data: new TextEncoder().encode(JSON.stringify(disk)), revision }),
+      write: async (_, file, bytes, expected) => {
+        if (window.pauseWrite)
+          await new Promise((resolve) => {
+            window.resumeWrite = resolve;
+          });
+        if (revision !== expected) return { changed: true };
+        window.disk = JSON.parse(new TextDecoder().decode(bytes));
+        writes.push(disk.blocks[0].html);
+        return { revision: ++window.revision };
+      },
+    };
+  });
+  await page.goto('/index.html');
+  await page.waitForFunction(() => syncReady);
+}
+
+test('a merged conflict supersedes the failed write even after unlocking', async ({ page }) => {
+  await openDesktop(page);
+  await page.evaluate(async () => {
+    disk.doc = '<p>remote</p>';
+    revision++;
+    doc.innerHTML = '<p>local</p>';
+    save();
+    await fileWritePromise;
+  });
+  await page.locator('#mergeEditor').fill('merged');
+  await page.locator('[data-action="confirm-merged-conflict"]').click();
+  await page.waitForFunction(() => syncReady && !fileWritePending);
+  expect(await page.evaluate(() => writes)).toEqual(['<p>merged</p>']);
+  expect(await page.evaluate(() => sessionStorage.getItem('draft'))).toBeNull();
+});
+
+async function pauseSave(page) {
+  await page.evaluate(() => {
+    window.pauseWrite = true;
+    doc.innerHTML = '<p>A</p>';
+    getSelection().collapse(doc.firstChild.firstChild, 1);
+    save();
+  });
+  await page.waitForFunction(() => !!window.resumeWrite);
+}
+test('an earlier write cannot acknowledge newer input, and close waits for disk', async ({ page }) => {
+  await openDesktop(page);
+  await pauseSave(page);
+  await page.keyboard.insertText('B');
+  expect(
+    await page.evaluate(async () => {
+      resumeWrite();
+      await fileWritePromise;
+      return hasPendingSync();
+    }),
+  ).toBe(true);
+  await page.evaluate(() => {
+    window.resumeWrite = null;
+    window.finished = false;
+    window.closing = prepareDiaryClose().then((ok) => (window.finished = ok));
+  });
+  await page.waitForFunction(() => !!window.resumeWrite);
+  expect(await page.evaluate(() => window.finished)).toBe(false);
+  expect(
+    await page.evaluate(async () => {
+      resumeWrite();
+      return [await closing, hasPendingSync(), writes.length, writes.at(-1).includes('B')];
+    }),
+  ).toEqual([true, false, 2, true]);
+});
+
+test('a conflict while typing preserves the last keystroke and cancels stale timers', async ({ page }) => {
+  await openDesktop(page);
+  await pauseSave(page);
+  await page.keyboard.insertText('B');
+  await page.evaluate(async () => {
+    window.pauseWrite = false;
+    revision++;
+    resumeWrite();
+    await fileWritePromise;
+  });
+  await expect(page.locator('#mergeEditor')).toHaveText('AB');
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.draft).doc)).toContain('B');
+  await page.locator('[data-action="resolve-mount-conflict"][data-source="remote"]').click();
+  await page.waitForFunction(() => syncReady);
+  expect(await page.evaluate(() => [!!saveTimer, !!localSaveTimer, !!latestFileSnapshot, writes.length])).toEqual([
+    false,
+    false,
+    false,
+    0,
+  ]);
+});
+
+test('desktop recovery survives reload without localStorage capacity', async ({ page }) => {
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && key === 'diary_doc') throw new DOMException('full', 'QuotaExceededError');
+      return set.call(this, key, value);
+    };
+  });
+  await openDesktop(page);
+  await page.keyboard.insertText('恢复草稿');
+  await page.waitForFunction(() => sessionStorage.draft, null, { timeout: 3000 });
+  // Simulate termination before the linked directory has acknowledged the write.
+  await page.evaluate(() => (window.pauseWrite = true));
+  await page.reload();
+  await expect(page.locator('#mergeEditor')).toContainText('恢复草稿');
+});
+
+test('when both storage locations fail closing is blocked and retry keeps the live draft', async ({ page }) => {
+  page.on('dialog', (dialog) => dialog.dismiss());
+  await openDesktop(page);
+  await page.evaluate(() => {
+    desktopDiarySync.saveDraft = async () => {
+      throw new Error('local quota');
+    };
+    desktopDiarySync.write = async () => {
+      throw new Error('offline');
+    };
+  });
+  await page.keyboard.insertText('仍在内存');
+  expect(await page.evaluate(() => prepareDiaryClose())).toBe(false);
+  await page.locator('#mountPrimary').click();
+  await expect(page.locator('#mergeEditor')).toContainText('仍在内存');
+});
+
+test('large conflict comparisons bound memory and preserve matching sections', async ({ page }) => {
+  await openDesktop(page);
+  expect(
+    await page.evaluate(() => {
+      const items = Array.from({ length: 12000 }, (_, i) => ({ text: String(i) }));
+      const other = [...items];
+      other[4] = { text: 'one' };
+      other[11996] = { text: 'two' };
+      const matches = matchedBlockIndexes(items, other);
+      return [matches.size, matches.has(4), matches.has(11996), matches.has(7000)];
+    }),
+  ).toEqual([11998, false, false, true]);
+});
+
+test('new saves reach recovery even while the previous directory write is blocked', async ({ page }) => {
+  await openDesktop(page);
+  await pauseSave(page);
+  await page.keyboard.insertText('B');
+  await page.evaluate(() => flushEditorDraft());
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.draft).doc)).toContain('B');
+  expect(
+    await page.evaluate(async () => {
+      window.pauseWrite = false;
+      resumeWrite();
+      await fileWritePromise;
+      return [writes.length, writes.at(-1).includes('B'), hasPendingSync(), sessionStorage.getItem('draft')];
+    }),
+  ).toEqual([2, true, false, null]);
+});
+
+test('a stale web cache cannot overwrite the file after a quota failure and successful sync', async ({ page }) => {
+  await page.goto('/index.html');
+  expect(
+    await page.evaluate(async () => {
+      unlockEditor();
+      saveLocalSnapshot({ doc: '<p>old</p>' });
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'diary_doc') throw new DOMException('quota', 'QuotaExceededError');
+        return set.call(this, key, value);
+      };
+      const draft = trySaveLocalSnapshot({ doc: '<p>new</p>' });
+      const retained = localStorage.diary_doc;
+      let disk;
+      fileHandle = {
+        createWritable: async () => ({
+          write: async (data) => {
+            disk = JSON.parse(data);
+          },
+          close: async () => {},
+        }),
+      };
+      fileWritable = true;
+      queueFileWrite(draft);
+      await fileWritePromise;
+      localSnapshotCache = null;
+      return [retained, decideMountSnapshot(getLocalSnapshot(), migrateSnapshot(disk)).action];
+    }),
+  ).toEqual(['<p>old</p>', 'remote']);
+});
