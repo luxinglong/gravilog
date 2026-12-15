@@ -1,7 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, shell } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { fetchUpdate } = require('./release-info.cjs');
+const { windowsUpdater } = require('./windows-update.cjs');
 const { registerSyncDirectory, guardDiaryClose } = require('./sync-directory.cjs');
 const { registerEditorMenu } = require('./editor-menu.cjs');
 const release = require('./release.json');
@@ -73,27 +73,18 @@ function fromEditor(event) {
 }
 
 function registerSettings() {
-  let update;
-  let lookup;
+  const updater = windowsUpdater(app, net);
   function handle(action, callback) {
     ipcMain.handle(`gravilog-windows:${action}`, event => {
-      if (!fromEditor(event)) throw new Error('Invalid Windows settings request');
-      return callback();
+      const source = fromEditor(event);
+      if (!source) throw new Error('Invalid Windows settings request');
+      return callback(source);
     });
   }
   handle('version', () => ({ version: app.getVersion(), notes: release.notes }));
-  handle('check-update', async () => {
-    if (!lookup) {
-      update = null;
-      lookup = fetchUpdate(net, app.getVersion(), 'win32').finally(() => { lookup = null; });
-    }
-    update = await lookup;
-    return update?.version ?? null;
-  });
-  handle('open-update', async () => {
-    if (!update) throw new Error('No Windows update is available');
-    await shell.openExternal(update.url);
-  });
+  handle('check-update', updater.check);
+  handle('download-update', updater.download);
+  handle('install-update', updater.install);
 }
 
 function createWindow() {

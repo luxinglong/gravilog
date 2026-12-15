@@ -311,10 +311,7 @@
   });
 
   settingsAPI?.onOpen?.(openSettings);
-  const updateCheck = find('profileUpdateCheck');
-  const updateMessage = find('profileUpdateMessage');
-  const updateDownload = find('profileUpdateDownload');
-  if (settingsAPI?.versionInfo || window.gravilogUpdater) {
+  if (window.gravilogUpdater || settingsAPI?.versionInfo || window.GravilogUpdates) {
     find('profileVersionSection').hidden = false;
     if (settingsAPI?.versionInfo) {
       settingsAPI.versionInfo().then(({ version, notes }) => {
@@ -329,37 +326,12 @@
       }).catch(console.error);
     }
   }
-  updateCheck.addEventListener('click', async () => {
-    if (window.gravilogUpdater) {
+  if (window.gravilogUpdater) {
+    find('profileUpdateCheck').addEventListener('click', () => {
       settings.close();
-      await checkForDesktopUpdate();
-      return;
-    }
-    if (!settingsAPI?.checkForUpdates) return;
-    updateCheck.disabled = true;
-    updateDownload.hidden = true;
-    updateMessage.textContent = '正在检查更新…';
-    try {
-      const version = await settingsAPI.checkForUpdates();
-      updateMessage.textContent = version ? `发现新版本 v${version}。` : '当前已是最新版本。';
-      updateDownload.hidden = !version;
-    } catch (error) {
-      console.error('Unable to check updates', error);
-      updateMessage.textContent = '无法检查更新，请稍后重试。';
-    } finally {
-      updateCheck.disabled = false;
-    }
-  });
-  updateDownload.addEventListener('click', async () => {
-    updateDownload.disabled = true;
-    try {
-      await settingsAPI.openUpdate();
-      updateMessage.textContent = '已打开浏览器中的下载页面。';
-    } catch (error) {
-      console.error('Unable to open update', error);
-      updateMessage.textContent = '无法打开浏览器，请稍后重试。';
-    } finally {
-      updateDownload.disabled = false;
-    }
-  });
+      void checkForDesktopUpdate();
+    });
+  } else if (window.GravilogUpdates || settingsAPI?.downloadUpdate) {
+    setupAppUpdates(settings, settingsAPI, window.GravilogUpdates);
+  }
 })();

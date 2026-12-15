@@ -1,62 +1,16 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu, net } = require('electron');
 const { execFile, spawn } = require('node:child_process');
-const { createHash } = require('node:crypto');
-const { constants, createWriteStream, rmSync } = require('node:fs');
+const { download } = require('./download.cjs');
+const { constants, rmSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { Transform } = require('node:stream');
-const { pipeline } = require('node:stream/promises');
 const { promisify } = require('node:util');
 const { fetchUpdate, selectUpdate } = require('./release-info.cjs');
 const releaseNotes = require('./release-notes.json');
 
 const exec = promisify(execFile);
 const bundleId = 'com.luxinglong.gravilog.preview';
-const downloadHosts = new Set(['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
-
-async function download(update, destination) {
-  const signal = AbortSignal.timeout(20 * 60 * 1000);
-  const request = net.request({ url: update.url, redirect: 'manual', credentials: 'omit' });
-  const abort = () => request.abort();
-  signal.addEventListener('abort', abort, { once: true });
-
-  const hash = createHash('sha256');
-  let total = 0;
-  const verify = new Transform({
-    transform(chunk, _encoding, done) {
-      total += chunk.length;
-      if (total > update.size) return done(new Error('Update exceeded its published size'));
-      hash.update(chunk);
-      done(null, chunk);
-    },
-  });
-  try {
-    let hops = 0;
-    const response = await new Promise((resolve, reject) => {
-      request.on('redirect', (_status, _method, address) => {
-        const url = new URL(address);
-        if (++hops > 5 || url.protocol !== 'https:' || !downloadHosts.has(url.hostname) || url.username || url.password || url.port) {
-          reject(new Error('Unexpected update download address'));
-          request.abort();
-          return;
-        }
-        request.followRedirect();
-      });
-      request.on('error', reject);
-      request.on('abort', () => reject(new Error('Update download interrupted')));
-      request.once('response', resolve);
-      request.end();
-    });
-    if (response.statusCode !== 200) throw new Error(`Download failed (${response.statusCode})`);
-    await pipeline(response, verify, createWriteStream(destination, { flags: 'wx', mode: 0o600 }), { signal });
-    if (total !== update.size || `sha256:${hash.digest('hex')}` !== update.digest) throw new Error('Update checksum mismatch');
-  } finally {
-    signal.removeEventListener('abort', abort);
-    request.abort();
-  }
-}
-
 async function stageUpdate(update, installed) {
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'gravilog-download-'));
   const dmg = path.join(scratch, 'update.dmg');
@@ -65,7 +19,7 @@ async function stageUpdate(update, installed) {
   let attached = false;
   try {
     stage = await fs.mkdtemp(path.join(path.dirname(installed), '.gravilog-update-'));
-    await download(update, dmg);
+    await download(net, update, dmg);
     await fs.mkdir(mount);
     await exec('/usr/bin/hdiutil', ['attach', dmg, '-readonly', '-nobrowse', '-noautoopen', '-mountpoint', mount], { timeout: 60000 });
     attached = true;

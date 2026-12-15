@@ -76,7 +76,7 @@ try {
     if ($iconProcess.ExitCode -ne 0 -or !(Test-Path -LiteralPath $icon) -or !(Test-Path -LiteralPath $webIcon)) { throw 'Icon generation failed.' }
     Remove-Item -LiteralPath $iconScript, (Join-Path $app 'mac-icon.cjs')
     [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), $utf8)
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'main.cjs'), (Join-Path $PSScriptRoot 'preload.cjs'), (Join-Path $PSScriptRoot 'release.json'), (Join-Path $root 'desktop/release-info.cjs'), (Join-Path $root 'desktop/sync-directory.cjs'), (Join-Path $root 'desktop/editor-menu.cjs'), (Join-Path $root 'desktop/douban.cjs'), (Join-Path $root 'desktop/library-sources.cjs') -Destination $app
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'main.cjs'), (Join-Path $PSScriptRoot 'preload.cjs'), (Join-Path $PSScriptRoot 'release.json'), (Join-Path $root 'desktop/release-info.cjs'), (Join-Path $root 'desktop/download.cjs'), (Join-Path $root 'desktop/windows-update.cjs'), (Join-Path $root 'desktop/sync-directory.cjs'), (Join-Path $root 'desktop/editor-menu.cjs'), (Join-Path $root 'desktop/douban.cjs'), (Join-Path $root 'desktop/library-sources.cjs') -Destination $app
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'titlebar.css'), (Join-Path $PSScriptRoot 'settings.js') -Destination $web
     & $rcedit $launcher --set-icon $icon --set-version-string FileDescription 'Gravilog' --set-version-string ProductName 'Gravilog' --set-version-string OriginalFilename 'Gravilog.exe' --set-file-version $version --set-product-version $version
     if ($LASTEXITCODE -ne 0) { throw 'Electron executable metadata update failed.' }

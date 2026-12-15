@@ -185,7 +185,9 @@
     }
   });
 
+  window.gravilogFolderBusy = () => folderBusy || composing;
   window.gravilogCheckFolder = async (manual = false) => {
+    if (settings.hasAttribute('data-installing')) return;
     if (folderBusy || !linked() || !syncReady || document.hidden) return;
     folderBusy = true;
     const clean = () => syncReady && !composing && !saveTimer && !localSaveTimer && !latestFileSnapshot && !hasPendingSync();
@@ -245,7 +247,7 @@
   window.gravilogBack = () => {
     if (taskInspector.open) { taskInspector.close(); return true; }
     if (taskCenter.open) { closeTaskCenter(); return true; }
-    if (settings.open) { settings.close(); return true; }
+    if (settings.open) { if (!settings.hasAttribute('data-installing')) settings.close(); return true; }
     if (!document.getElementById('profileMenu').hidden) { closeProfileMenu(true); return true; }
     if (!calendar.hidden) { closeCalendar(false); return true; }
     return false;

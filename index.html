@@ -180,8 +180,15 @@
       <output id="profileVersion">Gravilog</output>
       <button type="button" id="profileUpdateCheck">检查更新</button>
     </div>
-    <p id="profileUpdateMessage" role="status"></p>
-    <button type="button" id="profileUpdateDownload" hidden>下载安装包</button>
+    <div id="profileUpdatePanel" hidden>
+      <div class="profile-setting-row">
+        <strong id="profileUpdateMessage" role="status"></strong>
+        <span id="profileUpdatePercent"></span>
+      </div>
+      <progress id="profileUpdateProgress" max="100" aria-labelledby="profileUpdateMessage" hidden></progress>
+      <p id="profileUpdateDetail"></p>
+      <button type="button" id="profileUpdateDownload" hidden>下载并安装</button>
+    </div>
     <details id="profileVersionNotes" hidden>
       <summary>本次更新</summary>
       <ul></ul>
@@ -372,7 +379,8 @@
 <script src="./src/ui/events.js?v=task-workspace"></script>
 <script src="./src/ui/toolbar-tooltip.js?v=1"></script>
 <script src="./src/ui/desktop-update.js?v=profile"></script>
-<script src="./src/ui/profile.js?v=profile-spacing"></script>
+<script src="./src/ui/app-update.js?v=1"></script>
+<script src="./src/ui/profile.js?v=updates"></script>
 <script src="./src/core/boot.js?v=20260524-calendar-room"></script>
 </body>
 </html>

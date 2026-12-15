@@ -26,7 +26,9 @@ contextBridge.exposeInMainWorld('desktopDiarySync', {
 contextBridge.exposeInMainWorld('gravilogWindows', {
   versionInfo: () => ipcRenderer.invoke('gravilog-windows:version'),
   checkForUpdates: () => ipcRenderer.invoke('gravilog-windows:check-update'),
-  openUpdate: () => ipcRenderer.invoke('gravilog-windows:open-update'),
+  downloadUpdate: () => ipcRenderer.invoke('gravilog-windows:download-update'),
+  installUpdate: () => ipcRenderer.invoke('gravilog-windows:install-update'),
+  onUpdate: callback => ipcRenderer.on('gravilog-windows:progress', (_, state) => callback(state)),
 });
 
 contextBridge.exposeInMainWorld('gravilogDouban', {

@@ -32,3 +32,31 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Run]
 Filename: "{app}\Gravilog.exe"; Description: "Open Gravilog"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Gravilog.exe"; Flags: nowait skipifnotsilent; Check: IsAppUpdate
+
+[Code]
+function OpenProcess(Access: LongWord; Inherit: Boolean; Pid: LongWord): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Timeout: LongWord): LongWord;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function IsAppUpdate: Boolean;
+begin
+  Result := StrToIntDef(ExpandConstant('{param:GRAVILOGPID|0}'), 0) > 0;
+end;
+
+function InitializeSetup: Boolean;
+var
+  Parent: THandle;
+begin
+  Result := True;
+  if not IsAppUpdate then Exit;
+  Parent := OpenProcess($00100000, False, StrToInt(ExpandConstant('{param:GRAVILOGPID}')));
+  if Parent = 0 then Exit;
+  Result := WaitForSingleObject(Parent, 30000) = 0;
+  CloseHandle(Parent);
+  if not Result then
+    MsgBox('Gravilog is still running. Update cancelled.', mbError, MB_OK);
+end;

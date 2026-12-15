@@ -40,6 +40,7 @@ public final class MainActivity extends Activity {
     private byte[] pendingExport;
     private DiaryFiles diaryFiles;
     private OneDriveBridge oneDrive;
+    private AppUpdates updates;
 
     @Override
     public void onCreate(Bundle state) {
@@ -85,6 +86,8 @@ public final class MainActivity extends Activity {
                 });
             }
         });
+        updates = new AppUpdates(this, web);
+        web.addJavascriptInterface(updates, "GravilogUpdates");
         web.addJavascriptInterface(diaryFiles, "GravilogDiary");
         web.addJavascriptInterface(new DeviceUi(), "GravilogDevice");
         web.addJavascriptInterface(oneDrive, "GravilogOneDrive");
@@ -167,6 +170,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (updates != null) updates.close();
         if (oneDrive != null) oneDrive.close();
         super.onDestroy();
     }
@@ -247,6 +251,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (updates.permissionResult(request)) return;
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
         if (request == FOLDER) {
             if (uri == null) notifyFolder("null");
@@ -286,6 +291,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (updates != null) updates.resumed();
         if (web != null) web.evaluateJavascript("window.gravilogCheckFolder && gravilogCheckFolder(false)", null);
     }
 
