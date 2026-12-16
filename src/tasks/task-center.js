@@ -286,7 +286,7 @@ function revealTaskSource(source, placeCaret = false) {
   target?.scrollIntoView({ block: 'center', behavior: 'instant' });
   target?.animate([{ outline: '2px solid gray', outlineOffset: '3px' },
     { outline: '2px solid transparent', outlineOffset: '3px' }], { duration: 1000 });
-  if (placeCaret && target === source && doc.isContentEditable) {
+  if (placeCaret && target === source && editorHost().isContentEditable) {
     doc.focus({ preventScroll: true });
     placeCursorInBlock(source);
     rememberEditorSelection();

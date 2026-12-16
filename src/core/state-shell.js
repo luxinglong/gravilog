@@ -72,7 +72,7 @@ function initCalendarShell(){
   if(panel)panel.addEventListener('click',e=>e.stopPropagation());
   for(const button of [document.getElementById('calTrigger'),document.getElementById('calPin')]){
     button.addEventListener('mousedown',event=>{
-      if(event.button===0&&document.activeElement===doc)event.preventDefault();
+      if(event.button===0&&document.activeElement===editorHost())event.preventDefault();
     });
   }
   document.addEventListener('click',event=>{
@@ -211,12 +211,12 @@ let undoStack=[],redoStack=[],undoPaused=false,historyBytes=0,undoPending=false;
 const historyBlocks=new WeakMap();
 function invalidateBlocks(records){
   for(const record of records){
-    if(record.target===doc){
+    if(editorBlockParent(record.target)){
       for(const node of record.addedNodes)historyBlocks.delete(node);
       continue;
     }
     let block=record.target;
-    while(block.parentNode&&block.parentNode!==doc)block=block.parentNode;
+    while(block.parentNode&&!editorBlockParent(block.parentNode))block=block.parentNode;
     historyBlocks.delete(block);
   }
 }
@@ -234,7 +234,7 @@ function captureSnapshot(previous){
   refreshTaskSources();
   invalidateBlocks(historyObserver.takeRecords());
   const blocks=[];
-  for(let node=doc.firstChild;node;node=node.nextSibling){
+  for(const node of diaryBlocks()){
     let block=historyBlocks.get(node);
     if(!block){
       if(node.nodeType===1)ensureEditorBlockId(node);

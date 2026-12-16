@@ -39,6 +39,7 @@ function prepareMountGate(hasLast){
   setConflictActions(false);
 }
 function updateEditorEditability(){
+  expandEditor(false);
   doc.setAttribute('contenteditable',String(syncReady&&!editorReadOnly));
 }
 function unlockEditor(){

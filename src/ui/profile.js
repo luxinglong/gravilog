@@ -155,7 +155,7 @@
   const menuItems = () => Array.from(menu.querySelectorAll(':scope > button:not(:disabled)'));
 
   trigger.addEventListener('mousedown', event => {
-    if (event.button === 0 && document.activeElement === doc) event.preventDefault();
+    if (event.button === 0 && document.activeElement === editorHost()) event.preventDefault();
   });
   trigger.addEventListener('click', event => {
     if (!menu.hidden) closeMenu();

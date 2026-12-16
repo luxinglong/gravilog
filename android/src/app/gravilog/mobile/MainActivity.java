@@ -152,7 +152,7 @@ public final class MainActivity extends Activity {
     public void onActionModeStarted(ActionMode mode) {
         super.onActionModeStarted(mode);
         if (web == null || !web.hasFocus() || mode.getType() != ActionMode.TYPE_FLOATING) return;
-        String canFold = "document.activeElement === doc && doc.isContentEditable && !!getDocSelectionRange()";
+        String canFold = "document.activeElement === editorHost() && editorHost().isContentEditable && !!getDocSelectionRange()";
         web.evaluateJavascript(canFold, enabled -> {
             if (!"true".equals(enabled) || isDestroyed()) return;
             mode.getMenu().add("折叠段落").setOnMenuItemClickListener(item -> {

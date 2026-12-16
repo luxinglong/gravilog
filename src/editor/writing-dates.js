@@ -51,9 +51,9 @@ function recordWrittenText(text) {
   const date = todayStr();
   for (const segment of segments) {
     if (segment.node.parentElement.closest(WRITTEN_TEXT)?.dataset.writtenOn === date) continue;
-    if (segment.node.parentNode === doc) {
+    if (editorBlockParent(segment.node.parentNode)) {
       const paragraph = document.createElement('p');
-      doc.insertBefore(paragraph, segment.node);
+      segment.node.before(paragraph);
       paragraph.append(segment.node);
     }
     const wrapper = document.createElement('span');

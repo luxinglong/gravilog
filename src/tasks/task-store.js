@@ -94,6 +94,7 @@ function appendTaskMetadata(html, store) {
 
 function loadDiaryDocument(html, { fromHistory = false } = {}) {
   const previous = taskStore;
+  expandEditor(false);
   doc.innerHTML = html || '';
   diaryLibrary.load();
   const metadata = Array.from(doc.querySelectorAll(TASK_METADATA));
@@ -263,7 +264,7 @@ function notifyTaskChange() {
 }
 
 function taskCanEdit() {
-  return syncReady && !editorReadOnly && doc.isContentEditable;
+  return syncReady && !editorReadOnly && editorHost().isContentEditable;
 }
 
 function createTask(title) {

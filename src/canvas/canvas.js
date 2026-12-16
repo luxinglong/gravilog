@@ -44,7 +44,7 @@ async function openCanvasEditor(img) {
       loadingCanvas = false;
     }
   }
-  if (!doc.isContentEditable || (img && !doc.contains(img))) return;
+  if (!editorHost().isContentEditable || (img && !doc.contains(img))) return;
   const overlay = document.getElementById('canvasOverlay');
   const mount = document.getElementById('canvasMount');
   if (!overlay || !mount) return;

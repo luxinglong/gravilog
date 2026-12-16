@@ -273,7 +273,7 @@ function renderCal({ focus = false, revealWriting = false } = {}) {
 
 calendarPanel.addEventListener('mousedown', event => {
   // Blurring the editor during a press would save and rebuild the clicked date before click runs.
-  if (event.button === 0 && document.activeElement === doc && event.target.closest('[data-cal-date]')) {
+  if (event.button === 0 && document.activeElement === editorHost() && event.target.closest('[data-cal-date]')) {
     event.preventDefault();
   }
 });
@@ -287,7 +287,7 @@ calendarPanel.addEventListener('click', event => {
     return;
   }
 
-  if (document.activeElement === doc) doc.blur();
+  if (document.activeElement === editorHost()) editorHost().blur();
   const [year, month, day] = button.dataset.calDate.split('-').map(Number);
   const date = new Date(calendarDate);
   date.setFullYear(year, month - 1, day);

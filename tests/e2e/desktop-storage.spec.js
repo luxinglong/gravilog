@@ -195,3 +195,26 @@ test('a stale web cache cannot overwrite the file after a quota failure and succ
     }),
   ).toEqual(['<p>old</p>', 'remote']);
 });
+
+test('a large desktop diary writes every paragraph and reloads without runtime wrappers', async ({ page }) => {
+  await openDesktop(page);
+  await page.evaluate(() => {
+    loadDiaryDocument(Array.from({length: 420}, (_, i) => '<p>段落' + i + '</p>').join(''));
+    resetUndoHistory();
+    doc.focus();
+    getSelection().collapse(doc.children[280].firstChild, 5);
+  });
+  await page.waitForFunction(() => !!editWindow);
+  await page.keyboard.insertText('已保存');
+  await page.waitForFunction(() => sessionStorage.getItem('draft')?.includes('已保存'));
+  const saved = await page.evaluate(async () => {
+    const recovery = JSON.parse(sessionStorage.getItem('draft')).doc;
+    flushEditorDraft();
+    await fileWritePromise;
+    const written = JSON.stringify(disk);
+    await mountNativeLocation(directoryHandle);
+    return [disk.blocks.length, recovery.includes('diary-edit-window'), written.includes('diary-edit-window'),
+      doc.querySelectorAll('p')[280].textContent, doc.querySelectorAll('p')[419].textContent, hasPendingSync()];
+  });
+  expect(saved).toEqual([420, false, false, '段落280已保存', '段落419', false]);
+});

@@ -1,2 +1,3 @@
+bindEditWindow();
 resetWritingBaseline();
 initStartupMount();

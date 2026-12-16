@@ -53,7 +53,7 @@ function closeColorPickers() {
   activeColorPicker=null;
 }
 function toggleColorPicker(anchor,keyboard) {
-  if(!doc.isContentEditable)return;
+  if(!editorHost().isContentEditable)return;
   if(activeColorPicker?.anchor===anchor){closeColorPickers();return}
   const range=(editorClipboardRange()||editorSavedRange)?.cloneRange();
   closeColorPickers();
@@ -84,7 +84,7 @@ function updateColorDots(index,mark) {
   picker.querySelectorAll('.color-dot').forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
 }
 function applyHlColor(index) {
-  if(!activeColorPicker||!doc.isContentEditable)return;
+  if(!activeColorPicker||!editorHost().isContentEditable)return;
   const color=hlColors[index];
   updateColorDots(index,color.mark);
   restoreColorSelection();
@@ -94,7 +94,7 @@ function applyHlColor(index) {
   pushUndo();save();
 }
 function removeHighlight() {
-  if(!activeColorPicker||!doc.isContentEditable)return;
+  if(!activeColorPicker||!editorHost().isContentEditable)return;
   restoreColorSelection();
   const selection=window.getSelection();
   if(selection.isCollapsed){
@@ -107,7 +107,7 @@ function removeHighlight() {
   pushUndo();save();
 }
 function applyTextColorValue(index) {
-  if(!activeColorPicker||!doc.isContentEditable)return;
+  if(!activeColorPicker||!editorHost().isContentEditable)return;
   const color=textColors[index].color;
   updateColorDots(index,color);
   restoreColorSelection();
@@ -229,7 +229,7 @@ function clipboardBlockEdge(range,block,start){
 }
 
 function writeEditorClipboard(e){
-  if(e.defaultPrevented||!e.clipboardData||!doc.isContentEditable)return;
+  if(e.defaultPrevented||!e.clipboardData||!editorHost().isContentEditable)return;
   const range=editorClipboardRange();
   if(!range||range.collapsed)return;
 

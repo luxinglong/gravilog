@@ -47,6 +47,7 @@ function editorSnapshotElement(root) {
 }
 
 function editorSnapshotHTML() {
+  if (editWindow) return snapshotHTML(captureSnapshot());
   return diaryHTMLWithTasks(editorSnapshotElement(doc).innerHTML);
 }
 
@@ -82,7 +83,7 @@ function finishTexEdit({ direction = null, cancel = false, discardEmpty = false 
 }
 
 function beginTexEdit(el, fromLeft = false, inserted = false) {
-  if (!doc.isContentEditable || !doc.contains(el) || el.closest('.folded-block')) return false;
+  if (!editorHost().isContentEditable || !doc.contains(el) || el.closest('.folded-block')) return false;
   if (activeTex?.el === el) return true;
   finishTexEdit();
   if (!inserted) pushUndo();
@@ -160,7 +161,7 @@ function handleTexKeydown(event) {
     }
     return true;
   }
-  if (!event.shiftKey && doc.isContentEditable && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+  if (!event.shiftKey && editorHost().isContentEditable && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
     const backward = event.key === 'ArrowLeft';
     const formula = adjacentEditorTex(backward);
     if (formula && beginTexEdit(formula, !backward)) {
@@ -199,7 +200,7 @@ function deleteTexSource(event, el, selection, backward) {
 }
 
 function handleTexBeforeInput(event) {
-  if (event.defaultPrevented || !event.cancelable || event.isComposing || composingTex || !doc.isContentEditable) return;
+  if (event.defaultPrevented || !event.cancelable || event.isComposing || composingTex || !editorHost().isContentEditable) return;
   const selection = window.getSelection();
   const el = activeTex?.el;
   const inside = el && texSelection(el, selection);

@@ -277,8 +277,8 @@ doc.addEventListener('keydown',event=>{
 
 function editorBlockRootFromNode(node){
   let el=node&&node.nodeType===1?node:node&&node.parentElement;
-  while(el&&el.parentElement&&el.parentElement!==doc)el=el.parentElement;
-  return el&&el.parentElement===doc?el:null;
+  while(el&&el.parentElement&&!editorBlockParent(el.parentElement))el=el.parentElement;
+  return el&&editorBlockParent(el.parentElement)?el:null;
 }
 function activeEditorBlockRoot(){
   const sel=window.getSelection();
@@ -391,7 +391,7 @@ function unwrapFoldBlock(block){
   return restored.find(node=>node.nodeType===Node.ELEMENT_NODE)||restored[0];
 }
 function setBlocksFolded(blocks,folded){
-  if(editorReadOnly||!doc.isContentEditable)return;
+  if(editorReadOnly||!editorHost().isContentEditable)return;
   const valid=blocks.filter(block=>block.parentNode===doc&&(folded||isFoldedBlock(block)));
   if(!valid.length)return;
   pushUndo();
@@ -411,6 +411,7 @@ function setBlocksFolded(blocks,folded){
   save();
 }
 function toggleFoldSelection(){
+  expandEditor();
   const selection=window.getSelection();
   const current=selection.rangeCount?selection.getRangeAt(0):null;
   const range=current&&doc.contains(current.commonAncestorContainer)?current:editorSavedRange;
@@ -642,7 +643,7 @@ function isAtMarkdownBlockStart(node,offset=0){
 
 function autoRenderCheck(){
   const s=window.getSelection();
-  if(!s.rangeCount||!s.isCollapsed||document.activeElement!==doc)return;
+  if(!s.rangeCount||!s.isCollapsed||document.activeElement!==editorHost())return;
   let n=s.anchorNode;
   if(!n)return;
 
@@ -1275,7 +1276,7 @@ function handleMdEnter(e){
 }
 
 function handleTab(e){
-  if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||!doc.isContentEditable)return;
+  if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||!editorHost().isContentEditable)return;
   const code=getCursorCode();
   if(code){
     e.preventDefault();
@@ -1395,7 +1396,7 @@ function moveToTableCell(cell,dr,dc){
 }
 
 function handleTableNavigation(e){
-  if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||!doc.isContentEditable)return false;
+  if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||!editorHost().isContentEditable)return false;
   const cell=getCursorTd({allowInactive:false});
   if(!cell)return false;
   if(e.key==='Tab'){
@@ -1574,7 +1575,7 @@ doc.addEventListener('contextmenu', async event => {
   const blocks = selectedBlocks.includes(clicked) ? selectedBlocks : clicked ? [clicked] : [];
   const cell = event.target.closest('td,th');
   const table = cell && blocks.length < 2;
-  const editable = doc.isContentEditable && !editorReadOnly;
+  const editable = editorHost().isContentEditable && !editorReadOnly;
   const taskBlock = taskBlockFromNode(pointed) || taskBlockFromNode(event.target);
   const taskBlocks = taskBlocksFromRange(selected ? range : null, taskBlock);
   const task = editorTaskAction(taskBlocks);
@@ -1595,7 +1596,7 @@ doc.addEventListener('contextmenu', async event => {
     });
     if (choice === 'book' && editable) diaryLibrary.pick(blocks[0]);
     if (choice === 'task' && task) captureEditorTasks(taskBlocks);
-    if (!doc.isContentEditable || editorReadOnly) return;
+    if (!editorHost().isContentEditable || editorReadOnly) return;
     if (choice === 'hide' || choice === 'expand') setBlocksFolded(blocks, choice === 'hide');
     if (choice?.startsWith('table-') && table && doc.contains(cell)) {
       activeTableCell = cell;

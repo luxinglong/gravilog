@@ -12,9 +12,10 @@
 @media (max-width:980px){
   .doc{padding-top:48px}
 }
+.diary-edit-window{outline:none}
 .doc:empty::before{content:'开始写点什么...';color:#d0d0d0;pointer-events:none}
-.doc>:where(p,div,h1,h2,h3,h4,h5,h6,blockquote,pre,table,.todo-item,.folded-block){margin-left:0!important;text-indent:0!important}
-.doc>:where(p,div,h1,h2,h3,h4,h5,h6,table,.todo-item,.folded-block){padding-left:0!important}
+:is(.doc,.diary-edit-window)>:where(p,div,h1,h2,h3,h4,h5,h6,blockquote,pre,table,.todo-item,.folded-block){margin-left:0!important;text-indent:0!important}
+:is(.doc,.diary-edit-window)>:where(p,div,h1,h2,h3,h4,h5,h6,table,.todo-item,.folded-block){padding-left:0!important}
 .doc h1,.doc h2,.doc h3,.doc h4{margin:12px 0 4px;line-height:1.4}
 .doc h1{font-size:24px}.doc h2{font-size:20px}.doc h3{font-size:17px}.doc h4{font-size:15px;font-weight:700}
 .doc .folded-block{position:relative;min-height:30px;margin:6px 0;padding:0 10px;border:1px solid #e9e9ef;border-radius:6px;background:#f9f9fb;color:#6c6c7a;cursor:pointer;user-select:none}

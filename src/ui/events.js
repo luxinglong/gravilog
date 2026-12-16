@@ -1,7 +1,7 @@
 const actionHandlers={
   'toggle-calendar':(event,button)=>{
     event.stopPropagation();
-    const focus=event.detail===0||document.activeElement!==doc;
+    const focus=event.detail===0||document.activeElement!==editorHost();
     closeProfileMenu();
     if(button.getAttribute('aria-expanded')==='true')closeCalendar();
     else openCalendar(focus);
@@ -88,7 +88,7 @@ bindDeclarativeEvents();
 const formatButtons=document.querySelectorAll('#fbar button[data-command]');
 function updateFormatButtons(){
   const selection=window.getSelection();
-  const inEditor=doc.isContentEditable&&selection.anchorNode&&doc.contains(selection.anchorNode)&&doc.contains(selection.focusNode);
+  const inEditor=editorHost().isContentEditable&&selection.anchorNode&&doc.contains(selection.anchorNode)&&doc.contains(selection.focusNode);
   for(const button of formatButtons){
     button.setAttribute('aria-pressed',String(Boolean(inEditor)&&document.queryCommandState(button.dataset.command)));
   }
