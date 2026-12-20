@@ -71,7 +71,7 @@ test('the reading slot, confirmations and notes share the actual journal metadat
   await expect(detail).toContainText('读完后才能');
   await expect(detail.getByText('开始阅读')).toHaveCount(0);
   await detail.getByText('编辑书目与阅读状态').click();
-  await expect(detail.getByLabel('阅读状态').locator('option').nth(1)).toBeDisabled();
+  await expect(detail.getByLabel('阅读状态').locator('option').nth(1)).toHaveJSProperty('disabled', true);
   await page.locator('#bookClose').click();
   await focus.getByText('写笔记').click();
   await detail.getByLabel('读书笔记').fill('水在流动。');
