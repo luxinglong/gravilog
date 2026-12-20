@@ -1,0 +1,148 @@
+name: Gravilog 0.2.19 packaging
+on:
+  push:
+    branches: [build-gravilog-0219]
+permissions:
+  contents: read
+env:
+  BASE: 8d0283e73676434e9b7ab653a7ab35bcdd0ca731
+  SOURCE: 2b688d3225cc5dca513e60e58c59f41dc5895602
+  APK: Gravilog-0.2.19-android.apk
+  BUNDLE: Gravilog-0.2.19.bundle
+  GH_REPO: luxinglong/gravilog
+jobs:
+  prepare:
+    if: github.repository == 'luxinglong/gravilog' && github.actor == 'luxinglong'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Validate source and signed Android build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE"
+          gh api repos/$GH_REPO/releases --jq '.[] | select(.draft and .tag_name=="v0.2.19")' > /tmp/draft.json
+          for item in "$BUNDLE" "$APK"; do
+            id=$(jq -er --arg name "$item" '.assets[] | select(.name==$name) | .id' /tmp/draft.json)
+            gh api -H 'Accept: application/octet-stream' repos/$GH_REPO/releases/assets/$id > "$item"
+          done
+          echo "c462f04639da5436f396c7cbfa2dde797a16f78b75fb1f3d741fa755111da156  $APK" | sha256sum -c -
+          bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$bt/apksigner" verify --verbose --print-certs "$APK" | tee /tmp/signature
+          grep -F 'certificate SHA-256 digest: 62a0bc5b40748e817da4553f3e3e3d0cbbb1f8b41ec51a93b7e830e4466405de' /tmp/signature
+          "$bt/zipalign" -c 4 "$APK"
+          "$bt/aapt2" dump badging "$APK" > /tmp/meta
+          grep -F "name='app.gravilog.mobile' versionCode='2019' versionName='0.2.19'" /tmp/meta
+          git bundle verify "$BUNDLE"
+          git fetch "./$BUNDLE" HEAD
+          test "$(git rev-parse FETCH_HEAD)" = "$SOURCE"
+          test "$(git rev-parse $SOURCE^)" = "$BASE"
+          git checkout --detach "$SOURCE"
+          for file in src/library/{artwork,reading-state,library}.js src/styles/{library,tasks}.css src/tasks/task-center.js; do
+            unzip -p "$APK" "assets/web/$file" | cmp - "$file"
+          done
+          git push origin HEAD:refs/heads/release/ui-0.2.19
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: Gravilog-0.2.19-android.apk
+          retention-days: 2
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - if: runner.os == 'Linux'
+        run: |
+          npm run lint
+          npm run test:unit
+          npx playwright install --with-deps chromium
+          npx playwright test tests/e2e/library.spec.js tests/e2e/tasks.spec.js --workers=2 --reporter=list
+      - if: runner.os == 'macOS'
+        run: |
+          npm run package:mac
+          codesign --verify --deep --strict dist/Gravilog-darwin-arm64/Gravilog.app
+          hdiutil verify dist/Gravilog-0.2.19-mac-arm64.dmg
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $compiler = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $compiler)) { choco install innosetup --yes --no-progress }
+          $url='https://github.com/electron/electron/releases/download/v45.6.0'
+          $zip='electron-v45.6.0-win32-x64.zip'
+          curl.exe --retry 3 -fLsS "$url/$zip" -o $zip
+          curl.exe --retry 3 -fLsS "$url/SHASUMS256.txt" -o hashes.txt
+          $hash=(Get-FileHash $zip).Hash.ToLower()
+          if (!(Select-String -SimpleMatch "$hash  $zip" hashes.txt)) { throw 'Electron digest mismatch' }
+          npm pack rcedit@4.0.1 --silent
+          tar.exe -xf rcedit-4.0.1.tgz package/bin/rcedit-x64.exe
+          npm pack katex@0.16.10 --silent
+          npm pack @highlightjs/cdn-assets@11.9.0 --silent
+          ./scripts/windows/build.ps1 -InnoCompiler $compiler -ElectronZip $zip -ResourceEditor package/bin/rcedit-x64.exe -KatexArchive katex-0.16.10.tgz -HighlightArchive highlightjs-cdn-assets-11.9.0.tgz -ExcalidrawLicense android/EXCALIDRAW-LICENSE
+          $setup = (Resolve-Path 'dist/windows-0.2.19/Gravilog-Setup-x64.exe').Path
+          $proc=Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES',"/DIR=$env:RUNNER_TEMP\Gravilog" -PassThru -Wait
+          if ($proc.ExitCode -ne 0) { throw 'Installer failed' }
+          $app="$env:RUNNER_TEMP\Gravilog\resources\app"
+          if ((Get-Content "$app/package.json" -Raw | ConvertFrom-Json).version -ne '0.2.19') { throw 'Wrong version' }
+          foreach ($file in 'src/library/library.js','src/library/reading-state.js','src/library/artwork.js','src/styles/tasks.css','src/tasks/task-center.js','src/styles/library.css') {
+            if ((Get-FileHash $file).Hash -ne (Get-FileHash "$app/web/$file").Hash) { throw $file }
+          }
+      - if: runner.os != 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}
+          path: |
+            dist/*.dmg
+            dist/windows-0.2.19/*.exe
+          if-no-files-found: error
+          retention-days: 2
+  stage:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Stage verified installers and fast-forward the release source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse origin/main)" = "$BASE"
+          test "$(gh release view v0.2.19 --json isDraft --jq .isDraft)" = true
+          mkdir staging
+          find artifacts -type f -exec cp {} staging/ \;
+          cd staging
+          sha256sum "$APK" Gravilog-0.2.19-mac-arm64.dmg Gravilog-Setup-x64.exe | tee SHA256SUMS.txt
+          gh release upload v0.2.19 Gravilog-0.2.19-mac-arm64.dmg Gravilog-Setup-x64.exe SHA256SUMS.txt
+          gh release view v0.2.19 --json assets --jq '.assets[] | [.name,.digest] | @tsv' > /tmp/assets
+          for f in *.apk *.dmg *.exe SHA256SUMS.txt; do
+            grep -Fx "$(printf '%s\tsha256:%s' "$f" "$(sha256sum "$f" | cut -d' ' -f1)")" /tmp/assets
+          done
+          git push origin HEAD:refs/heads/main
+          gh release edit v0.2.19 --target "$SOURCE"
+          gh release delete-asset v0.2.19 "$BUNDLE" -y
