@@ -6,7 +6,8 @@ permissions:
   contents: read
 env:
   BASE: 8d0283e73676434e9b7ab653a7ab35bcdd0ca731
-  SOURCE: 2b688d3225cc5dca513e60e58c59f41dc5895602
+  SOURCE: 4cf4bf8c55b0423a67252ce633c80d1608a86069
+  INPUT: 2b688d3225cc5dca513e60e58c59f41dc5895602
   APK: Gravilog-0.2.19-android.apk
   BUNDLE: Gravilog-0.2.19.bundle
   GH_REPO: luxinglong/gravilog
@@ -41,9 +42,15 @@ jobs:
           grep -F "name='app.gravilog.mobile' versionCode='2019' versionName='0.2.19'" /tmp/meta
           git bundle verify "$BUNDLE"
           git fetch "./$BUNDLE" HEAD
-          test "$(git rev-parse FETCH_HEAD)" = "$SOURCE"
-          test "$(git rev-parse $SOURCE^)" = "$BASE"
-          git checkout --detach "$SOURCE"
+          test "$(git rev-parse FETCH_HEAD)" = "$INPUT"
+          test "$(git rev-parse $INPUT^)" = "$BASE"
+          git checkout --detach "$INPUT"
+          sed -i "s/toBeDisabled()/toHaveJSProperty('disabled', true)/" tests/e2e/library.spec.js
+          git add tests/e2e/library.spec.js
+          test "$(git write-tree)" = 08211788751bf0356d9a8ba41ee20b74ba916148
+          export GIT_AUTHOR_DATE='@1797751878 +0000' GIT_COMMITTER_DATE='@1797751878 +0000'
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Check the native disabled property on the reading option'
+          test "$(git rev-parse HEAD)" = "$SOURCE"
           for file in src/library/{artwork,reading-state,library}.js src/styles/{library,tasks}.css src/tasks/task-center.js; do
             unzip -p "$APK" "assets/web/$file" | cmp - "$file"
           done
@@ -141,7 +148,7 @@ jobs:
           cd staging
           sha256sum "$APK" Gravilog-0.2.19-mac-arm64.dmg Gravilog-Setup-x64.exe | tee SHA256SUMS.txt
           gh release upload v0.2.19 --clobber Gravilog-0.2.19-mac-arm64.dmg Gravilog-Setup-x64.exe SHA256SUMS.txt
-          gh release view v0.2.19 --json assets --jq '.assets[] | [.name,.digest] | @tsv' > /tmp/assets
+          gh api repos/$GH_REPO/releases --jq '.[] | select(.draft and .tag_name=="v0.2.19") | .assets[] | [.name,.digest] | @tsv' > /tmp/assets
           for f in *.apk *.dmg *.exe SHA256SUMS.txt; do
             grep -Fx "$(printf '%s\tsha256:%s' "$f" "$(sha256sum "$f" | cut -d' ' -f1)")" /tmp/assets
           done
