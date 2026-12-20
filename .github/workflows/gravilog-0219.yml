@@ -13,11 +13,11 @@ env:
 jobs:
   prepare:
     if: github.repository == 'luxinglong/gravilog' && github.actor == 'luxinglong'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: main
           fetch-depth: 0
@@ -58,14 +58,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025, ubuntu-latest]
+        os: [macos-15, windows-2025, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.SOURCE }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - run: npm ci --no-audit --no-fund
@@ -91,9 +91,11 @@ jobs:
           curl.exe --retry 3 -fLsS "$url/$zip" -o $zip
           curl.exe --retry 3 -fLsS "$url/SHASUMS256.txt" -o hashes.txt
           $hash=(Get-FileHash $zip).Hash.ToLower()
-          if (!(Select-String -SimpleMatch "$hash  $zip" hashes.txt)) { throw 'Electron digest mismatch' }
-          npm pack rcedit@4.0.1 --silent
-          tar.exe -xf rcedit-4.0.1.tgz package/bin/rcedit-x64.exe
+          $official = (Get-Content hashes.txt | Where-Object { ($_.Trim() -split '\s+')[-1].TrimStart('*') -eq $zip })
+          Write-Output "Computed $hash. Official: $official"
+          if (!$official -or (($official.Trim() -split '\s+')[0] -ne $hash)) { throw 'Electron digest mismatch' }
+          $rcedit = npm pack rcedit@4 --silent
+          tar.exe -xf $rcedit package/bin/rcedit-x64.exe
           npm pack katex@0.16.10 --silent
           npm pack @highlightjs/cdn-assets@11.9.0 --silent
           ./scripts/windows/build.ps1 -InnoCompiler $compiler -ElectronZip $zip -ResourceEditor package/bin/rcedit-x64.exe -KatexArchive katex-0.16.10.tgz -HighlightArchive highlightjs-cdn-assets-11.9.0.tgz -ExcalidrawLicense android/EXCALIDRAW-LICENSE
@@ -116,11 +118,11 @@ jobs:
           retention-days: 2
   stage:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.SOURCE }}
           fetch-depth: 0
@@ -138,7 +140,7 @@ jobs:
           find artifacts -type f -exec cp {} staging/ \;
           cd staging
           sha256sum "$APK" Gravilog-0.2.19-mac-arm64.dmg Gravilog-Setup-x64.exe | tee SHA256SUMS.txt
-          gh release upload v0.2.19 Gravilog-0.2.19-mac-arm64.dmg Gravilog-Setup-x64.exe SHA256SUMS.txt
+          gh release upload v0.2.19 --clobber Gravilog-0.2.19-mac-arm64.dmg Gravilog-Setup-x64.exe SHA256SUMS.txt
           gh release view v0.2.19 --json assets --jq '.assets[] | [.name,.digest] | @tsv' > /tmp/assets
           for f in *.apk *.dmg *.exe SHA256SUMS.txt; do
             grep -Fx "$(printf '%s\tsha256:%s' "$f" "$(sha256sum "$f" | cut -d' ' -f1)")" /tmp/assets
