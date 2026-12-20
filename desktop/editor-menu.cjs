@@ -50,6 +50,7 @@ function registerEditorMenu(entry) {
       const template = options.editable && options.readingStateMenu
         ? ['想读', '在读', '已读'].map(state => ({
           ...command(state, state), type: 'checkbox', checked: options.readingState === state,
+          enabled: !Array.isArray(options.allowedReadingStates) || options.allowedReadingStates.includes(state),
         }))
         : items;
       Menu.buildFromTemplate(template).popup({

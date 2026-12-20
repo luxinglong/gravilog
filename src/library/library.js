@@ -3,7 +3,7 @@ const diaryLibrary = (() => {
   const shelf = byId('library');
   const detail = byId('libraryDetail');
   const body = byId('bookBody');
-  const states = ['想读', '在读', '已读'];
+  const { states } = libraryReading;
   const formats = ['纸书', '电子书', '纸书、电子书'];
   let collection = new Map();
   let statusFilter = '';
@@ -22,6 +22,199 @@ const diaryLibrary = (() => {
     node.onclick = action;
     return node;
   }
+  const confirmDialog = byId('libraryConfirm');
+  const hero = shelf.querySelector('.lib-hero');
+  const focus = byId('libraryFocus');
+  const tabs = byId('libraryTabs');
+  const advanced = byId('libraryAdvanced');
+  const options = byId('libraryOptions');
+  const {icon} = libraryArtwork;
+  let painted = false;
+  let lastFinished = null;
+
+  byId('libraryAdd').insertAdjacentHTML('afterbegin',icon('plus'));
+  shelf.querySelector('.lib-search').insertAdjacentHTML('afterbegin',icon('search'));
+  advanced.innerHTML = icon('filters');
+  advanced.onclick = () => {
+    options.hidden = !options.hidden;
+    advanced.setAttribute('aria-expanded', String(!options.hidden));
+  };
+  byId('libraryCancel').onclick = () => confirmDialog.close();
+  byId('bookClose').innerHTML = icon('close');
+
+  function action(title, onClick, symbol, cls = '') {
+    const node = button(title,onClick,cls);
+    node.insertAdjacentHTML('afterbegin',icon(symbol));
+    return node;
+  }
+  function confirmAction(title, text, yes, no, accept) {
+    byId('libraryConfirmTitle').textContent = title;
+    byId('libraryConfirmText').textContent = text;
+    byId('libraryCancel').textContent = no;
+    byId('libraryAccept').textContent = yes;
+    byId('libraryAccept').onclick = () => {
+      confirmDialog.close();
+      accept();
+    };
+    confirmDialog.showModal();
+    byId('libraryCancel').focus();
+  }
+  function writeNote(book) {
+    if (!collection.has(book.id) || !taskCanEdit()) return;
+    panel('写笔记');
+    const note = element('textarea');
+    note.rows = 5;
+    note.className = 'lib-note-input';
+    note.placeholder = '记下这一页的想法…';
+    note.setAttribute('aria-label','读书笔记');
+    const actions = element('div','','lib-actions');
+    const submit = button('保存笔记',()=>{
+      const text = note.value.trim();
+      if (!text || !collection.has(book.id)) return;
+      const p = element('p');
+      p.dataset.readingBook = book.id;
+      p.dataset.readingEdited = new Date().toISOString();
+      const run = element('span');
+      run.dataset.writtenOn = todayStr();
+      for (const [i,line] of text.split('\n').entries()) {
+        if (i) run.append(element('br'));
+        run.append(line);
+      }
+      p.append(run);
+      if (change(() => doc.append(p))) detail.close();
+    },'lib-primary');
+    submit.disabled = true;
+    note.oninput = () => { submit.disabled = !note.value.trim(); };
+    actions.append(button('取消',()=>detail.close()),submit);
+    body.append(element('p','《'+book.title+'》'),note,actions);
+    note.focus();
+  }
+  function filterByState(state, clear = false) {
+    statusFilter = state;
+    if (clear) {
+      byId('libraryQuery').value = '';
+      byId('libraryFormat').selectedIndex = filterRating.selectedIndex = filterYear.selectedIndex = 0;
+    }
+    draw();
+  }
+  function showWanted() {
+    filterByState('想读',true);
+    tabs.scrollIntoView({block:'start'});
+    byId('libraryGrid').querySelector('.lib-open')?.focus({preventScroll:true});
+  }
+  function rules() {
+    panel('读书不二');
+    body.append(element('p','同一时间，只能有一本书在读。开始后需要先读完它，才能换书。'),
+      element('p','你仍可以添加想读的书、查看其他书的资料、写笔记。在读的书不能退回想读或删除。'),
+      element('p','确认读完后，笔记随书保留。你可以稍后再选，也可以重读一本旧书。'),
+      button('知道了',()=>detail.close(),'lib-primary'));
+  }
+  function chooseActive() {
+    panel('保留哪一本在读？');
+    body.append(element('p','其余书籍将移到「想读」，所有读书笔记都会保留。'));
+    for (const book of libraryReading.active(collection)) {
+      const item = button('',()=>{
+        confirmAction('继续读《'+book.title+'》？','其他在读书籍会移到「想读」，笔记和书目信息保留。',
+          '确认保留','再想想',()=>{
+            if (collection.get(book.id) !== book || libraryReading.active(collection).length < 2) return;
+            if (change(()=>libraryReading.resolve(collection,book))) detail.close();
+          });
+      },'lib-choice');
+      item.append(art(book),element('span',[book.title, book.author,book.edition,book.format].filter(Boolean).join(' · ')));
+      body.append(item);
+    }
+  }
+
+  // The form, native context menu, book details and hero share a single write gate.
+  function saveBook(before, book, onSaved) {
+    const id = book.id;
+    const changed = before?.state !== book.state;
+    const canSave = () => taskCanEdit() && collection.get(id) === (before || undefined)
+      && libraryReading.allowed(collection,id,book.state);
+    if (!canSave()) return;
+    const start = changed && book.state === '在读';
+    const finish = changed && before?.state === '在读';
+    const commit = () => {
+      if (!canSave()) return;
+      if (start || finish) {
+        lastFinished = finish ? id : null;
+        statusFilter = '';
+      }
+      if (!change(() => collection.set(id,book))) return;
+      onSaved();
+      if (shelf.open && (start || finish)) shelf.querySelector('main').scrollTop = 0;
+    };
+    if (start) confirmAction('开始读《'+book.title+'》？','开始后，这将是唯一在读的书。读完之前不能换书。','确认开始','再想想',commit);
+    else if (finish) confirmAction('读完《'+book.title+'》了吗？','确认后，这本书会移到「已读」，所有笔记都会保留。你可以选择下一本，也可以先停在这里。','确认读完','还在读',commit);
+    else commit();
+  }
+  function setReading(book, next) {
+    saveBook(book,{...book,state:next},()=>detail.close());
+  }
+  function drawFocus(books) {
+    const active = libraryReading.active(collection);
+    const book = active.length === 1 ? active[0] : null;
+    const wanted = books.some(b=>b.state==='想读');
+    const done = collection.get(lastFinished);
+    const editable = taskCanEdit();
+    const advancedOn = !!(filterYear.selectedIndex || filterRating.selectedIndex || groupBooks.selectedIndex);
+    advanced.classList.toggle('lib-on',advancedOn);
+    for (const tab of tabs.children) {
+      const state = tab.dataset.state;
+      tab.lastChild.textContent = state ? books.filter(b=>b.state===state).length : books.length;
+      tab.setAttribute('aria-pressed', String(statusFilter === state));
+    }
+    hero.hidden = !!(linking || selected);
+    if (hero.hidden) return;
+    if (!painted) {
+      painted = true;
+      try { libraryArtwork.landscape(byId('libraryScene')); }
+      catch { byId('libraryScene').hidden = true; }
+    }
+    const copy = element('div','','lib-copy');
+    const intro = element('div','','lib-intro');
+    const eyebrow = action('读书不二',rules,'bookmark','lib-eyebrow');
+    eyebrow.insertAdjacentHTML('beforeend',icon('info'));
+    const actions = element('div','','lib-actions');
+    const meta = element('div','','lib-meta');
+    const heading = element('h3');
+    intro.append(eyebrow,heading,meta);
+    focus.replaceChildren();
+    focus.classList.toggle('lib-empty-focus',!book);
+    if (book) {
+      const cover = button('',()=>details(book),'lib-focus-cover');
+      cover.setAttribute('aria-label','查看在读书籍');
+      cover.append(art(book));
+      focus.append(cover);
+      heading.textContent = book.title;
+      meta.append(element('strong','在读'));
+      for (const text of [book.author,book.format].filter(Boolean)) meta.append(element('i'),element('span',text));
+      meta.append(element('i'),button(notes(book.id).length+' 条笔记',()=>details(book),'lib-link'));
+      const rule = element('p','读完这一本，才能开始下一本。','lib-rule');
+      rule.insertAdjacentHTML('afterbegin',icon('lock'));
+      intro.append(rule);
+      if (editable) actions.append(action('写笔记',()=>writeNote(book),'pen','lib-primary'),
+        action('标为读完',()=>setReading(book,'已读'),'check'));
+    } else if (active.length) {
+      heading.textContent = '选择一本继续读';
+      meta.textContent = '发现 '+active.length+' 本在读书籍。选定一本后，其余移到「想读」，笔记保留。';
+      if (editable) actions.append(action('选择在读书',chooseActive,'book','lib-primary'));
+    } else {
+      heading.textContent = done ? '下一本，读什么？' : '选一本，开始读';
+      meta.textContent = done ? '《'+done.title+'》已读完，笔记已保留。' : '一次只读一本，读完再选下一本。';
+      if (wanted) actions.append(action('从想读中选一本',showWanted,'book','lib-primary'));
+      else if (editable) actions.append(action('添加想读的书',()=>edit(),'plus','lib-primary'));
+    }
+    copy.append(intro,actions);
+    focus.append(copy);
+  }
+  for (const state of ['',...states]) {
+    const tab = button(state || '全部',()=>filterByState(state));
+    tab.dataset.state = state;
+    tab.append(element('span'));
+    tabs.append(tab);
+  }
+
   let selected = null;
   let refreshing = false;
   const refreshStatus = element('small');
@@ -35,7 +228,6 @@ const diaryLibrary = (() => {
   const sortBooks = element('select');
   sortBooks.setAttribute('aria-label','书架排序');
   for (const option of ['最近添加','豆瓣评分从高到低','出版时间从新到旧','最近访问']) sortBooks.append(element('option',option));
-  sortBooks.onchange = () => draw();
   byId('libraryFormat').after(sortBooks);
   const ratingBands = ['9–10 分','8–不足 9 分','7–不足 8 分','不足 7 分','暂无评分'];
   function shelfSelect(label, values) {
@@ -48,7 +240,14 @@ const diaryLibrary = (() => {
   const groupBooks = shelfSelect('书架分组',['不分组','按豆瓣评分分组','按出版年份分组']);
   const filterRating = shelfSelect('豆瓣评分筛选',['全部评分',...ratingBands]);
   const filterYear = shelfSelect('出版年份筛选',['全部年份']);
-  sortBooks.after(groupBooks,filterRating,filterYear);
+  options.append(groupBooks,filterRating,filterYear);
+  const sizing = element('span','','lib-measure');
+  shelf.append(sizing);
+  function fitSort() {
+    sizing.textContent = sortBooks.value;
+    sortBooks.style.width = (Math.ceil(sizing.getBoundingClientRect().width) + 44) + 'px';
+  }
+  sortBooks.onchange = () => {fitSort();draw();};
   byId('libraryGrid').before(refreshStatus);
   const refreshSelected = button('批量刷新豆瓣', async () => {
     if (refreshing || !selected?.size || !taskCanEdit()) return;
@@ -72,7 +271,7 @@ const diaryLibrary = (() => {
     if (updates.size) change(() => {
       for (const [id,{original,updated}] of updates) {
         if (collection.get(id) !== original) continue;
-        collection.set(id,{...original,...updated,catalogSource:'douban'});
+        collection.set(id,libraryReading.merge(original,{...updated,catalogSource:'douban',cover:updated.cover || original.cover}));
         saved++;
       }
     });
@@ -97,7 +296,7 @@ const diaryLibrary = (() => {
   });
   byId('libraryBatch').before(selectBooks,selectAll,refreshSelected,deleteSelected);
   function removeBooks(ids, label) {
-    if (!taskCanEdit() || !window.confirm('从图书馆删除' + label + '？关联的日记原文会保留。')) return false;
+    if (!taskCanEdit() || !libraryReading.canRemove(collection, ids) || !window.confirm('从图书馆删除' + label + '？关联的日记原文会保留。')) return false;
     return change(() => {
       for (const id of ids) collection.delete(id);
       for (const block of doc.querySelectorAll('[data-reading-book]')) {
@@ -111,12 +310,14 @@ const diaryLibrary = (() => {
   let metadataCache = null;
   function load() {
     metadataCache = null;
+    confirmDialog.close();
+    lastFinished = null;
     selected = null;
     collection = new Map();
     doc.querySelectorAll(':scope > template[data-library-book]').forEach(record => {
       try {
         const b = JSON.parse(record.dataset.libraryBook);
-        if (typeof b.id === 'string' && typeof b.title === 'string') collection.set(b.id, b);
+        if (typeof b.id === 'string' && typeof b.title === 'string') collection.set(b.id,states.includes(b.state) ? b : {...b,state:'想读'});
       } catch { /* Ignore malformed legacy records. */ }
       record.remove();
     });
@@ -143,13 +344,17 @@ const diaryLibrary = (() => {
     return true;
   }
   function art(book) {
-    const box = element('span', '', 'lib-art');
-    if (/^data:image\/jpeg;base64,/.test(book.cover || '')) {
+    const box = element('span','','lib-art');
+    box.setAttribute('aria-hidden','true');
+    const design = () => { box.innerHTML = libraryArtwork.cover({title:book.title || '未命名',author:book.author}); };
+    if (!book.designCover && /^data:image\/(jpeg|png|webp);base64,/i.test(book.cover || '')) {
       const img = element('img');
       img.alt = '';
+      img.decoding = 'async';
+      img.onerror = design;
       img.src = book.cover;
       box.append(img);
-    } else box.append(element('span', book.title));
+    } else design();
     return box;
   }
   function notes(id) {
@@ -205,13 +410,10 @@ const diaryLibrary = (() => {
     selectBooks.hidden = !taskCanEdit() || !!linking || !collection.size;
     selectBooks.textContent = selected ? '取消' : '选择';
     selectAll.hidden = deleteSelected.hidden = !selected;
-    byId('libraryAdd').hidden = !!selected;
-    byId('libraryBatch').hidden = !!selected || !window.gravilogBookOCR?.shelf;
+    byId('libraryAdd').hidden = !!(selected || linking);
+    byId('libraryBatch').hidden = !!(selected || linking) || !window.gravilogBookOCR?.shelf;
     byId('libraryBatch').disabled = !taskCanEdit();
     byId('libraryAdd').disabled = !taskCanEdit();
-    const chip = byId('libraryFilter');
-    chip.hidden = !statusFilter;
-    chip.textContent = statusFilter + ' ×';
     const query = byId('libraryQuery').value.trim().toLocaleLowerCase();
     const titleCounts = new Map();
     for (const book of collection.values()) {
@@ -230,6 +432,7 @@ const diaryLibrary = (() => {
     const year = filterYear.value;
     filterYear.replaceChildren(...['全部年份',...years].map(value => element('option',value)));
     if (years.includes(year)) filterYear.value = year;
+    drawFocus(books);
     const groupBy = groupBooks.selectedIndex === 1 ? ratingBand :
       groupBooks.selectedIndex === 2 ? publicationYear : null;
     const groupOrder = groupBooks.selectedIndex === 1 ? ratingBands : years;
@@ -258,11 +461,12 @@ const diaryLibrary = (() => {
         open.dataset.selectBook = b.id;
         open.setAttribute('aria-pressed', String(selected.has(b.id)));
       }
-      open.append(art(b), element('strong', b.title), element('small', [b.author,b.format].filter(Boolean).join(' · ')));
-      const state = button(b.state, () => { statusFilter = b.state; draw(); }, 'lib-status');
+      open.title = [b.title,b.author,b.format,publication(b),b.rating && '豆瓣 '+b.rating].filter(Boolean).join(' · ');
+      open.append(art(b),element('strong',b.title),element('small',b.author || b.format || '　'));
+      const state = button(b.state, () => filterByState(b.state), 'lib-status');
       state.dataset.state = b.state;
-      open.append(element('small',publication(b) || '出版时间未知'));
-      if (b.rating) open.append(element('small','豆瓣 ' + b.rating,'lib-rating'));
+      if (filterYear.selectedIndex || sortBooks.selectedIndex === 2) open.append(element('small',publication(b) || '出版时间未知'));
+      if (b.rating && (filterRating.selectedIndex || sortBooks.selectedIndex === 1)) open.append(element('small','豆瓣 '+b.rating,'lib-rating'));
       if (titleCounts.get(nameKey(b.title)) > 1) open.append(element('span','重名','lib-duplicate'));
       card.addEventListener('contextmenu', async event => {
         const menu = window.gravilogEditorMenu;
@@ -270,10 +474,11 @@ const diaryLibrary = (() => {
         event.preventDefault();
         try {
           const next = await menu.show({
-            editable:true, readingStateMenu:true, readingState:b.state, x:event.clientX, y:event.clientY,
+            editable:true, readingStateMenu:true, readingState:b.state,
+            allowedReadingStates:states.filter(s=>libraryReading.allowed(collection,b.id,s)), x:event.clientX, y:event.clientY,
           });
           if (states.includes(next) && next !== b.state && collection.get(b.id) === b) {
-            change(() => collection.set(b.id,{...b,state:next}));
+            setReading(b,next);
           }
         } catch { /* The detail editor remains available. */ }
       });
@@ -295,7 +500,10 @@ const diaryLibrary = (() => {
   }
   function updateDeleteCount() {
     deleteSelected.textContent = '删除（' + selected.size + '）';
-    deleteSelected.disabled = refreshing || !selected.size;
+    const blocked = !libraryReading.canRemove(collection,selected);
+    deleteSelected.disabled = refreshing || !selected.size || blocked;
+    deleteSelected.title = blocked ? '请先取消选择在读的书' : '';
+    if (blocked) deleteSelected.textContent = '在读书不可删除';
     refreshSelected.disabled = refreshing || !selected.size;
   }
   function openShelf(block = null) {
@@ -309,6 +517,8 @@ const diaryLibrary = (() => {
     byId('libraryQuery').value = '';
     draw();
     if (!shelf.open) shelf.showModal();
+    fitSort();
+    shelf.querySelector('main').scrollTop = 0;
   }
   function panel(title) {
     generation++;
@@ -316,11 +526,13 @@ const diaryLibrary = (() => {
     byId('bookHeading').textContent = title;
     body.replaceChildren();
     if (!detail.open) detail.showModal();
+    detail.scrollTop = 0;
   }
   function showBlock(block) {
     detail.close();
     shelf.close();
     if (!doc.contains(block)) return;
+    if (typeof expandEditor === 'function') expandEditor(false);
     doc.focus();
     placeCursorInBlock(block);
     block.scrollIntoView({block:'center'});
@@ -332,7 +544,7 @@ const diaryLibrary = (() => {
     const apply = book => {
       if (!active()) return;
       const fields = Object.fromEntries(Object.entries(book).filter(([,value]) => typeof value === 'string' && value.trim()));
-      if (change(() => collection.set(b.id,{...b,...fields}))) details(collection.get(b.id));
+      if (change(() => collection.set(b.id,libraryReading.merge(b,fields)))) details(collection.get(b.id));
     };
     const source = window.gravilogBookSources;
     const douban = window.gravilogDouban;
@@ -396,7 +608,30 @@ const diaryLibrary = (() => {
       if (shelf.open && sortBooks.value === '最近访问') draw();
     }
     panel(b.title);
-    body.append(art(b),element('small',[b.author,b.edition,b.isbn,b.format,b.state,b.rating && '豆瓣 ' + b.rating].filter(Boolean).join(' · ')));
+    const summary = element('div','','lib-summary');
+    const meta = element('div');
+    meta.append(element('strong',b.state),element('p',[b.author,b.format].filter(Boolean).join(' · ')),
+      element('small',[b.edition,publication(b),b.isbn,b.rating && '豆瓣 '+b.rating].filter(Boolean).join(' · ')));
+    summary.append(art(b),meta);
+    body.append(summary);
+    if (taskCanEdit()) {
+      const active = libraryReading.active(collection);
+      const actions = element('div','','lib-actions');
+      actions.append(action('写笔记',()=>writeNote(b),'pen'));
+      if (active.length > 1) {
+        actions.append(action('选择在读书',chooseActive,'book','lib-primary'));
+      } else if (active[0] === b) {
+        actions.append(action('标为读完',()=>setReading(b,'已读'),'check','lib-primary'));
+      } else if (active.length) {
+        const notice = element('p','正在读《'+active[0].title+'》。读完后才能'+(b.state==='已读'?'重读':'开始读')+'这本书。','lib-notice');
+        notice.insertAdjacentHTML('afterbegin',icon('lock'));
+        body.append(notice);
+        actions.append(action('查看在读书',()=>details(active[0]),'book','lib-primary'));
+      } else {
+        actions.append(action(b.state==='已读'?'开始重读':'开始阅读',()=>setReading(b,'在读'),'book','lib-primary'));
+      }
+      body.append(actions);
+    }
     const recent = notes(b.id);
     if (recent.length) {
       body.append(element('strong','最近的笔记'));
@@ -489,7 +724,7 @@ const diaryLibrary = (() => {
         try {
           const book = await window.gravilogDouban.book(canonical.split('/')[4]);
           if (detail.open && generation === version && collection.get(b.id) === b &&
-              change(() => collection.set(b.id,{...b,...book,cover:book.cover || (validDouban(b.douban) === book.douban ? b.cover : ''),catalogSource:'douban'}))) details(collection.get(b.id));
+              change(() => collection.set(b.id,libraryReading.merge(b,{...book,cover:book.cover || (validDouban(b.douban) === book.douban ? b.cover : ''),catalogSource:'douban'})))) details(collection.get(b.id));
         } catch (error) {
           if (error.message.includes('DOUBAN_LOGIN_REQUIRED')) {
             message.textContent='豆瓣要求登录，客户端暂时无法读取资料。你可以先保存链接，再在浏览器打开。';
@@ -499,13 +734,8 @@ const diaryLibrary = (() => {
         } finally { update.disabled = false; }
       };
     }
-    body.append(button('编辑书目与阅读状态', () => edit(b)),button('写读书笔记', () => {
-      const p = element('p');
-      p.dataset.readingBook = b.id;
-      p.append(element('br'));
-      if (change(() => doc.append(p))) showBlock(p);
-    }));
-    body.append(button('删除藏书', () => {
+    body.append(button('编辑书目与阅读状态', () => edit(b)));
+    if (b.state !== '在读') body.append(button('删除藏书', () => {
       if (removeBooks(new Set([b.id]), '《' + b.title + '》')) detail.close();
     }));
   }
@@ -622,6 +852,25 @@ const diaryLibrary = (() => {
       form.append(wrapper);
       fields[key] = input;
     }
+    for (const choice of fields.state.options) {
+      choice.disabled = !libraryReading.allowed(collection,existing?.id,choice.value);
+    }
+    if (fields.state.querySelector('option:disabled')) {
+      fields.state.parentElement.after(element('small','读书不二 · 在读的书需先读完，才能换书。'));
+    }
+    preview.className = 'lib-cover-preview';
+    const designLabel = element('label','封面样式');
+    const style = element('select');
+    style.append(element('option','优先使用原图'),element('option','设计封面'));
+    style.selectedIndex = current.designCover ? 1 : 0;
+    designLabel.append(style);
+    const rendered = element('div');
+    function renderCover() {
+      rendered.replaceChildren(art({cover,title:fields.title.value,author:fields.author.value,designCover:style.selectedIndex===1}));
+    }
+    style.onchange = fields.title.oninput = fields.author.oninput = renderCover;
+    preview.append(rendered,designLabel);
+    renderCover();
     const submit = element('button',pending.length ? '保存并核对下一本' : '保存');
     submit.type = 'submit';
     let catalog = null;
@@ -634,7 +883,8 @@ const diaryLibrary = (() => {
         catalog = book;
         if (book) {
           for (const key of ['title','author','edition','isbn','published','douban']) fields[key].value = book[key] || '';
-          cover = book.cover;
+          cover = book.cover || cover;
+          renderCover();
         }
       }, catalog);
       fields.title.onchange = () => searchCatalog();
@@ -668,7 +918,7 @@ const diaryLibrary = (() => {
               catalog = null;
               for (const key of ['title','author','edition','published','isbn']) fields[key].value = book[key] || '';
               if (book.cover) cover = book.cover;
-              preview.replaceChildren(art({cover,title:book.title}));
+              renderCover();
               sources.textContent = '已采用 '+book.catalogSource+' 的书目';
             });
             if (book.cover) choose.prepend(art(book));
@@ -698,7 +948,7 @@ const diaryLibrary = (() => {
           canvas.height = Math.max(1,Math.round(bitmap.height*scale));
           canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
           cover = canvas.toDataURL('image/jpeg',.92);
-          preview.replaceChildren(art({cover,title:fields.title.value}));
+          renderCover();
         } finally { bitmap.close(); }
       } catch { message.textContent='无法读取本地封面。'; }
       finally { submit.disabled = false; }
@@ -725,7 +975,7 @@ const diaryLibrary = (() => {
           }
           fields.format.value = '电子书';
           if (book.cover) cover = book.cover;
-          preview.replaceChildren(art({cover,title:fields.title.value}));
+          renderCover();
           message.textContent = '已读取 EPUB 资料，请核对后保存。';
         } catch { message.textContent = '无法读取 EPUB，可手动填写书目。'; }
         finally { submit.disabled = false; }
@@ -755,7 +1005,7 @@ const diaryLibrary = (() => {
         if (!existing?.cover) cover = jpeg(320);
         const image = jpeg(1800);
         bitmap.close();
-        preview.replaceChildren(art({cover}));
+        renderCover();
         if (!window.gravilogBookOCR) { message.textContent='封面已就绪，可手动填写书目。'; return; }
         message.textContent='正在本机识别…';
         const result = await window.gravilogBookOCR.read(image);
@@ -763,9 +1013,11 @@ const diaryLibrary = (() => {
         for (const key of ['title','author','edition','isbn']) {
           if (!initialValues[key] && !fields[key].value && result[key]) fields[key].value = result[key];
         }
+        renderCover();
         message.textContent = '已用' + result.engine + '识别，请核对书目。';
         const evidence = element('details');
         evidence.append(element('summary','查看识别原文'),element('p',result.text));
+        preview.querySelector('details')?.remove();
         preview.append(evidence);
         if (searchCatalog && !existing) await searchCatalog();
       } catch { if (relevant()) message.textContent='未能识别这张图片，可重新选择或手动填写。'; }
@@ -791,11 +1043,12 @@ const diaryLibrary = (() => {
       if (values.douban && !validDouban(values.douban)) { message.textContent='请输入豆瓣读书的具体图书条目链接。'; fields.douban.focus(); return; }
       const book = {...existing,...values,...(alternative && {catalogSource:alternative.catalogSource,sourceURL:alternative.sourceURL}),
         ...(catalog && {rating:catalog.rating,catalogSource:'douban',sourceURL:''}),
-        cover,id:existing?.id || crypto.randomUUID(),addedOn:existing?.addedOn || todayStr()};
-      if (!change(() => collection.set(book.id,book))) return;
-      if (pending.length) edit(null,pending,format);
-      else if (existing) details(book);
-      else detail.close();
+        cover,designCover:style.selectedIndex===1,id:existing?.id || crypto.randomUUID(),addedOn:existing?.addedOn || todayStr()};
+      saveBook(existing,book,()=>{
+        if (pending.length) edit(null,pending,format);
+        else if (existing) details(book);
+        else detail.close();
+      });
     };
     if (files.length) recognize(files[0]);
     else if (chooseImage) upload.click();
@@ -819,7 +1072,6 @@ const diaryLibrary = (() => {
   byId('libraryTrigger').onclick = () => openShelf();
   byId('libraryBack').onclick = byId('libraryMacBack').onclick = () => shelf.close();
   byId('libraryQuery').oninput = byId('libraryFormat').onchange = draw;
-  byId('libraryFilter').onclick = () => { statusFilter=''; draw(); };
   const draftDB = () => new Promise((resolve,reject) => {
     const request = indexedDB.open('gravilog-library-import',1);
     request.onupgradeneeded = () => request.result.createObjectStore('draft');
@@ -902,8 +1154,10 @@ const diaryLibrary = (() => {
       if (change(() => {
         for (const item of selected) {
           const id = crypto.randomUUID();
-          collection.set(id,{id,title:item.name.value.trim(),author:'',format:format.value,state:'想读',
-            addedOn:todayStr(),cover:'',edition:'',isbn:'',douban:'',...(item.catalog() && {...item.catalog(),catalogSource:'douban'})});
+          const book = {id,title:item.name.value.trim(),author:'',format:format.value,state:'想读',
+            addedOn:todayStr(),cover:'',edition:'',isbn:'',douban:''};
+          const catalog = item.catalog();
+          collection.set(id,catalog ? libraryReading.merge(book,{...catalog,catalogSource:'douban'}) : book);
         }
       })) {
         for (const item of selected) { items.splice(items.indexOf(item),1); item.row.remove(); }

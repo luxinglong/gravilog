@@ -27,7 +27,7 @@
 <link rel="stylesheet" href="./src/canvas/excalidraw.bundle.css?v=20260528-excalidraw">
 <link rel="stylesheet" href="./src/styles/main.css?v=profile-storage">
 <link rel="stylesheet" href="./src/styles/library.css">
-<link rel="stylesheet" href="./src/styles/tasks.css?v=7">
+<link rel="stylesheet" href="./src/styles/tasks.css?v=9">
 <link rel="stylesheet" href="./src/styles/profile.css?v=profile-spacing">
 </head>
 <body>
@@ -196,28 +196,57 @@
   </section>
 </dialog>
 <dialog id="library" aria-labelledby="libraryTitle">
-  <header class="task-header"><strong>重力日记</strong><button class="task-back" id="libraryBack">‹ 返回日记</button></header>
-  <main><button type="button" class="mac-diary-back" id="libraryMacBack" aria-label="返回日记">‹ 日记</button><div class="lib-row"><h2 id="libraryTitle">图书馆</h2><div><button id="libraryBatch" hidden>批量导入</button> <button id="libraryAdd">＋ 添加书籍</button></div></div>
-  <div class="lib-tools"><select id="libraryFormat" aria-label="藏书形式"><option>全部</option><option>纸书</option><option>电子书</option></select><button id="libraryFilter" hidden></button><input type="search" id="libraryQuery" placeholder="搜索书名、作者" aria-label="搜索书名、作者"></div>
-  <div id="libraryGrid"></div></main>
+  <header class="task-header">
+    <div class="lib-brand"><img src="./src/assets/symbol-light.svg" width="22" alt="">Gravilog</div>
+    <button class="task-back" id="libraryBack">‹ 返回日记</button>
+  </header>
+  <main>
+    <div class="lib-wrap">
+      <button type="button" class="mac-diary-back" id="libraryMacBack" aria-label="返回日记">‹ 日记</button>
+      <div class="lib-row lib-heading">
+        <h2 id="libraryTitle">图书馆</h2>
+        <div class="lib-controls"><button id="libraryBatch" hidden>批量导入</button><button id="libraryAdd">添加书籍</button></div>
+      </div>
+      <section class="lib-hero" aria-label="读书不二" hidden>
+        <canvas id="libraryScene" width="1440" height="560" aria-hidden="true"></canvas>
+        <div id="libraryFocus"></div>
+      </section>
+      <div class="lib-tools">
+        <nav id="libraryTabs" aria-label="阅读状态"></nav>
+        <div class="lib-filters">
+          <label class="lib-search"><input type="search" id="libraryQuery" placeholder="搜索书名、作者" aria-label="搜索书名、作者"></label>
+          <select id="libraryFormat" aria-label="藏书形式"><option value="全部">全部形式</option><option>纸书</option><option>电子书</option></select>
+          <button id="libraryAdvanced" aria-label="分组和筛选" aria-expanded="false" aria-controls="libraryOptions" title="分组和筛选"></button>
+        </div>
+      </div>
+      <div id="libraryOptions" hidden></div>
+      <div id="libraryGrid"></div>
+    </div>
+  </main>
+</dialog>
+<dialog id="libraryConfirm" aria-labelledby="libraryConfirmTitle">
+  <h2 id="libraryConfirmTitle"></h2>
+  <p id="libraryConfirmText"></p>
+  <div class="lib-actions"><button id="libraryCancel"></button><button id="libraryAccept" class="lib-primary"></button></div>
 </dialog>
 <dialog id="libraryDetail" aria-labelledby="bookHeading"><header class="lib-row"><h2 id="bookHeading">书籍详情</h2><button id="bookClose" aria-label="关闭">×</button></header><div id="bookBody"></div></dialog>
 <dialog id="taskCenter" class="task-center" aria-labelledby="taskHeading">
   <header class="task-header">
     <img class="task-brand task-brand-light" src="./src/assets/symbol-light.svg" width="22" height="22" alt="">
     <img class="task-brand task-brand-dark" src="./src/assets/symbol-dark.svg" width="22" height="22" alt="">
-    <strong>重力日记</strong>
+    <strong>Gravilog</strong>
     <button type="button" class="task-back" data-task-command="close">‹ 返回日记</button>
   </header>
   <section class="task-main" aria-labelledby="taskHeading">
     <button type="button" class="mac-diary-back" data-task-command="close" aria-label="返回日记">‹ 日记</button>
     <div class="task-page-head">
-      <h2 id="taskHeading" tabindex="-1">任务</h2>
+      <div class="task-page-title"><h2 id="taskHeading" tabindex="-1">任务</h2><span id="taskToday"></span></div>
       <nav class="task-nav" aria-label="任务视图">
         <button type="button" data-task-view="priority" aria-pressed="false">四象限</button>
         <button type="button" data-task-view="board" aria-pressed="true">看板</button>
         <button type="button" data-task-view="calendar" aria-pressed="false">日历</button>
       </nav>
+      <label class="task-search"><input type="search" id="taskSearch" placeholder="搜索任务" aria-label="搜索当前视图的任务"></label>
     </div>
     <div id="taskViewBody"></div>
   </section>
@@ -358,6 +387,8 @@
 
 <script src="./src/core/date-bootstrap.js?v=20260524-calendar-room"></script>
 <script src="./src/editor/math-editing.js?v=task-list"></script>
+<script src="./src/library/artwork.js"></script>
+<script src="./src/library/reading-state.js"></script>
 <script src="./src/library/library.js"></script>
 <script src="./src/tasks/task-store.js?v=4"></script>
 <script src="./src/editor/edit-window.js"></script>
@@ -376,7 +407,7 @@
 <script src="./src/canvas/canvas.js?v=20260528-excalidraw"></script>
 <script src="./src/storage/storage-sync.js?v=profile-storage"></script>
 <script src="./src/calendar/calendar.js?v=task-calendar"></script>
-<script src="./src/tasks/task-center.js?v=5"></script>
+<script src="./src/tasks/task-center.js?v=6"></script>
 <script src="./src/ui/events.js?v=task-workspace"></script>
 <script src="./src/ui/toolbar-tooltip.js?v=1"></script>
 <script src="./src/ui/desktop-update.js?v=profile"></script>
