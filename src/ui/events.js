@@ -90,8 +90,18 @@ function updateFormatButtons(){
   const selection=window.getSelection();
   const inEditor=editorHost().isContentEditable&&selection.anchorNode&&doc.contains(selection.anchorNode)&&doc.contains(selection.focusNode);
   for(const button of formatButtons){
-    button.setAttribute('aria-pressed',String(Boolean(inEditor)&&document.queryCommandState(button.dataset.command)));
+    const pressed=String(Boolean(inEditor)&&document.queryCommandState(button.dataset.command));
+    if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
   }
 }
-document.addEventListener('selectionchange',updateFormatButtons);
-doc.addEventListener('input',updateFormatButtons);
+let formatFrame=0;
+function queueFormatButtons(){
+  if(formatFrame||composingStats)return;
+  formatFrame=requestAnimationFrame(()=>{
+    formatFrame=0;
+    if(!composingStats)updateFormatButtons();
+  });
+}
+document.addEventListener('selectionchange',queueFormatButtons);
+doc.addEventListener('input',queueFormatButtons);
+doc.addEventListener('compositionend',queueFormatButtons);

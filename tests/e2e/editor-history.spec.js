@@ -98,3 +98,37 @@ test('incremental V2 conversion matches the legacy serializer for mixed editor b
     }),
   ).toEqual([true, '<p>后来修改</p>']);
 });
+
+test('plain text input leaves formulas in sibling list items intact and still expands Markdown', async ({ page }) => {
+  await page.evaluate(() => {
+    doc.innerHTML = '<ul><li><span class="tex" data-tex="x"></span></li><li>内容</li></ul>';
+    renderAllContent();
+    window.renderedFormula = doc.querySelector('.tex').firstChild;
+    getSelection().collapse(doc.querySelector('li:last-child').firstChild, 2);
+  });
+  await page.keyboard.insertText('普通输入');
+  await page.keyboard.insertText('**加粗**');
+  await expect(page.locator('#doc li b')).toHaveText('加粗');
+  expect(await page.evaluate(() => doc.querySelector('.tex').firstChild === window.renderedFormula)).toBe(true);
+});
+
+test('media extraction reuses unchanged blocks and invalidates a changed image', async ({ page }) => {
+  expect(await page.evaluate(() => {
+    doc.innerHTML = '<p>正文</p><p><img src="data:image/png;base64,QQ=="></p>';
+    const original = extractImageAsset;
+    let calls = 0;
+    window.extractImageAsset = (...args) => { calls++; return original(...args); };
+    function capture(savedAt) {
+      const blocks = pushUndo();
+      const draft = { doc: snapshotHTML(blocks), savedAt };
+      rememberSnapshotBlocks(draft, blocks);
+      return Object.values(snapshotToV2(draft).assets)[0];
+    }
+    capture('first');
+    doc.firstChild.append('字');
+    const same = capture('second');
+    doc.querySelector('img').src = 'data:image/png;base64,Qg==';
+    const changed = capture('third');
+    return [calls, same.createdAt, same.data, changed.data];
+  })).toEqual([2, 'second', 'data:image/png;base64,QQ==', 'data:image/png;base64,Qg==']);
+});

@@ -1,5 +1,27 @@
 const desktopDirectoryAPI=window.desktopDiarySync;
 
+// Keep the normal synchronous encoder as a fallback for older desktop shells.
+// One worker per directory write keeps a failed job isolated from later retries.
+async function encodeDesktopDiary(snapshot,diary){
+  if(typeof Worker==='undefined')return null;
+  let worker,timeout;
+  try{
+    worker=new Worker('./src/storage/diary-encoder.js');
+    return await new Promise((resolve,reject)=>{
+      timeout=setTimeout(()=>reject(new Error('Diary encoder timed out')),10000);
+      worker.onerror=worker.onmessageerror=reject;
+      worker.onmessage=event=>resolve(event.data);
+      worker.postMessage({snapshot,diary});
+    });
+  }catch(error){
+    console.warn('Background diary encoding unavailable',error);
+    return null;
+  }finally{
+    clearTimeout(timeout);
+    worker?.terminate();
+  }
+}
+
 function nativeSyncDirectory({id,name,displayPath}){
   let revision;
   function checked(result){
@@ -8,6 +30,7 @@ function nativeSyncDirectory({id,name,displayPath}){
   }
   const directory=(prefix='')=>({
     id,name,displayPath,kind:'directory',nativeSync:true,
+    encodeDiary:desktopDirectoryAPI.desktopDrafts?encodeDesktopDiary:null,
     unchangedResources:desktopDirectoryAPI.unchangedResources
       ?paths=>desktopDirectoryAPI.unchangedResources(id,paths):null,
     async hasExternalChange(){return (await desktopDirectoryAPI.revision(id))!==revision},
@@ -26,7 +49,10 @@ function nativeSyncDirectory({id,name,displayPath}){
         async createWritable(){
           let data;
           return {
-            async write(value){data=typeof value==='string'?new TextEncoder().encode(value):new Uint8Array(await value.arrayBuffer())},
+            async write(value){
+              if(value instanceof Uint8Array)data=value;
+              else data=typeof value==='string'?new TextEncoder().encode(value):new Uint8Array(await value.arrayBuffer());
+            },
             async close(){
               const written=checked(await desktopDirectoryAPI.write(id,file,data,revision));
               if(written.changed)throw new DOMException('The diary changed on disk','DiaryRevisionChanged');

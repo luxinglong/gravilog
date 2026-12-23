@@ -48,6 +48,8 @@ macOS 客户端会记住你选定的同步目录，之后启动时自动连接�
 
 ### Windows 安装版
 
+Windows 0.2.20 将日记文件编码和同步校验移到后台，复用未改动的图片，减少长日记保存时的输入停顿。中文输入法选词时会等待文字确认后再定时保存草稿，连续编辑产生的目录写入会合并。升级后可以继续使用原同步目录和日记文件。
+
 从 [GitHub Releases](https://github.com/luxinglong/gravilog/releases) 下载 `Gravilog-Setup-x64.exe`。
 
 双击 `Gravilog-Setup-x64.exe` 安装到当前用户，安装后从开始菜单打开 Gravilog。桌面版内置 Electron、公式渲染和代码高亮资源。程序、快捷方式和安装包使用与 macOS 版相同的浅色图标。标题栏和窗口控制按钮随日间或夜间模式切换。

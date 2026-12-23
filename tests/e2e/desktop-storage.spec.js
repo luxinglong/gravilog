@@ -218,3 +218,66 @@ test('a large desktop diary writes every paragraph and reloads without runtime w
   });
   expect(saved).toEqual([420, false, false, '段落280已保存', '段落419', false]);
 });
+
+test('IME candidates stay out of timed drafts and committed text reaches disk on close', async ({ page }) => {
+  await openDesktop(page);
+  await page.keyboard.insertText('前文');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: 'ni', selectionStart: 2, selectionEnd: 2 });
+  await page.evaluate(async () => {
+    captureLocalDraft(); // Simulate the deadline for the preceding word.
+    await draftTail;
+  });
+  expect(await page.evaluate(() => sessionStorage.getItem('draft'))).toBeNull();
+  await cdp.send('Input.insertText', { text: '你' });
+  await expect.poll(() => page.evaluate(() => sessionStorage.draft)).toContain('前文你');
+  expect(await page.evaluate(() => prepareDiaryClose())).toBe(true);
+  expect(await page.evaluate(() => [writes.length, disk.stats.dailyChars[todayStr()]])).toEqual([1, 3]);
+  expect(await page.evaluate(() => writes[0])).toContain('前文你');
+});
+
+test('finishing a slow write does not force a timed recovery checkpoint into the directory', async ({ page }) => {
+  await openDesktop(page);
+  await pauseSave(page);
+  await page.keyboard.insertText('B');
+  expect(await page.evaluate(async () => {
+    captureLocalDraft();
+    await draftTail;
+    window.pauseWrite = false;
+    resumeWrite();
+    await fileWritePromise;
+    return [writes.length, hasPendingSync(), JSON.parse(sessionStorage.draft).doc.includes('B')];
+  })).toEqual([1, true, true]);
+  expect(await page.evaluate(() => prepareDiaryClose())).toBe(true);
+  expect(await page.evaluate(() => writes.at(-1))).toContain('B');
+});
+
+test('keyboard formatting shares a directory write and the worker records the matching baseline', async ({ page }) => {
+  await openDesktop(page);
+  const workers = [];
+  page.on('worker', worker => workers.push(worker.url()));
+  await page.evaluate(() => {
+    doc.innerHTML = '<h2>标题</h2>';
+    getSelection().collapse(doc.firstChild.firstChild, 2);
+  });
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('正文');
+  expect(await page.evaluate(() => [fileWritePending, !!saveTimer, writes.length])).toEqual([false, true, 0]);
+  expect(await page.evaluate(() => prepareDiaryClose())).toBe(true);
+  expect(workers.filter(url => url.endsWith('/diary-encoder.js'))).toHaveLength(1);
+  expect(await page.evaluate(() => [
+    writes.length, disk.blocks.at(-1).html.includes('正文'),
+    getLastSyncedSnapshot().fingerprint === snapshotSyncFingerprint(getLocalSnapshot()),
+  ])).toEqual([1, true, true]);
+});
+
+test('an unavailable background encoder falls back to a complete directory save', async ({ page }) => {
+  await openDesktop(page);
+  await page.evaluate(() => {
+    window.Worker = class { constructor() { throw new Error('worker disabled'); } };
+  });
+  await page.keyboard.insertText('保留');
+  expect(await page.evaluate(() => prepareDiaryClose())).toBe(true);
+  expect(await page.evaluate(() => writes.at(-1))).toContain('保留');
+  expect(await page.evaluate(() => getLastSyncedSnapshot().fingerprint === snapshotSyncFingerprint(getLocalSnapshot()))).toBe(true);
+});

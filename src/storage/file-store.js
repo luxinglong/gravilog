@@ -33,15 +33,9 @@ async function fileStoreGetFileByPath(root,path,create){
   return dir.getFileHandle(name,{create:!!create});
 }
 
-async function fileStoreWriteText(file,text){
+async function fileStoreWriteData(file,data){
   const writable=await file.createWritable();
-  await writable.write(text);
-  await writable.close();
-}
-
-async function fileStoreWriteBlob(file,blob){
-  const writable=await file.createWritable();
-  await writable.write(blob);
+  await writable.write(data);
   await writable.close();
 }
 
@@ -110,8 +104,10 @@ async function readSnapshotFromDirectoryHandle(handle,{requireDiary=false}={}){
 async function writeSnapshotToDirectoryHandle(handle,snapshot){
   const file=await handle.getFileHandle('diary.json',{create:true});
   const externalized=await externalizeDirectorySnapshotAssets(snapshotToV2(snapshot),handle);
-  await fileStoreWriteText(file,JSON.stringify(externalized,null,2));
+  const encoded=await handle.encodeDiary?.(snapshot,externalized);
+  await fileStoreWriteData(file,encoded?.bytes??JSON.stringify(externalized,null,2));
   await cleanupOrphanCanvasResources(handle,externalized);
+  return encoded?.fingerprint;
 }
 
 async function hydrateDirectorySnapshotAssets(raw,handle,strict=false){
@@ -154,11 +150,11 @@ async function externalizeDirectorySnapshotAssets(snapshot,handle){
     try{
       if(!known.has(previewPath)&&asset.data&&/^data:image\//i.test(asset.data)){
         const previewFile=await fileStoreGetFileByPath(handle,previewPath,true);
-        await fileStoreWriteBlob(previewFile,fileStoreDataURLToBlob(asset.data));
+        await fileStoreWriteData(previewFile,fileStoreDataURLToBlob(asset.data));
       }
       if(!known.has(scenePath)&&asset.scene&&typeof asset.scene==='object'){
         const sceneFile=await fileStoreGetFileByPath(handle,scenePath,true);
-        await fileStoreWriteText(sceneFile,JSON.stringify(asset.scene,null,2));
+        await fileStoreWriteData(sceneFile,JSON.stringify(asset.scene,null,2));
       }
       asset.preview=previewPath;
       asset.scene=scenePath;

@@ -77,8 +77,7 @@ function finishTexEdit({ direction = null, cancel = false, discardEmpty = false 
   if (!source.trim() && !emptyText) el.remove();
   resetWritingBaseline();
   if (inserted || edited !== original) {
-    pushUndo();
-    save();
+    commitKeyboardEdit();
   }
 }
 

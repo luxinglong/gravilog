@@ -686,7 +686,7 @@ function queueFileWrite(snapshot){
   fileWritePromise=fileWritePromise.then(drainFileWrites).finally(()=>{
     fileWritePending=false;
     updateStorStatus(fileWritable);
-    if(!fileRetryTimer&&latestFileSnapshot&&syncReady&&(fileHandle||directoryHandle)&&fileWritable)queueFileWrite();
+    if(!fileRetryTimer&&!saveTimer&&latestFileSnapshot&&syncReady&&(fileHandle||directoryHandle)&&fileWritable)queueFileWrite();
   });
 }
 async function drainFileWrites(){
@@ -700,6 +700,9 @@ async function drainFileWrites(){
       scheduleFileRetry();
       break;
     }
+    // A recovery checkpoint captured during a slow write may still be waiting
+    // for the typing pause. Explicit flushes cancel the timer before queuing.
+    if(saveTimer)break;
   }
 }
 function scheduleFileRetry(){
@@ -719,7 +722,8 @@ async function writeToHandle(snapshot,{retrySave=true}={}){
     if(directoryHandle?.nativeSync&&desktopDirectoryAPI.beforeWrite){
       await desktopDirectoryAPI.beforeWrite(directoryHandle.id,target);
     }
-    if(usingDirectoryStorage())await writeSnapshotToDirectoryHandle(directoryHandle,target);
+    let fingerprint;
+    if(usingDirectoryStorage())fingerprint=await writeSnapshotToDirectoryHandle(directoryHandle,target);
     else await writeSnapshotToHandle(fileHandle,target);
     if(current()&&directoryHandle?.nativeSync){
       unsavedRecovery=null;
@@ -730,7 +734,7 @@ async function writeToHandle(snapshot,{retrySave=true}={}){
       }
     }
     if(current()){
-      rememberSyncedSnapshot(target);
+      rememberSyncedSnapshot(target,fingerprint);
       setPendingSync(false);
     }
     updateStorStatus(true);

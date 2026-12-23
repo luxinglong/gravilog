@@ -260,13 +260,10 @@ function scheduleCodeHighlight(code,delay=120){
 }
 
 // ===== Render on load =====
-function waitForLibs(){
-  if(typeof katex!=='undefined'&&typeof hljs!=='undefined'){
-    renderAllContent();return;
-  }
-  setTimeout(waitForLibs,100);
-}
-waitForLibs();
+// Deferred KaTeX loads before DOMContentLoaded. Avoid a late full render in
+// the middle of the first keystrokes, and polling forever when offline.
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',renderAllContent,{once:true});
+else renderAllContent();
 
 doc.addEventListener('keydown',event=>{
   if((event.ctrlKey||event.metaKey)&&event.altKey&&!event.shiftKey&&event.code==='KeyF'&&!event.isComposing){
@@ -421,12 +418,20 @@ function toggleFoldSelection(){
 
 // ===== Auto-save =====
 let activeRenderTimer=null;
-function scheduleActiveRender(){
+function scheduleActiveRender(structureChanged=false){
   clearTimeout(activeRenderTimer);
   activeRenderTimer=setTimeout(()=>{
+    if(composingStats)return;
     autoRenderCheck();
-    renderActiveEditorBlock();
+    // Typing in a long list must not re-typeset every formula in its other items.
+    if(structureChanged)renderActiveEditorBlock();
   },0);
+}
+function commitKeyboardEdit(){
+  pushUndo();
+  // Keep the undo boundary, but batch disk writes with the surrounding typing.
+  if(usesDesktopDrafts())scheduleEditorSave();
+  else save();
 }
 function scheduleEditorSave(){
   undoPending=true;
@@ -435,32 +440,27 @@ function scheduleEditorSave(){
   saveTimer=setTimeout(()=>{saveTimer=null;queueFileWrite(latestFileSnapshot)},FILE_WRITE_DELAY);
 }
 doc.addEventListener('input',e=>{
+  // Only compositionend commits an IME candidate.
+  if(e.isComposing||composingStats)return;
   trackDailyWriting(e);
   scheduleEditorSave();
-  if(e.isComposing||composingStats)return;
   const activeCode=getCursorCode();
   if(activeTex&&texSelection(activeTex.el))return;
   if(activeCode){
-    if(isDeleteInput(e)&&plainTextFromCode(activeCode)===''){
-      restoreFenceFromCodeBlock(activeCode);
-      queueGravityUI();
+    const text=plainTextFromCode(activeCode);
+    if(isDeleteInput(e)&&!text)restoreFenceFromCodeBlock(activeCode);
+    else updateCodeHighlightLayer(activeCode,text);
+    return;
+  }
+  if(isDeleteInput(e)){
+    const block=activeEditorBlockRoot();
+    if(isHeadingBlock(block)&&!(block.textContent||'').trim()){
+      restoreHeadingMarkdown(block);
       return;
     }
-    updateCodeHighlightLayer(activeCode,plainTextFromCode(activeCode));
-    queueGravityUI();
-    return;
   }
-  const activeBlock=activeEditorBlockRoot();
-  if(isDeleteInput(e)&&isHeadingBlock(activeBlock)&&!(activeBlock.textContent||'').trim()){
-    restoreHeadingMarkdown(activeBlock);
-    queueGravityUI();
-    return;
-  }
-  // Trigger auto-render checks (also handles markdown shortcuts like ```python)
-  scheduleActiveRender();
-  // Real-time syntax highlighting in code blocks
-  highlightCodeBlock();
-  queueGravityUI();
+  const plain=e.inputType==='insertText'||e.inputType==='insertReplacementText'||isDeleteInput(e);
+  scheduleActiveRender(!plain);
 });
 doc.addEventListener('click',e=>{
   if(editorReadOnly)return;
@@ -496,6 +496,7 @@ function cancelDraftTimers(){
   clearTimeout(maxDraftTimer);
   clearTimeout(activeRenderTimer);
   saveTimer=localSaveTimer=maxDraftTimer=null;
+  draftDeadline=0;
 }
 function flushEditorDraft(){
   if(!syncReady||(!saveTimer&&!localSaveTimer&&!latestFileSnapshot))return;
@@ -506,23 +507,6 @@ function flushEditorDraft(){
 }
 window.addEventListener('beforeunload',flushEditorDraft);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushEditorDraft()});
-
-let hlTimer=null;
-function highlightCodeBlock(){
-  clearTimeout(hlTimer);
-  hlTimer=setTimeout(()=>{
-    const s=window.getSelection();if(!s.rangeCount)return;
-    let n=s.anchorNode;
-    if(!n)return;
-    const codeEl=n.nodeType===3?n.parentElement:n;
-    if(!codeEl)return;
-    const pre=codeEl.closest('pre');
-    if(!pre)return;
-    const code=pre.querySelector(':scope > code:not(.code-highlight-layer)');
-    if(!code||typeof hljs==='undefined')return;
-    scheduleCodeHighlight(code,0);
-  },300);
-}
 
 function restoreCursorInCode(code,offset){
   placeCursorInCode(code,offset);
@@ -535,8 +519,7 @@ function syncTodoCheckboxState(root=doc){
     if(!cb)return;
     const checked=!!(cb.checked||cb.hasAttribute('checked')||item.classList.contains('checked'));
     cb.checked=checked;
-    if(checked)cb.setAttribute('checked','');
-    else cb.removeAttribute('checked');
+    cb.toggleAttribute('checked',checked);
     item.classList.toggle('checked',checked);
   });
 }
@@ -547,11 +530,15 @@ function save(){
   renderCal();
   queueFileWrite(snapshot);
 }
-let maxDraftTimer=null;
+let maxDraftTimer=null,draftDeadline=0;
 function captureLocalDraft(){
+  // A timer from the preceding word can expire while the IME is still open.
+  // Leave it pending for compositionend to re-arm, or for an explicit flush.
+  if(composingStats)return;
   clearTimeout(localSaveTimer);
   clearTimeout(maxDraftTimer);
   localSaveTimer=maxDraftTimer=null;
+  draftDeadline=0;
   const snapshot=saveLocalDraft(true,{normalize:false});
   if(usesDesktopDrafts())persistDesktopDraft(snapshot);
   renderCal();
@@ -561,14 +548,25 @@ function scheduleLocalDraftSave(){
   setPendingSync(true);
   clearTimeout(localSaveTimer);
   localSaveTimer=setTimeout(captureLocalDraft,LOCAL_SAVE_DELAY);
-  if(!maxDraftTimer)maxDraftTimer=setTimeout(captureLocalDraft,3000);
+  // Preserve the maximum wait across successive IME composition sessions.
+  if(!draftDeadline)draftDeadline=performance.now()+3000;
+  if(!maxDraftTimer)maxDraftTimer=setTimeout(()=>{
+    maxDraftTimer=null;
+    captureLocalDraft();
+  },Math.max(0,draftDeadline-performance.now()));
 }
 function saveLocalDraft(pending,options={}){
   markDate();
   flushDailyWriting();
   if(options.normalize!==false)normalizeEditorTypography(doc);
   syncTodoCheckboxState(doc);
-  const history=undoPending&&!composingStats?pushUndo():null;
+  // Explicit saves often follow pushUndo(). Recheck mutations without adding
+  // another history entry so these saves can reuse the same media blocks.
+  let history=null;
+  if(!composingStats){
+    if(undoPending)history=pushUndo();
+    else if(usesDesktopDrafts())history=captureSnapshot(undoStack.at(-1),{assignIds:false});
+  }
   if(!history)refreshTaskSources();
   const snapshot={doc:history?snapshotHTML(history):editorSnapshotHTML(),dates:getDates(),stats:getStats(),todos:getTodos(),savedAt:new Date().toISOString()};
   if(history)rememberSnapshotBlocks(snapshot,history);
@@ -655,7 +653,7 @@ function autoRenderCheck(){
 
   const t=n.textContent;
   const off=s.anchorOffset;
-  if(off<=0)return;
+  if(off<=0||!/[\s$`*]/.test(t[off-1]))return;
   const before=t.substring(0,off);
 
   // === Block-level shortcuts ===
@@ -791,7 +789,7 @@ function doRenderLatex(node,start,end,latex,display){
   // Cursor into the after-text node so user can keep typing / press Enter
   const sel=window.getSelection();const range=document.createRange();
   range.setStart(af,after?0:1);range.collapse(true);sel.removeAllRanges();sel.addRange(range);
-  pushUndo();save();
+  commitKeyboardEdit();
 }
 
 function doReplaceInline(node,start,end,text,tag){
@@ -812,7 +810,7 @@ function doReplaceInline(node,start,end,text,tag){
 
   const sel=window.getSelection();const range=document.createRange();
   range.setStart(af,after?after.length:1);range.collapse(true);sel.removeAllRanges();sel.addRange(range);
-  pushUndo();save();
+  commitKeyboardEdit();
 }
 
 function shouldSkipMarkdownLinkNode(node){
@@ -852,7 +850,7 @@ function doRenderLink(node,start,end,text,href,rawHref){
 
   const sel=window.getSelection();const range=document.createRange();
   range.setStart(af,after?after.length:1);range.collapse(true);sel.removeAllRanges();sel.addRange(range);
-  pushUndo();save();
+  commitKeyboardEdit();
 }
 
 function renderPendingMarkdownLink(e){
@@ -924,7 +922,7 @@ function handleHeadingEnter(e){
     heading.after(p);
   }
   placeCursorInBlock(p);
-  pushUndo();save();
+  commitKeyboardEdit();
   return true;
 }
 function headingLevel(block){
@@ -949,7 +947,7 @@ function restoreHeadingMarkdown(heading){
   if(heading.textContent.replace(/\u200b/g,'')||heading.querySelector('img,.tex,.tex-display'))p.append(...heading.childNodes);
   heading.replaceWith(p);
   setCursorInText(p,p.textContent.length);
-  pushUndo();save();
+  commitKeyboardEdit();
   return true;
 }
 function handleHeadingMarkerKey(e){
@@ -968,7 +966,7 @@ function handleHeadingMarkerKey(e){
     e.preventDefault();
     const next=replaceHeadingLevel(heading,level+1);
     setCursorInText(next,0);
-    pushUndo();save();
+    commitKeyboardEdit();
     return true;
   }
   if(e.key==='Backspace'){
@@ -976,7 +974,7 @@ function handleHeadingMarkerKey(e){
     if(level>1){
       const next=replaceHeadingLevel(heading,level-1);
       setCursorInText(next,0);
-      pushUndo();save();
+      commitKeyboardEdit();
       return true;
     }
     return restoreHeadingMarkdown(heading);
@@ -1068,7 +1066,7 @@ function exitEmptyListItem(li){
   }
   if(!list.children.length)list.remove();
   placeCursorInBlock(p);
-  pushUndo();save();
+  commitKeyboardEdit();
   return true;
 }
 
@@ -1118,7 +1116,7 @@ function insertList(kind,opts){
   list.appendChild(li);
   block.replaceWith(list);
   setCursorInText(li,cursorOffset);
-  pushUndo();save();
+  commitKeyboardEdit();
 }
 
 function getCursorCode(){
@@ -1210,7 +1208,7 @@ function restoreFenceFromCodeBlock(code){
   if(isEmptyParagraph(next))next.remove();
   placeCursorInBlock(p);
   setCursorInText(p,text.length);
-  pushUndo();save();
+  commitKeyboardEdit();
   return true;
 }
 function handleEmptyCodeBlockExit(e){
@@ -1239,7 +1237,7 @@ function handleMdEnter(e){
         const p=document.createElement('p');p.appendChild(document.createElement('br'));
         pre.after(p);
         placeCursorInCode(code,0);
-        pushUndo();save();return;
+        commitKeyboardEdit();return;
       }
     }
   }
@@ -1260,7 +1258,7 @@ function handleMdEnter(e){
       blk.after(p);blk.remove();
       const range=document.createRange();range.setStart(p,0);range.collapse(true);
       const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
-      pushUndo();save();return;
+      commitKeyboardEdit();return;
     }
     const newItem=document.createElement('div');
     newItem.className='todo-item';
@@ -1271,7 +1269,7 @@ function handleMdEnter(e){
     const range=document.createRange();
     range.setStart(textSpan,0);range.collapse(true);
     const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
-    pushUndo();save();
+    commitKeyboardEdit();
   }
 }
 
@@ -1307,8 +1305,7 @@ function changeListLevel(event) {
   } else if (!indentListItems(list, items)) return;
   selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
   rememberEditorSelection();
-  pushUndo();
-  save();
+  commitKeyboardEdit();
 }
 
 function indentListItems(list, items) {

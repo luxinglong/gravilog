@@ -150,7 +150,6 @@ function updateGravityUI(){
   const depth=clamp01(doc.scrollTop/max);
   docWrap.style.setProperty('--gravity-depth',depth.toFixed(4));
   setGravityVars();
-  removeDateRailArtifacts();
 }
 function queueGravityUI(){
   if(!gravityRaf)gravityRaf=requestAnimationFrame(updateGravityUI);
@@ -230,25 +229,25 @@ function ensureEditorBlockId(el){
 function sharedBlock(html,prior){
   return prior?.html===html?prior:{html,refs:0};
 }
-function captureSnapshot(previous){
+function captureSnapshot(previous,{assignIds=true}={}){
   refreshTaskSources();
   invalidateBlocks(historyObserver.takeRecords());
   const blocks=[];
   for(const node of diaryBlocks()){
     let block=historyBlocks.get(node);
     if(!block){
-      if(node.nodeType===1)ensureEditorBlockId(node);
+      if(assignIds&&node.nodeType===1)ensureEditorBlockId(node);
       const html=node.nodeType===1?editorSnapshotElement(node).outerHTML:undoEscapeHTML(node.textContent);
       block=sharedBlock(html,previous?.[blocks.length]);
-      historyBlocks.set(node,block);
+      if(node.nodeType!==1||node.dataset.blockId)historyBlocks.set(node,block);
     }
     blocks.push(block);
   }
   // Assigning missing block IDs above was synchronous and is already reflected
   // in the cached HTML. Do not invalidate those blocks on the next keystroke.
   historyObserver.takeRecords();
-  // Metadata is not part of the editable DOM.
-  blocks.push(sharedBlock(diaryHTMLWithTasks(''),previous?.at(-1)));
+  // refreshTaskSources already copied live titles and notes into the store.
+  blocks.push(sharedBlock(appendTaskMetadata(diaryLibrary.metadata(),taskStore),previous?.at(-1)));
   return blocks;
 }
 function snapshotHTML(snapshot){return snapshot.map(block=>block.html).join('')}
@@ -314,7 +313,20 @@ function resetUndoHistory(){
   for(const snapshot of [...undoStack,...redoStack])accountHistory(snapshot,-1);
   undoStack=[];
   redoStack=[];
-  pushUndo();
+  const initial=pushUndo();
+  if(usesDesktopDrafts()&&initial&&window.requestIdleCallback){
+    // Prepare existing images between frames after opening a diary. Stop if
+    // editing starts or a different document replaces this history.
+    let index=0;
+    requestIdleCallback(function prepareMedia(deadline){
+      if(undoStack.at(-1)!==initial||undoPending||composingStats)return;
+      while(index<initial.length&&deadline.timeRemaining()>5){
+        const block=initial[index++];
+        if(/<img\b/i.test(block.html))extractHistoryBlock(block,'');
+      }
+      if(index<initial.length)requestIdleCallback(prepareMedia);
+    });
+  }
 }
 pushUndo();
 // Keyboard shortcuts

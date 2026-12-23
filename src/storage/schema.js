@@ -202,6 +202,17 @@ function htmlBlockFromElement(el,assets,savedAt){
 // Keep this optimization out of the V1 draft, IPC and V2 file formats.
 // Only the exact immutable HTML that produced these blocks may reuse them.
 const snapshotBlocks=new WeakMap();
+// Undo entries share immutable HTML blocks. Reuse the extracted media and library
+// templates until a mutation replaces their block, without pinning evicted history.
+const extractedBlocks=new WeakMap();
+function extractHistoryBlock(block,savedAt){
+  let extracted=extractedBlocks.get(block);
+  if(!extracted){
+    extracted=snapshotToBlocksAndAssets(block.html,savedAt);
+    extractedBlocks.set(block,extracted);
+  }
+  return extracted;
+}
 function rememberSnapshotBlocks(snapshot,blocks){
   snapshotBlocks.set(snapshot,{doc:snapshot.doc,blocks});
 }
@@ -235,9 +246,20 @@ function snapshotToBlocksAndAssets(html,savedAt,history){
       if(!source)continue;
       // Already serialized by the editor. Images, code, raw text and grouped
       // task/library metadata still need the original extraction pipeline.
-      if(/^<(p|h[1-6]|div|ul|ol|blockquote|table)(?:\s|>)/i.test(source)&&!/<img\b/i.test(source)){
+      const media=/<img\b/i.test(source);
+      if(!media&&/^<(p|h[1-6]|div|ul|ol|blockquote|table)(?:\s|>)/i.test(source)){
         blocks.push({id:'blk_'+Math.random().toString(36).slice(2,10),
           type:/^<table\b/i.test(source)?'table':'html',html:source,createdAt:savedAt,updatedAt:savedAt});
+      }else if(media||/^<template\b/i.test(source)){
+        const extracted=extractHistoryBlock(block,savedAt);
+        for(const item of extracted.blocks){
+          blocks.push({...item,id:'blk_'+Math.random().toString(36).slice(2,10),createdAt:savedAt,updatedAt:savedAt});
+        }
+        for(const [id,asset] of Object.entries(extracted.assets)){
+          // As in addAsset/addCanvasAsset, first image wins and later canvas edits win.
+          if(asset.type==='excalidraw')assets[id]={...asset,createdAt:savedAt,updatedAt:savedAt};
+          else if(!assets[id])assets[id]={...asset,createdAt:savedAt};
+        }
       }else parse(source);
     }
   }else parse(html||'');

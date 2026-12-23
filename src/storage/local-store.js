@@ -80,7 +80,7 @@ function getLastSyncedSnapshot(){
   return snapshot.fingerprint?snapshot:normalizeSnapshot(snapshot);
 }
 
-function rememberSyncedSnapshot(snapshot){
+function rememberSyncedSnapshot(snapshot,fingerprint){
   // Only retire a legacy or stale cache once the selected file is durable.
   // Otherwise the previous copy can be mistaken for a new edit on restart.
   if(usesDesktopDrafts()||cacheWriteFailed){
@@ -91,7 +91,7 @@ function rememberSyncedSnapshot(snapshot){
   try{
     localStorage.setItem(LAST_SYNC_KEY,JSON.stringify({
       schemaVersion:SNAPSHOT_VERSION_V1,
-      fingerprint:snapshotSyncFingerprint(normalized),
+      fingerprint:fingerprint??snapshotSyncFingerprint(normalized),
       savedAt:normalized.savedAt||new Date().toISOString()
     }));
   }catch(e){
