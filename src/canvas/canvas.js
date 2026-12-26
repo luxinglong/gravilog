@@ -23,6 +23,8 @@ function decodeCanvasScene(value) {
 
 let loadingCanvas = false;
 async function openCanvasEditor(img) {
+  const scene = img && decodeCanvasScene(img.dataset.canvasScene);
+  if (scene?.type === 'mermaid') return openMermaidEditor(img, scene);
   if (loadingCanvas) return;
   if (!window.GravilogExcalidraw?.open) {
     loadingCanvas = true;
@@ -86,7 +88,7 @@ function createCanvasImage(id, preview, scene) {
   img.setAttribute('data-canvas-id', id);
   img.setAttribute('data-canvas-scene', encodeCanvasScene(scene));
   img.setAttribute('draggable', 'true');
-  img.alt = 'Excalidraw canvas';
+  img.alt = scene?.type === 'mermaid' ? 'Mermaid 图表' : 'Excalidraw canvas';
   return img;
 }
 
@@ -278,7 +280,7 @@ function saveCanvasResult(result) {
     activeCanvasImage.setAttribute('data-canvas-id', id);
     activeCanvasImage.setAttribute('data-canvas-scene', encodeCanvasScene(result.scene));
     activeCanvasImage.setAttribute('draggable', 'true');
-    activeCanvasImage.setAttribute('alt', 'Excalidraw canvas');
+    activeCanvasImage.alt = result.scene.type === 'mermaid' ? 'Mermaid 图表' : 'Excalidraw canvas';
     activeCanvasImage.classList.add('canvas-image');
     selImg = activeCanvasImage;
     pushUndo();

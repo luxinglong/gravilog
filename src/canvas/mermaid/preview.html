@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'"
+  />
+  <style>
+    body {
+      margin: 0;
+      display: grid;
+      place-items: center;
+      height: 100vh;
+      background: white;
+    }
+    main {
+      width: 100%;
+      display: grid;
+      place-items: center;
+    }
+    main > svg {
+      max-width: 95vw;
+      max-height: 94vh;
+    }
+    .node {
+      cursor: pointer;
+    }
+    .node:hover,
+    .node.selected {
+      filter: drop-shadow(0 1px 3px #6749be70);
+    }
+  </style>
+  <main></main>
+  <script src="mermaid.min.js"></script>
+  <script src="preview.js"></script>
+</html>

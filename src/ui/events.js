@@ -29,6 +29,7 @@ const actionHandlers={
   'open-profile-settings':()=>openProfileSettings(),
   'show-table-dialog':(_event,el)=>openEditorTableTools(el),
   'pick-image':()=>pickImg(),
+  'open-mermaid':()=>openMermaidEditor(),
   'open-canvas':()=>openCanvasEditor(),
   'toggle-highlight-picker':(event,el)=>toggleColorPicker(el,event.detail===0),
   'toggle-text-color-picker':(event,el)=>toggleColorPicker(el,event.detail===0),

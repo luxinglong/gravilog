@@ -20,7 +20,7 @@ const contentSecurityPolicy = [
   "connect-src 'self' blob:",
   "worker-src 'self' blob:",
   "object-src 'none'",
-  "frame-src 'none'",
+  `frame-src ${appHost}/src/canvas/mermaid/preview.html`,
   "base-uri 'none'",
 ].join('; ');
 

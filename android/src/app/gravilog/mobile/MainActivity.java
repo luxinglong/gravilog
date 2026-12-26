@@ -30,9 +30,10 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String HOME = "https://" + HOST + "/app/index.html";
+    private static final String MERMAID_PREVIEW = "https://" + HOST + "/app/src/canvas/mermaid/preview.html";
     private static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
             + "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; "
-            + "worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+            + "worker-src 'self' blob:; frame-src " + MERMAID_PREVIEW + "; object-src 'none'; base-uri 'none'; form-action 'none'";
     private static final int OPEN = 1, SAVE = 2, FOLDER = 3;
     private FrameLayout root;
     private WebView web;
@@ -116,6 +117,7 @@ public final class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
+                if (!request.isForMainFrame() && MERMAID_PREVIEW.equals(url.toString())) return false;
                 if (request.isForMainFrame() && request.hasGesture() && !HOST.equals(url.getHost())
                         && ("https".equals(url.getScheme()) || "http".equals(url.getScheme()))) {
                     try {

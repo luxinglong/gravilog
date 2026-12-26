@@ -1552,6 +1552,7 @@ doc.addEventListener('click',function(e){
 
   // Image
   if(e.target.tagName==='IMG'){
+    if(e.detail===2 && decodeCanvasScene(e.target.dataset.canvasScene)?.type==='mermaid') return openCanvasEditor(e.target);
     if(e.detail===2){document.getElementById('imgModalSrc').src=e.target.src;document.getElementById('imgModal').classList.add('show')}
     return;
   }
