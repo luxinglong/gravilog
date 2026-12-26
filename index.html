@@ -307,6 +307,7 @@
     <button type="button" data-action="toggle-text-color-picker" aria-label="字体颜色" aria-controls="textColorPicker" aria-expanded="false" data-help="选择颜色并应用到选中文字。" id="textColorBtn" class="color-mark" style="--mark-color:#111111"><svg aria-hidden="true"><use href="#i-text-color"></use></svg></button>
   </div>
   <div class="fbar-group" role="group" aria-label="内容">
+    <button type="button" id="checklistTrigger" aria-label="进度清单" aria-haspopup="dialog" data-help="插入空白清单，或使用和管理清单模板。"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 6 2 2 4-5M12 6h9M3 13l2 2 4-5m3 3h9M4 20h17"/></svg></button>
     <button type="button" data-action="show-table-dialog" aria-label="表格" data-help="选择行列数并插入表格。"><svg aria-hidden="true"><use href="#i-table"></use></svg></button>
     <button type="button" data-action="pick-image" aria-label="图片" data-help="从设备选取图片插入日记。"><svg aria-hidden="true"><use href="#i-image"></use></svg></button>
     <button type="button" data-action="open-canvas" aria-label="Excalidraw" data-help="打开画布，绘图后插入日记。"><svg aria-hidden="true"><use href="#i-canvas"></use></svg></button>
@@ -318,20 +319,41 @@
 
 <div class="toolbar-tooltip" id="toolbarTooltip" role="tooltip" hidden><div class="toolbar-tooltip-name"></div><div class="toolbar-tooltip-help"></div></div>
 
+<dialog id="checklistDialog" aria-labelledby="checklistHeading">
+  <header><h2 id="checklistHeading">进度清单</h2><button type="button" data-cl="close" aria-label="关闭清单窗口">×</button></header>
+  <section id="checklistPicker">
+    <button type="button" data-cl="blank" class="cl-primary">＋ 插入空白清单</button>
+    <div class="cl-line"><strong>我的模板</strong><button type="button" data-cl="new">＋ 新建模板</button></div>
+    <div id="checklistTemplates"></div>
+    <small>模板保存在本机。每次插入都会从零开始计数。</small>
+  </section>
+  <form id="checklistForm" hidden>
+    <label>模板名称<input name="title" required maxlength="100" placeholder="例如，出差准备"></label>
+    <label>清单条目 · 每行一项<textarea name="items" required rows="7" placeholder="确认行程&#10;预订酒店&#10;准备材料"></textarea></label>
+    <footer><button type="button" data-cl="back">取消</button><button type="submit" class="cl-primary">保存模板</button></footer>
+  </form>
+  <p role="alert"></p>
+</dialog>
+
 <!-- Image toolbar -->
-<div class="ctx-bar" id="imgBar">
-  <button class="canvas-edit" data-action="edit-canvas">Edit</button>
-  <span class="sep canvas-edit"></span>
-  <button data-action="image-align" data-value="left">左对齐</button>
-  <button data-action="image-align" data-value="center">居中</button>
-  <button data-action="image-align" data-value="right">右对齐</button>
-  <span class="sep"></span>
-  <button data-action="image-size" data-value="25%">25%</button>
-  <button data-action="image-size" data-value="50%">50%</button>
-  <button data-action="image-size" data-value="75%">75%</button>
-  <button data-action="image-size" data-value="100%">100%</button>
-  <span class="sep"></span>
-  <button data-action="image-delete">删除</button>
+<div class="ctx-bar" id="imgBar" role="group" aria-label="图片操作">
+  <button class="canvas-edit" data-action="edit-canvas">编辑画布</button>
+  <button data-action="image-copy">复制图片</button>
+  <div class="img-setting" role="group" aria-label="图片对齐">
+    <span>对齐</span>
+    <button data-action="image-align" data-value="left">居左</button>
+    <button data-action="image-align" data-value="center">居中</button>
+    <button data-action="image-align" data-value="right">居右</button>
+  </div>
+  <div class="img-setting" role="group" aria-label="图片宽度">
+    <span>宽度</span>
+    <button data-action="image-size" data-value="25%">25%</button>
+    <button data-action="image-size" data-value="50%">50%</button>
+    <button data-action="image-size" data-value="75%">75%</button>
+    <button data-action="image-size" data-value="100%">100%</button>
+  </div>
+  <button data-action="image-clear">清理图片缓存</button>
+  <button data-action="image-delete">删除图片</button>
 </div>
 
 <!-- Table tools for the browser toolbar -->
@@ -408,6 +430,7 @@
 <script src="./src/storage/storage-sync.js?v=profile-storage"></script>
 <script src="./src/calendar/calendar.js?v=task-calendar"></script>
 <script src="./src/tasks/task-center.js?v=6"></script>
+<script src="./src/editor/checklist.js"></script>
 <script src="./src/ui/events.js?v=task-workspace"></script>
 <script src="./src/ui/toolbar-tooltip.js?v=1"></script>
 <script src="./src/ui/desktop-update.js?v=profile"></script>

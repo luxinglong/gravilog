@@ -88,3 +88,12 @@
 .td-dlg-b{display:flex;gap:6px;justify-content:flex-end}
 .td-dlg-b button{padding:6px 14px;border-radius:5px;border:1px solid #ddd;font-size:12px;cursor:pointer}
 .td-dlg-b .ok{background:#667eea;color:#fff;border-color:#667eea}
+
+#imgBar {flex-direction:column; align-items:stretch; width:min(236px,calc(100vw - 12px)); max-height:calc(100dvh - 12px); overflow:auto; padding:6px; border-radius:12px; box-shadow:0 8px 30px #29213e24}
+#imgBar > button {justify-content:flex-start; padding:0 10px; font-size:13px; min-height:32px}
+#imgBar .img-setting {display:flex; gap:2px; align-items:center; padding:5px 4px; border-top:1px solid var(--task-line)}
+#imgBar .img-setting span {font-size:12px; color:var(--task-muted); padding:0 6px}
+#imgBar .img-setting button {flex:1; padding:0 2px; font-size:12px}
+#imgBar [aria-pressed=true] {background:var(--task-active);color:var(--task-accent)}
+#imgBar [data-action=image-delete] {color:var(--task-red)}
+#imgBar.preview-only > :not([data-action="image-copy"],[data-action="image-clear"]) { display:none }

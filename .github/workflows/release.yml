@@ -1,0 +1,108 @@
+name: Gravilog release
+on:
+  push:
+    branches: ['release/v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gravilog-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'luxinglong/gravilog' && github.actor == 'luxinglong'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: |
+          set -eu
+          node scripts/release.cjs check
+          test "$GITHUB_REF_NAME" = "release/v$(node -p 'require("./package.json").version')"
+          npm ci --no-audit --no-fund
+          npm run lint
+          npm test
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: mac
+            os: macos-15
+            artifact: dist/Gravilog-*-mac-arm64.dmg
+          - platform: windows
+            os: windows-2025
+            artifact: dist/windows-*/Gravilog-Setup-x64.exe
+          - platform: android
+            os: ubuntu-24.04
+            artifact: dist/Gravilog-*-unsigned.apk
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - if: matrix.platform == 'mac'
+        run: |
+          npm run package:mac
+          hdiutil verify dist/*.dmg
+      - if: matrix.platform == 'windows'
+        run: ./scripts/windows/package-release.ps1
+      - if: matrix.platform == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - if: matrix.platform == 'android'
+        env:
+          GRAVILOG_ONEDRIVE_CLIENT_ID: ${{ vars.GRAVILOG_ONEDRIVE_CLIENT_ID }}
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          bash scripts/package-android.sh --unsigned
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  stage:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Stage verified desktop installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v=$(node -p 'require("./package.json").version')
+          mac="Gravilog-$v-mac-arm64.dmg"
+          win=Gravilog-Setup-x64.exe
+          for name in "$mac" "$win" "Gravilog-$v-unsigned.apk"; do
+            test -s "packages/$name"
+          done
+          node -e 'console.log(require("./desktop/release-notes.json").map(x=>"- "+x).join("\n"))' > notes.md
+          gh release create "v$v" --draft --target "$GITHUB_SHA" --title "Gravilog $v" --notes-file notes.md "packages/$mac" "packages/$win"
+          echo "Draft v$v ready. Android awaits local signing." >> "$GITHUB_STEP_SUMMARY"

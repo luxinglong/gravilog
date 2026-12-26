@@ -286,6 +286,8 @@ function renderEditorBlock(root){
   if(!root)return;
   normalizeEditorTypography(root);
   syncTodoCheckboxState(root);
+  if(root.matches(".doc-checklist"))refreshChecklist(root);
+  root.querySelectorAll(".doc-checklist").forEach(refreshChecklist);
   const formulas=root.matches(EDITOR_TEX_SELECTOR)?[root]:root.querySelectorAll(EDITOR_TEX_SELECTOR);
   formulas.forEach(el=>{if(!el.matches(TEX_EDITING))renderEditorTex(el)});
   const pres=root.matches&&root.matches('pre')?[root]:Array.from(root.querySelectorAll('pre'));
@@ -440,8 +442,7 @@ function scheduleEditorSave(){
   saveTimer=setTimeout(()=>{saveTimer=null;queueFileWrite(latestFileSnapshot)},FILE_WRITE_DELAY);
 }
 doc.addEventListener('input',e=>{
-  // Only compositionend commits an IME candidate.
-  if(e.isComposing||composingStats)return;
+  if(e.isComposing||composingStats||e.target.matches('.todo-item input[type=checkbox]'))return;
   trackDailyWriting(e);
   scheduleEditorSave();
   const activeCode=getCursorCode();
@@ -478,6 +479,7 @@ doc.addEventListener('keydown',function(e){
     setBlocksFolded([e.target],false);
     return;
   }
+  if(handleChecklistKey(e))return;
   if(handleTexKeydown(e))return;
   if(e.key==='Tab'&&finishTexWithTab(e))return;
   if(handleTableNavigation(e))return;
@@ -514,9 +516,18 @@ function restoreCursorInCode(code,offset){
 
 function syncTodoCheckboxState(root=doc){
   if(!root||!root.querySelectorAll)return;
-  root.querySelectorAll('.todo-item').forEach(item=>{
+  const items=root.matches?.('.todo-item')?[root]:root.querySelectorAll('.todo-item');
+  items.forEach(item=>{
     const cb=item.querySelector('input[type="checkbox"]');
     if(!cb)return;
+    if(!cb.closest('.todo-hit')){
+      const hit=document.createElement('label');
+      hit.className='todo-hit';
+      hit.contentEditable='false';
+      cb.before(hit);
+      hit.append(cb);
+      cb.setAttribute('aria-label','完成待办');
+    }
     const checked=!!(cb.checked||cb.hasAttribute('checked')||item.classList.contains('checked'));
     cb.checked=checked;
     cb.toggleAttribute('checked',checked);
@@ -625,6 +636,7 @@ function flushDailyWriting(){
 // ===== Toolbar show/hide =====
 doc.addEventListener('focus',()=>document.getElementById('fbar').classList.add('show'));
 doc.addEventListener('blur',()=>setTimeout(()=>{
+  if(document.getElementById('imgBar').classList.contains('show'))return;
   if(!document.activeElement||!document.activeElement.closest('.fbar,.ctx-bar,.td-dlg')){
     hideCtxBars();
   }
@@ -646,7 +658,7 @@ function autoRenderCheck(){
   if(!n)return;
 
   // If inside a code block, skip
-  if(n.parentElement?.closest('pre,code,[contenteditable="false"],.tex-editing'))return;
+  if(n.parentElement?.closest('.doc-checklist,pre,code,[contenteditable="false"],.tex-editing'))return;
 
   // Get the text node
   if(n.nodeType!==3)return;
@@ -666,21 +678,32 @@ function autoRenderCheck(){
 
   // Todo: - [ ] or - [x] (must check before unordered list)
   const tm=before.match(/^- \[([ xX])\]\s+$/);
-  if(tm&&isAtMarkdownBlockStart(n)){const checked=tm[1]!==' ';
-    n.textContent='';
-    const html='<div class="todo-item'+(checked?' checked':'')+'"><input type="checkbox"'+(checked?' checked':'')+'><span class="todo-text"><br></span></div>';
-    document.execCommand('insertHTML',false,html);return;
-  }
-
-  // Todo inside list item: after "- " triggers UL, user types "[ ] " inside <li>
-  const li=n.parentNode&&n.parentNode.closest?n.parentNode.closest('li'):null;
-  if(li){
-    const tm2=before.match(/^\[([ xX])\]\s+$/);
-    if(tm2&&isAtMarkdownBlockStart(n)){const checked=tm2[1]!==' ';
+  const block=getCursorBlock();
+  const li=block?.matches('li')&&block;
+  const marker=li?before.match(/^\[([ xX])\]\s+$/):tm;
+  if(marker&&isAtMarkdownBlockStart(n)&&!block?.dataset.taskId&&!block?.matches('.folded-block,.todo-item')){
+    const item=document.createElement('div');
+    item.className='todo-item';
+    item.innerHTML='<input type="checkbox"><span class="todo-text"></span>';
+    const body=item.lastElementChild;
+    item.firstElementChild.checked=marker[1]!==' ';
+    n.deleteData(0,off);
+    if(li){
+      const list=li.parentElement;
+      const tail=list.cloneNode(false);
+      while(li.nextSibling)tail.append(li.nextSibling);
+      list.after(item);
+      if(tail.children.length)item.after(tail);
       li.remove();
-      const html='<div class="todo-item'+(checked?' checked':'')+'"><input type="checkbox"'+(checked?' checked':'')+'><span class="todo-text"><br></span></div>';
-      document.execCommand('insertHTML',false,html);return;
-    }
+      if(!list.children.length)list.remove();
+    }else if(block)block.replaceWith(item);
+    else n.replaceWith(item);
+    if(block)body.append(...block.childNodes);
+    else body.append(n);
+    if(!body.textContent&&!body.querySelector('img,br'))body.append(document.createElement('br'));
+    syncTodoCheckboxState(item);
+    placeCursorInBlock(body);
+    return;
   }
 
   // Unordered list: - or * (alone on line)
@@ -1263,6 +1286,7 @@ function handleMdEnter(e){
     const newItem=document.createElement('div');
     newItem.className='todo-item';
     newItem.innerHTML='<input type="checkbox"><span class="todo-text"><br></span>';
+    syncTodoCheckboxState(newItem);
     blk.after(newItem);
     // Move cursor into new todo text
     const textSpan=newItem.querySelector('.todo-text');
@@ -1528,18 +1552,19 @@ doc.addEventListener('click',function(e){
 
   // Image
   if(e.target.tagName==='IMG'){
-    e.target.classList.add('sel-img');selImg=e.target;
-    showImgBar(e.target);return;
+    if(e.detail===2){document.getElementById('imgModalSrc').src=e.target.src;document.getElementById('imgModal').classList.add('show')}
+    return;
   }
   doc.querySelectorAll('img.sel-img').forEach(i=>i.classList.remove('sel-img'));selImg=null;
 
-  // Todo toggle
   const cb=e.target.closest('.todo-item input[type="checkbox"]');
-  if(cb){const item=cb.closest('.todo-item');cb.toggleAttribute('checked',cb.checked);if(cb.checked)item.classList.add('checked');else item.classList.remove('checked');save();return}
-
-  // Image double-click → modal
-  if(e.target.tagName==='IMG'&&e.detail===2){document.getElementById('imgModalSrc').src=e.target.src;document.getElementById('imgModal').classList.add('show');return}
-
+  if(cb){
+    cb.toggleAttribute('checked',cb.checked);
+    cb.closest('.todo-item').classList.toggle('checked',cb.checked);
+    const list=cb.closest('.doc-checklist');
+    if(list)refreshChecklist(list);
+    pushUndo();save();
+  }
 });
 doc.addEventListener('focusin',function(e){
   const td=e.target&&e.target.closest&&e.target.closest('td,th');
@@ -1554,6 +1579,13 @@ doc.addEventListener('contextmenu', async event => {
   const menu = window.gravilogEditorMenu;
   const captured = editorContextSelection;
   editorContextSelection = null;
+  if(event.target.matches('img')&&!event.defaultPrevented){
+    event.preventDefault();
+    hideCtxBars();
+    selImg=event.target;
+    showImgBar(selImg,event.clientX,event.clientY);
+    return;
+  }
   if (!menu || event.defaultPrevented || event.pointerType === 'touch' || event.target.closest('select')) return;
   event.preventDefault();
   hideCtxBars();
@@ -1643,15 +1675,68 @@ doc.addEventListener('compositionend',e=>{
 });
 
 // ===== Image toolbar =====
-function showImgBar(img){
-  const bar=document.getElementById('imgBar');const r=img.getBoundingClientRect();
-  bar.style.top=Math.max(4,r.top-36)+'px';bar.style.left=Math.max(4,r.left)+'px';
-  bar.classList.toggle('has-canvas',!!img.getAttribute('data-canvas-id'));
-  bar.classList.add('show');
+function closeImagePreview(){
+  document.getElementById('imgModal').classList.remove('show');
+  document.getElementById('imgModalSrc').removeAttribute('src');
 }
-function imgAlign(a){if(!selImg)return;selImg.classList.remove('align-left','align-center','align-right');selImg.classList.add('align-'+a);save()}
-function imgSize(pct){if(!selImg)return;selImg.style.width=pct;selImg.style.maxWidth=pct;save()}
-function imgDelete(){if(!selImg)return;selImg.remove();selImg=null;hideCtxBars();save()}
+function clearImageCache(){
+  clearExtractedImageCache();
+  closeImagePreview();
+  if(editorClipboard?.html.includes('<img'))editorClipboard=null;
+  hideCtxBars();
+  selImg=null;
+}
+async function copyEditorImage(img){
+  if(!img)return;
+  const canvas=document.createElement('canvas');
+  try{
+    await img.decode();
+    canvas.width=img.naturalWidth;
+    canvas.height=img.naturalHeight;
+    canvas.getContext('2d').drawImage(img,0,0);
+    const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    if(!png)throw new Error('PNG encoding failed');
+    await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);
+    editorClipboard=null;
+    hideCtxBars();
+    showTaskFeedback('图片已复制');
+  }catch(error){
+    showTaskFeedback('无法复制图片，请检查图片来源和剪贴板权限');
+  }finally{canvas.width=canvas.height=0}
+}
+function syncImageOptions(img){
+  for(const button of document.querySelectorAll('#imgBar [data-value]')){
+    const selected=button.dataset.action==='image-align'
+      ?img.classList.contains('align-'+button.dataset.value):img.style.width===button.dataset.value;
+    button.setAttribute('aria-pressed',String(selected));
+  }
+}
+function showImgBar(img,x,y){
+  syncImageOptions(img);
+  const bar=document.getElementById('imgBar'),r=img.getBoundingClientRect();
+  bar.classList.toggle('has-canvas',!!img.getAttribute('data-canvas-id'));
+  bar.classList.toggle('preview-only',editorReadOnly||!editorHost().isContentEditable);
+  bar.classList.add('show');
+  bar.style.top=Math.max(4,Math.min(y??r.top,innerHeight-bar.offsetHeight-6))+'px';
+  bar.style.left=Math.max(4,Math.min(x??r.left,innerWidth-bar.offsetWidth-6))+'px';
+}
+document.addEventListener('pointerdown',event=>{
+  if(!event.target.closest('#imgBar')&&document.getElementById('imgBar').classList.contains('show')){
+    hideCtxBars();selImg=null;
+  }
+},true);
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){hideCtxBars();closeImagePreview();selImg=null}
+});
+doc.addEventListener('mousedown',event=>{
+  if(event.target.closest('.todo-hit,.todo-item input[type=checkbox]')){
+    event.preventDefault();
+    if(!editorReadOnly)pushUndo();
+  }
+});
+function imgAlign(a){if(!selImg)return;selImg.classList.remove('align-left','align-center','align-right');selImg.classList.add('align-'+a);syncImageOptions(selImg);pushUndo();save()}
+function imgSize(pct){if(!selImg)return;selImg.style.width=pct;selImg.style.maxWidth=pct;syncImageOptions(selImg);pushUndo();save()}
+function imgDelete(){if(!selImg)return;pushUndo();selImg.remove();selImg=null;closeImagePreview();hideCtxBars();pushUndo();save()}
 
 // ===== Table context menu =====
 let activeTableCell=null;

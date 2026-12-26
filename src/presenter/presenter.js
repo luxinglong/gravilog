@@ -33,6 +33,7 @@ document.addEventListener('mousedown',e=>{
 },true);
 document.addEventListener('pointerdown',e=>{
   if(e.target.closest&&e.target.closest('.fbar button,.td-dlg button,.color-picker .color-dot,.color-picker .color-remove')){
+    if(e.target.closest('.fbar button'))rememberEditorSelection();
     e.preventDefault();
   }
 },true);

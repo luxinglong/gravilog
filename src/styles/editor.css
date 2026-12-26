@@ -50,7 +50,9 @@
 .code-delete{display:none}
 .code-delete:hover{opacity:1;color:#dc2626;border-color:#fecaca;background:#fff5f5}
 .todo-item{display:flex;align-items:flex-start;gap:8px;margin:4px 0;line-height:1.8}
-.todo-item input[type="checkbox"]{margin-top:5px;width:16px;height:16px;accent-color:#667eea;cursor:pointer;flex-shrink:0}
+.todo-item .todo-hit{display:grid;place-items:center;width:2em;height:1.8em;margin:0 -.4em 0 0;cursor:pointer;user-select:none;flex:none}
+.todo-item .todo-text{flex:1;min-width:0}
+.todo-item input[type="checkbox"]{position:relative;z-index:1;user-select:none;touch-action:manipulation;font:inherit;margin:0;width:1em;height:1em;accent-color:var(--task-accent);cursor:pointer;flex-shrink:0}
 .todo-item.checked .todo-text{text-decoration:line-through;color:#aaa}
 .tex{background:#f8f8ff;padding:1px 4px;border-radius:3px;cursor:pointer;font-family:inherit}
 .tex:hover{background:#eef}
@@ -76,3 +78,82 @@ body.dark .writing-date-tooltip{color:#999}
 .doc::-webkit-scrollbar{width:3px}
 .doc::-webkit-scrollbar-thumb{background:transparent;border-radius:3px}
 .doc:hover::-webkit-scrollbar-thumb{background:rgba(148,163,184,.22)}
+
+/* Independent checklists embedded in the writing surface. */
+.doc .doc-checklist {
+  margin:12px 0; padding:14px 18px 12px!important; box-sizing:border-box; max-width:100%; min-width:0;
+  border:1px solid var(--task-line); border-radius:12px; background:var(--task-paper); color:var(--task-ink);
+  --cl-color:var(--task-accent);
+}
+.doc-checklist.cl-complete {--cl-color:var(--task-green)}
+.cl-line,#checklistDialog header,#checklistDialog footer {display:flex; align-items:center; gap:10px}
+.doc .doc-checklist .cl-head {display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center;
+  gap:5px 6px; line-height:1.45; margin-bottom:8px; user-select:none}
+.cl-head strong {grid-area:1/1; font-size:1em; font-weight:600; overflow-wrap:anywhere; word-break:normal}
+.cl-head [data-cl=template] {grid-area:1/2}
+.cl-head [data-cl=add] {grid-area:1/3}
+.cl-head progress {grid-area:2/1/3/3; width:100%; min-width:0; height:5px; border:none; border-radius:8px; overflow:hidden; accent-color:var(--cl-color)}
+.doc .cl-head span {grid-area:2/3; text-align:center; font-size:.82em}
+.doc .doc-checklist .todo-item {margin:0; padding:3px 0; gap:6px; min-width:0; line-height:1.8}
+.doc .doc-checklist .todo-hit {margin-left:-.45em}
+.doc .doc-checklist .todo-text {white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere}
+.doc .doc-checklist .cl-remove {padding:0; height:1.8em; font-size:1em; width:1.5em;flex:none}
+.doc .doc-checklist .cl-head button {font-size:.82em;color:var(--task-muted)}
+.doc .doc-checklist .cl-head button:hover {color:var(--cl-color)}
+.doc-checklist {container-type:inline-size}
+@container (max-width:340px){
+  .doc .doc-checklist .cl-head {grid-template-columns:minmax(0,1fr) auto auto}
+  .cl-head strong {grid-area:1/1/2/4}
+  .cl-head [data-cl=template] {grid-area:3/2}
+  .cl-head [data-cl=add] {grid-area:3/3}
+}
+.cl-head progress::-webkit-progress-bar {background:var(--task-line)}
+.cl-head progress::-webkit-progress-value {background:var(--cl-color); transition:width .22s ease}
+.cl-head span {font-variant-numeric:tabular-nums; color:var(--cl-color); white-space:nowrap}
+.doc-checklist button,#checklistDialog button {
+  background:transparent; color:var(--task-accent); border:0; font:inherit; font-size:13px;
+  padding:5px 7px; border-radius:6px; cursor:pointer; white-space:nowrap;
+}
+.doc-checklist button:hover,#checklistDialog button:hover {background:var(--task-active)}
+.doc-checklist .todo-text {min-height:1.8em; overflow-wrap:anywhere; cursor:text}
+.doc-checklist .cl-empty .todo-text::before {content:"输入条目，回车继续"; position:absolute; color:var(--task-muted); opacity:.65; pointer-events:none}
+.doc-checklist .cl-remove {opacity:0; font-size:18px; line-height:1; color:var(--task-muted)}
+.doc-checklist .todo-item:hover .cl-remove,.doc-checklist .cl-remove:focus {opacity:1}
+@media(hover:none){.doc-checklist .cl-remove {opacity:1}}
+.doc[contenteditable=false] > .doc-checklist button {display:none}
+#checklistDialog {
+  margin:auto; width:min(450px,94vw); max-height:85dvh; overflow:auto; padding:22px;
+  border:1px solid var(--task-line); border-radius:16px; color:var(--task-ink);
+  background:var(--task-paper); font-size:14px; box-shadow:0 20px 70px #16102830;
+}
+#checklistDialog::backdrop {background:#1b163747; backdrop-filter:blur(3px)}
+#checklistDialog header,#checklistDialog .cl-line {justify-content:space-between}
+#checklistDialog h2 {font-size:18px}
+#checklistDialog [data-cl=close] {font-size:22px}
+#checklistDialog [data-cl=blank] {margin:16px 0; width:100%}
+#checklistDialog button.cl-primary {color:var(--task-on-accent); background:var(--task-accent); padding:10px 14px}
+#checklistDialog button[data-cl=use] {flex:1; min-width:0; text-align:left; white-space:normal; overflow-wrap:anywhere; color:var(--task-ink)}
+#checklistTemplates {margin:8px 0 16px; color:var(--task-muted); font-size:13px; line-height:1.8}
+#checklistTemplates .cl-line {border-top:1px solid var(--task-line); padding:6px 0}
+#checklistDialog small {color:var(--task-muted)}
+#checklistDialog label {display:grid; gap:6px; margin:14px 0}
+#checklistDialog :is(input,textarea) {font:inherit; line-height:1.6; padding:9px; border:1px solid var(--task-line); border-radius:8px; background:var(--task-panel); color:inherit; resize:vertical; width:100%}
+#checklistDialog footer {justify-content:flex-end}
+#checklistDialog [role=alert]:not(:empty),#checklistDialog [data-confirm] {color:var(--task-red); margin-top:8px}
+
+/* Keep header geometry stable when the actions fade in. */
+@media (hover:hover) and (pointer:fine) {
+  .doc .doc-checklist .cl-head button {
+    opacity:0;
+    pointer-events:none;
+    transition:opacity .14s ease;
+  }
+  .doc .doc-checklist:hover .cl-head button,
+  .doc .doc-checklist .cl-head:focus-within button {
+    opacity:1;
+    pointer-events:auto;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .doc .doc-checklist .cl-head button {transition:none}
+}

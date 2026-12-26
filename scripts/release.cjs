@@ -1,0 +1,21 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const json=p=>JSON.parse(fs.readFileSync(p,'utf8'));
+const write=(p,obj)=>fs.writeFileSync(p,JSON.stringify(obj,null,2)+'\n');
+const pkg=json('package.json'),lock=json('package-lock.json'),win=json('scripts/windows/release.json');
+const [command,v,...notes]=process.argv.slice(2);
+if(command==='prepare'){
+  assert(/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(v)&&notes.length&&notes.every(s=>s.trim()),'prepare X.Y.Z "note" ...');
+  const code=x=>x.split('.').reduce((sum,n)=>sum*1000+Number(n),0);
+  assert(code(v)>Math.max(code(pkg.version),code(win.version),code(fs.readFileSync('android/version.txt','utf8').trim())),'Version must increase');
+  pkg.version=lock.version=lock.packages[''].version=win.version=v;
+  win.notes=notes;
+  write('package.json',pkg);
+  write('package-lock.json',lock);
+  write('scripts/windows/release.json',win);
+  write('desktop/release-notes.json',notes);
+  fs.writeFileSync('android/version.txt',v+'\n');
+}else assert.equal(command,'check');
+assert.match(pkg.version,/^\d{1,3}\.\d{1,3}\.\d{1,3}$/);
+for(const value of [lock.version,lock.packages[''].version,win.version,fs.readFileSync('android/version.txt','utf8').trim()])assert.equal(value,pkg.version);
+assert.deepEqual(win.notes,json('desktop/release-notes.json'));
+console.log('Gravilog '+pkg.version+' mac/win/android OK');

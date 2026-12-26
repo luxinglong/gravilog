@@ -6,8 +6,10 @@ cd "$root"
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 : "${sdk:?Set ANDROID_HOME to an Android SDK containing platform 35 and build tools 35.0.0}"
 : "${JAVA_HOME:?Set JAVA_HOME to a JDK 17 installation}"
+if [[ ${1:-} != --unsigned ]]; then
 : "${GRAVILOG_ANDROID_KEYSTORE:?Set GRAVILOG_ANDROID_KEYSTORE to your Android signing keystore}"
 : "${GRAVILOG_ANDROID_KEY_PASSWORD:?Set GRAVILOG_ANDROID_KEY_PASSWORD to the keystore password}"
+fi
 export JAVA_HOME GRAVILOG_ANDROID_KEY_PASSWORD
 export PATH="$JAVA_HOME/bin:$PATH"
 build_tools="$sdk/build-tools/35.0.0"
@@ -42,6 +44,10 @@ fi
 "$build_tools/d8" --release --lib "$platform" --min-api 30 --output "$stage/dex" "$stage/classes.jar"
 (cd "$stage/dex" && zip -q "$stage/app.apk" classes.dex)
 "$build_tools/zipalign" -f 4 "$stage/app.apk" "$stage/aligned.apk"
+if [[ ${1:-} == --unsigned ]]; then
+  mv "$stage/aligned.apk" "dist/Gravilog-$version-unsigned.apk"
+  exit 0
+fi
 apk="dist/Gravilog-$version-android$suffix.apk"
 "$build_tools/apksigner" sign --ks "$GRAVILOG_ANDROID_KEYSTORE" --ks-key-alias gravilog \
   --ks-pass env:GRAVILOG_ANDROID_KEY_PASSWORD --out "$stage/signed.apk" "$stage/aligned.apk"

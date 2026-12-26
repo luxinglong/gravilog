@@ -205,6 +205,17 @@ const snapshotBlocks=new WeakMap();
 // Undo entries share immutable HTML blocks. Reuse the extracted media and library
 // templates until a mutation replaces their block, without pinning evicted history.
 const extractedBlocks=new WeakMap();
+function clearExtractedImageCache(){
+  // Only discard derived media. Keep immutable history and durable assets intact.
+  const visited=new Set();
+  for(const snapshot of [...undoStack,...redoStack]){
+    for(const block of snapshot){
+      if(visited.has(block))continue;
+      visited.add(block);
+      if(/<img\b/i.test(block.html))extractedBlocks.delete(block);
+    }
+  }
+}
 function extractHistoryBlock(block,savedAt){
   let extracted=extractedBlocks.get(block);
   if(!extracted){
