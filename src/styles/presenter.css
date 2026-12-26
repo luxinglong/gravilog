@@ -50,9 +50,6 @@
 .presenter-content pre .hljs-operator,.presenter-content pre .hljs-punctuation{color:#111827!important;font-weight:700}
 .presenter-content pre .hljs-meta,.presenter-content pre .hljs-attr,.presenter-content pre .hljs-attribute{color:#92400e!important;font-weight:700}
 .presenter-content pre .hljs-literal,.presenter-content pre .hljs-symbol{color:#be123c!important;font-weight:700}
-.presenter-content table{border-collapse:collapse;width:100%;margin:8px 0}
-.presenter-content td,.presenter-content th{border:1px solid #d0d0d0;padding:6px 10px;min-width:60px;font-size:inherit;outline:none}
-.presenter-content th{background:#f7f7f7;font-weight:600}
 .presenter-content .todo-item{display:flex;align-items:flex-start;gap:10px}
 .presenter-content .todo-item input[type="checkbox"]{width:18px;height:18px;margin-top:8px;accent-color:#667eea}
 .presenter-content .todo-item.checked .todo-text{text-decoration:line-through;color:#94a3b8}

@@ -20,8 +20,11 @@ body.dark .doc-wrap{background:var(--dark-bg)}
 body.dark .doc-wrap::before,body.dark .doc-wrap::after{display:none!important;content:none!important;background:none!important}
 body.dark .doc.gravity-flow>*{text-shadow:none}
 body.dark .doc:empty::before{color:var(--dark-faint)}
-body.dark .doc table td,body.dark .doc table th{border-color:var(--dark-line-strong)}
-body.dark .doc table th{background:rgba(18,18,18,.86)}
+body.dark :is(.doc,.presenter-content) table {
+  --table-rule:rgba(184,198,218,.13);
+  --table-heading:rgba(184,198,218,.08);
+  --table-hover:rgba(144,186,224,.06);
+}
 body.dark .doc blockquote{border-left-color:var(--dark-accent-2);color:var(--dark-muted);background:rgba(45,212,191,.06);padding-top:4px;padding-bottom:4px;border-radius:0 6px 6px 0}
 body.dark .doc pre{background:linear-gradient(180deg,rgba(19,25,34,.96),rgba(15,21,29,.96));border-color:var(--dark-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.03),0 10px 24px rgba(0,0,0,.16)}
 body.dark .doc code{background:rgba(139,156,255,.14);color:#dbeafe}
@@ -108,7 +111,6 @@ body.dark .presenter-lens{background:rgb(18,18,18);border-color:rgba(148,163,184
 body.dark .doc a,body.dark .presenter-content a{color:#7dd3fc}
 body.dark .doc a:hover,body.dark .presenter-content a:hover{color:#bae6fd}
 body.dark .presenter-content blockquote{border-left-color:#2dd4bf;color:#b8c4d2}
-body.dark .presenter-content td,body.dark .presenter-content th{border-color:rgba(148,163,184,.28)}
 body.dark .presenter-empty{color:#64748b}
 
 body.dark ::-webkit-scrollbar-thumb{background:#3b4756}

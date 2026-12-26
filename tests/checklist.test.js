@@ -99,3 +99,24 @@ test('template create, reopen, rename, insert and confirmed delete use the local
   expect(entries.children.length).toBe(0);
   expect(inserted).toEqual([{title:'出差',items:['订票','准备材料']}]);
 });
+
+test('## sections track only their nonempty tasks and keep the global total',()=>{
+  const {checklistTemplate,checklistTaskCount,refreshChecklist}=setup();
+  const {items}=checklistTemplate('BP','准备\n## 复盘\n成果\n##趋势\n调研\n分析');
+  expect(checklistTaskCount(items)).toBe(4);
+  expect(checklistTaskCount(['## 标题','### 普通行'])).toBe(1);
+  const bar={nextElementSibling:{},parentElement:{insertAdjacentHTML(){}}};
+  const rows=items.map(textContent=>{
+    const count={},box=textContent.startsWith('##')?null:{checked:true};
+    return {count,box,classList:{toggle(){}},querySelector:s=>s==='.todo-text'?{textContent}:s==='.cl-count'?count:box};
+  });
+  const list={querySelector:s=>s.endsWith('progress')?bar:null,querySelectorAll:()=>rows,classList:{toggle(){}}};
+  rows[4].box.checked=false;
+  refreshChecklist(list);
+  expect(rows[1].count.textContent).toBe('1/1');
+  expect(rows[3].count.textContent).toBe('1/2');
+  expect(bar.nextElementSibling.textContent).toBe('3 / 4');
+  rows.splice(3,1);
+  refreshChecklist(list);
+  expect(rows[1].count.textContent).toBe('2/3');
+});

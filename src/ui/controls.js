@@ -411,6 +411,7 @@ function pasteEditorContent(e,clipboard){
     if(text)document.execCommand('insertText',false,text.replace(/\r\n?|\n/g,' '));
     return;
   }
+  if(!inCode&&range&&pasteChecklistLines(e,range,text))return;
   if(!inCode&&range&&editorClipboard&&clipboard.getData(EDITOR_CLIPBOARD_TYPE)===editorClipboard.token){
     e.preventDefault();
     pasteEditorSelection(range);

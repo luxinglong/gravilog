@@ -136,3 +136,51 @@ test('checklist actions appear on hover without shifting the heading or progress
   await actions.first().focus();
   await expect(actions.last()).toHaveCSS('opacity','1');
 });
+
+test('grouped checklists accept typed headings, multiline paste, reload, reset and template export',async({page})=>{
+  const doc=await loadEditor(page,'<p><br></p>');
+  await page.locator('#checklistTrigger').click();
+  await page.locator('[data-cl=blank]').click();
+  await page.keyboard.type('## ');
+  await page.keyboard.insertText('复盘');
+  await page.keyboard.press('Enter');
+  await doc.evaluate(el=>{
+    const clipboardData=new DataTransfer();
+    clipboardData.setData('text/plain','目标\n差距\n## 规划\n举措');
+    el.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
+  });
+  const list=doc.locator('.doc-checklist');
+  await expect(list.locator('.cl-section .todo-text')).toHaveText(['复盘','规划']);
+  await expect(list.locator('input')).toHaveCount(3);
+  await list.locator('input').first().check();
+  await list.locator('input').last().check();
+  await doc.evaluate(()=>{
+    window.loadDiaryDocument(window.editorSnapshotHTML());
+    window.renderAllContent();
+  });
+  await expect(list.locator('.cl-count')).toHaveText(['1/2','1/1']);
+  await expect(list.locator('.cl-head span')).toHaveText('2 / 3');
+  await list.locator('[data-cl=reset]').click();
+  await expect(list.locator('.cl-count')).toHaveText(['0/2','0/1']);
+  await list.hover();
+  await list.locator('[data-cl=template]').click();
+  await expect(page.locator('#checklistForm textarea')).toHaveValue('## 复盘\n目标\n差距\n## 规划\n举措');
+});
+
+test('mouse release toggles once even when the editable host drops click',async({page})=>{
+  const doc=await loadEditor(page,'<div class="todo-item"><input type="checkbox"><span class="todo-text">检查</span></div>');
+  const box=doc.getByRole('checkbox');
+  await box.evaluate(el=>{
+    for(const type of ['pointerdown','pointerup'])
+      el.dispatchEvent(new PointerEvent(type,{pointerType:'mouse',pointerId:1,bubbles:true,button:0}));
+  });
+  await expect(box).toBeChecked();
+  await expect(doc.locator('.todo-item')).toHaveClass(/checked/);
+  await box.click();
+  await expect(box).not.toBeChecked();
+  await doc.locator('.todo-hit').click({position:{x:2,y:4}});
+  await expect(box).toBeChecked();
+  await box.focus();
+  await page.keyboard.press('Space');
+  await expect(box).not.toBeChecked();
+});

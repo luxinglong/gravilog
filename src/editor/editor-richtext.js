@@ -1558,14 +1558,52 @@ doc.addEventListener('click',function(e){
   doc.querySelectorAll('img.sel-img').forEach(i=>i.classList.remove('sel-img'));selImg=null;
 
   const cb=e.target.closest('.todo-item input[type="checkbox"]');
-  if(cb){
-    cb.toggleAttribute('checked',cb.checked);
-    cb.closest('.todo-item').classList.toggle('checked',cb.checked);
-    const list=cb.closest('.doc-checklist');
-    if(list)refreshChecklist(list);
-    pushUndo();save();
-  }
+  if(cb&&!cb.disabled)commitTodoCheck(cb,cb.checked);
 });
+
+function commitTodoCheck(box,checked){
+  box.checked=checked;
+  box.toggleAttribute('checked',checked);
+  box.closest('.todo-item').classList.toggle('checked',checked);
+  const list=box.closest('.doc-checklist');
+  if(list)refreshChecklist(list);
+  pushUndo();
+  save();
+}
+
+// Editable hosts can be reparented during a mouse press. Do not depend on
+// Chromium forwarding a label click after that change.
+function todoBoxAt(target){
+  const hit=target.closest?.('.todo-hit,.todo-item input[type=checkbox]');
+  return hit?.matches('input')?hit:hit?.querySelector('input[type=checkbox]');
+}
+let pressedTodo=null,handledTodo=null;
+window.addEventListener('pointerdown',event=>{
+  pressedTodo=handledTodo=null;
+  if(event.button!==0||event.pointerType!=='mouse'||!doc.contains(event.target))return;
+  const box=todoBoxAt(event.target);
+  if(!box||box.disabled||editorReadOnly)return;
+  pressedTodo={box,id:event.pointerId};
+  pushUndo();
+},true);
+window.addEventListener('pointerup',event=>{
+  const press=pressedTodo;
+  pressedTodo=null;
+  if(!press||event.pointerId!==press.id||event.button!==0||editorReadOnly)return;
+  const box=press.box;
+  if(box.disabled||!doc.contains(box)||todoBoxAt(event.target)!==box)return;
+  handledTodo=box;
+  commitTodoCheck(box,!box.checked);
+},true);
+window.addEventListener('pointercancel',()=>{pressedTodo=handledTodo=null},true);
+window.addEventListener('blur',()=>{pressedTodo=handledTodo=null});
+doc.addEventListener('click',event=>{
+  // Cancel the native second toggle. Keyboard and assistive clicks have detail 0.
+  if(!event.detail||!handledTodo||todoBoxAt(event.target)!==handledTodo)return;
+  handledTodo=null;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+},true);
 doc.addEventListener('focusin',function(e){
   const td=e.target&&e.target.closest&&e.target.closest('td,th');
   if(td&&doc.contains(td))activeTableCell=td;
@@ -1731,7 +1769,7 @@ document.addEventListener('keydown',event=>{
 doc.addEventListener('mousedown',event=>{
   if(event.target.closest('.todo-hit,.todo-item input[type=checkbox]')){
     event.preventDefault();
-    if(!editorReadOnly)pushUndo();
+    if(!pressedTodo&&!editorReadOnly)pushUndo();
   }
 });
 function imgAlign(a){if(!selImg)return;selImg.classList.remove('align-left','align-center','align-right');selImg.classList.add('align-'+a);syncImageOptions(selImg);pushUndo();save()}

@@ -142,7 +142,8 @@ function bindEditWindow() {
     schedule();
   });
   doc.addEventListener('compositionend', schedule);
-  window.addEventListener('pointerdown', () => {
+  window.addEventListener('pointerdown', event => {
+    if(event.target.closest?.('.todo-hit,.todo-item input[type=checkbox]'))return;
     pointerDown = true;
     if (!composingStats) expandEditor();
   }, true);

@@ -3,13 +3,38 @@ function checklistText(body){
   return body.textContent.replace(/\u200b/g,'').trim();
 }
 
+function checklistHeading(text){
+  const match=text.match(/^[\s\u200b]*##(?!#)[ \t\u00a0]*/);
+  return match ? match[0] : '';
+}
+
+function checklistTaskCount(items){
+  return items.filter(text=>!checklistHeading(text)).length;
+}
+
 function refreshChecklist(list){
   const bar=list.querySelector(':scope > .cl-head progress');
   if(!bar)return;
-  let total=0,done=0;
+  let total=0,done=0,group=null,start=0,completed=0;
+  function updateGroup(){
+    if(!group)return;
+    const label=(done-completed)+'/'+(total-start);
+    if(group.textContent!==label)group.textContent=label;
+  }
   for(const row of list.querySelectorAll(':scope > .todo-item')){
     const body=row.querySelector('.todo-text'),box=row.querySelector('input[type=checkbox]');
-    if(!body||!box)continue;
+    if(!body)continue;
+    if(!box){
+      const count=row.querySelector('.cl-count');
+      if(!count)continue;
+      updateGroup();
+      row.classList.toggle('cl-numbered',/^(?:[一二三四五六七八九十百零〇]+|\d+)[、.．)）]/.test(checklistText(body)));
+      group=count;
+      start=total;
+      completed=done;
+      row.classList.toggle('cl-empty',!checklistText(body));
+      continue;
+    }
     const empty=!checklistText(body);
     row.classList.toggle('cl-empty',empty);
     if(box.disabled!==empty)box.disabled=empty;
@@ -24,6 +49,14 @@ function refreshChecklist(list){
     total++;
     if(box.checked)done++;
   }
+  updateGroup();
+  list.classList.toggle('cl-grouped',!!group);
+  let reset=list.querySelector('.cl-head [data-cl=reset]');
+  if(group&&!reset){
+    bar.parentElement.insertAdjacentHTML('beforeend','<button type="button" data-cl="reset" title="重置清单进度">重置</button>');
+    reset=bar.parentElement.lastElementChild;
+  }
+  if(reset)reset.disabled=!done;
   if(bar.max!==(total||1))bar.max=total||1;
   if(bar.value!==done)bar.value=done;
   const counter=bar.nextElementSibling,label=done+' / '+total;
@@ -36,16 +69,25 @@ function checklistRow(text=''){
   row.className='todo-item';
   row.innerHTML='<input type="checkbox"><span class="todo-text"></span><button type="button" class="cl-remove" contenteditable="false" aria-label="删除此条目">×</button>';
   const body=row.querySelector('.todo-text');
-  body.append(text||document.createElement('br'));
+  const marker=checklistHeading(text);
+  body.append(text.slice(marker.length)||document.createElement('br'));
+  if(marker){
+    row.classList.add('cl-section');
+    row.querySelector('input').remove();
+    body.insertAdjacentHTML('afterend','<span class="cl-count" contenteditable="false">0/0</span>');
+    row.querySelector('button').setAttribute('aria-label','删除分组标题，保留条目');
+    return row;
+  }
   syncTodoCheckboxState(row);
   row.querySelector('input').setAttribute('aria-label','完成此条目');
   return row;
 }
 
-function finishChecklistEdit(list,focus){
+function finishChecklistEdit(list,focus,offset=0){
   if(list.isConnected)refreshChecklist(list);
   editorHost().focus({preventScroll:true});
-  placeCursorInBlock(focus);
+  if(offset)setCursorInText(focus,offset);
+  else placeCursorInBlock(focus);
   focus.scrollIntoView({block:'nearest'});
   rememberEditorSelection();
   pushUndo();
@@ -89,6 +131,48 @@ function removeChecklistRow(row,exit=false){
   finishChecklistEdit(list,target);
 }
 
+function convertChecklistHeading(body){
+  const row=body.closest('.todo-item');
+  const marker=checklistHeading(body.textContent);
+  if(!marker||row.matches('.cl-section')||body.textContent===marker&&marker.endsWith('##'))return;
+  const before=getSelection().getRangeAt(0).cloneRange();
+  before.setStart(body,0);
+  const offset=Math.max(0,before.toString().length-marker.length);
+  const heading=checklistRow(body.textContent);
+  row.replaceWith(heading);
+  setCursorInText(heading.querySelector('.todo-text'),offset);
+  rememberEditorSelection();
+}
+
+function pasteChecklistLines(event,range,text){
+  if(editorReadOnly||!text||(!/[\r\n]/.test(text)&&!checklistHeading(text)))return false;
+  const body=rangeElement(range.startContainer)?.closest('.doc-checklist .todo-text');
+  if(!body||!body.contains(range.endContainer))return false;
+  const lines=checklistTemplate('',text).items;
+  if(!lines.length)return false;
+  event.preventDefault();
+  pushUndo();
+  const row=body.closest('.todo-item'),list=row.parentElement;
+  const left=range.cloneRange(),right=range.cloneRange();
+  left.setStart(body,0);
+  right.setEnd(body,body.childNodes.length);
+  const prefix=left.toString(),suffix=right.toString();
+  if(checklistHeading(lines[0])&&prefix.trim())lines.unshift(prefix);
+  else lines[0]=prefix+lines[0];
+  if(row.matches('.cl-section')&&!checklistHeading(lines[0]))lines[0]='## '+lines[0];
+  const last=lines.length-1;
+  const offset=lines[last].length-checklistHeading(lines[last]).length;
+  lines[last]+=suffix;
+  const rows=lines.map(line=>checklistRow(line));
+  if(row.matches('.checked')&&rows[0].querySelector('input')){
+    rows[0].classList.add('checked');
+    syncTodoCheckboxState(rows[0]);
+  }
+  row.replaceWith(...rows);
+  finishChecklistEdit(list,rows[last].querySelector('.todo-text'),offset);
+  return true;
+}
+
 function handleChecklistKey(event){
   if(editorReadOnly||!editorHost().isContentEditable)return false;
   if(event.target.closest('.doc-checklist button,.doc-checklist input'))return true;
@@ -118,7 +202,16 @@ function handleChecklistKey(event){
     if(!checklistText(body)){
       event.preventDefault();
       removeChecklistRow(row);
-    }else if(clipboardBlockEdge(range,body,event.key==='Backspace'))event.preventDefault();
+    }else if(clipboardBlockEdge(range,body,event.key==='Backspace')){
+      event.preventDefault();
+      if(event.key==='Backspace'&&row.matches('.cl-section')){
+        pushUndo();
+        const task=checklistRow(),target=task.querySelector('.todo-text');
+        target.replaceChildren(...body.childNodes);
+        row.replaceWith(task);
+        finishChecklistEdit(task.parentElement,target);
+      }
+    }
     return true;
   }
   return false;
@@ -150,7 +243,7 @@ const checklistTemplates=(()=>{
       row.className='cl-line';
       row.dataset.index=index;
       row.innerHTML='<button type="button" data-cl="use"></button><button type="button" data-cl="edit">编辑</button><button type="button" data-cl="delete">删除</button>';
-      row.firstChild.textContent=title+' · '+items.length+' 项';
+      row.firstChild.textContent=title+' · '+checklistTaskCount(items)+' 项';
       row.firstChild.title=items.join('\n');
       entries.append(row);
     });
@@ -186,7 +279,10 @@ const checklistTemplates=(()=>{
     showPicker();
     dialog.showModal();
     if(list)editTemplate(-1,{title:list.querySelector('.cl-head strong').textContent,
-      items:Array.from(list.querySelectorAll('.todo-text'),checklistText).filter(Boolean)});
+      items:Array.from(list.querySelectorAll('.todo-text'),body=>{
+        const text=checklistText(body);
+        return text&&body.closest('.cl-section')?'## '+text:text;
+      }).filter(Boolean)});
   }
 
   function store(next){
@@ -219,7 +315,7 @@ const checklistTemplates=(()=>{
     event.preventDefault();
     const data=new FormData(form);
     const entry=checklistTemplate(data.get('title'),data.get('items'));
-    if(!entry.title||!entry.items.length){alert.textContent='请填写模板名称和至少一个条目。';return}
+    if(!entry.title||!checklistTaskCount(entry.items)){alert.textContent='请填写模板名称和至少一个条目。';return}
     if(templates.some((t,i)=>i!==editing&&t.title===entry.title)){alert.textContent='该模板名称已存在，请换一个名称。';return}
     const next=templates.slice();
     if(editing<0)next.unshift(entry);
@@ -231,16 +327,33 @@ const checklistTemplates=(()=>{
   return {open};
 })();
 
-doc.addEventListener('input',()=>{
+function updateChecklistInput(event){
   const list=activeEditorBlockRoot();
-  if(list?.matches('.doc-checklist'))refreshChecklist(list);
-});
+  if(!list?.matches('.doc-checklist'))return;
+  const sel=getSelection();
+  const body=rangeElement(sel.anchorNode)?.closest('.todo-text');
+  if(!event.isComposing&&sel.isCollapsed&&body&&list.contains(body))convertChecklistHeading(body);
+  refreshChecklist(list);
+}
+doc.addEventListener('input',updateChecklistInput);
+doc.addEventListener('compositionend',updateChecklistInput);
 doc.addEventListener('click',event=>{
   const button=event.target.closest('.doc-checklist button');
   if(!button||editorReadOnly||!editorHost().isContentEditable)return;
   const list=button.closest('.doc-checklist');
   if(button.matches('.cl-remove'))removeChecklistRow(button.closest('.todo-item'));
   else if(button.dataset.cl==='template')checklistTemplates.open(list);
+  else if(button.dataset.cl==='reset'){
+    pushUndo();
+    for(const box of list.querySelectorAll('input:checked')){
+      box.checked=false;
+      box.removeAttribute('checked');
+      box.closest('.todo-item').classList.remove('checked');
+    }
+    refreshChecklist(list);
+    pushUndo();
+    save();
+  }
   else if(button.dataset.cl==='add'){
     pushUndo();
     const row=checklistRow();
