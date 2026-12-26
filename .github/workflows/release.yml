@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: gravilog-release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   check:
     if: github.repository == 'luxinglong/gravilog' && github.actor == 'luxinglong'

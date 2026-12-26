@@ -55,7 +55,8 @@ phase=actions
 for i in {1..30}; do id=$(runid); [[ -n $id ]] && break; sleep 5; done
 test -n "$id"
 gh run watch "$id" --exit-status --interval 30 >>"$log" 2>&1
-metadata=$(gh release view "$tag" --json isDraft,targetCommitish,assets)
+metadata=$(gh release view "$tag" --json isDraft,targetCommitish,databaseId)
+release_id=$(node -p 'JSON.parse(process.argv[1]).databaseId' "$metadata")
 node -e 'const m=JSON.parse(process.argv[1]);if(!m.isDraft||m.targetCommitish!==process.argv[2])process.exit(1)' "$metadata" "$sha"
 phase=sign
 dir=$(mktemp -d)
@@ -86,7 +87,7 @@ phase=verify
 (cd "$dir"; shasum -a 256 "$mac" "$win" "$apk" > SHA256SUMS.txt)
 for name in "$mac" "$win" "$apk" SHA256SUMS.txt; do
   digest=$(shasum -a 256 "$dir/$name"|cut -d' ' -f1)
-  read_digest(){ gh release view "$tag" --json assets --jq ".assets[]|select(.name==\"$name\")|.digest"; }
+  read_digest(){ gh api "repos/$repo/releases/$release_id/assets" --jq ".[]|select(.name==\"$name\")|.digest"; }
   current=$(read_digest)
   if [[ -z $current ]];then gh release upload "$tag" "$dir/$name";current=$(read_digest);fi
   test "$current" = "sha256:$digest"
