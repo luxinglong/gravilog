@@ -1,0 +1,72 @@
+name: Verify and publish Gravilog
+on:
+  push:
+    branches: ['signed/v*']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'luxinglong/gravilog' && github.actor == 'luxinglong'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Validate signed branch and original build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git diff --name-only HEAD^ HEAD)" = release-signature.json
+          sha=$(git rev-parse HEAD^)
+          v=$(node -p 'require("./package.json").version')
+          test "$GITHUB_REF_NAME" = "signed/v$v"
+          test "$sha" = "$(jq -r .sha release-signature.json)"
+          test "$sha" = "$(gh api repos/$GITHUB_REPOSITORY/commits/main --jq .sha)"
+          id=$(jq -er '.run|select(test("^[0-9]+$"))' release-signature.json)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$sha" '.head_sha==$sha and .conclusion=="success" and .path==".github/workflows/release.yml"'
+          gh release view "v$v" --json isDraft,targetCommitish | jq -e --arg sha "$sha" '.isDraft and .targetCommitish==$sha'
+          gh run download "$id" --dir packages
+          mkdir deliver
+          for name in "Gravilog-$v-mac-arm64.dmg" Gravilog-Setup-x64.exe "Gravilog-$v-unsigned.apk";do
+            file=$(find packages -type f -name "$name")
+            test -s "$file"
+            mv "$file" "deliver/$name"
+          done
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - name: Verify Android signature and identity
+        run: |
+          set -euo pipefail
+          apk="deliver/Gravilog-$VERSION-android.apk"
+          python3 scripts/apk-v2.py attach "deliver/Gravilog-$VERSION-unsigned.apk" release-signature.json "$apk"
+          tools="${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee cert.txt
+          grep -Fq "Signer #1 certificate SHA-256 digest: 62a0bc5b40748e817da4553f3e3e3d0cbbb1f8b41ec51a93b7e830e4466405de" cert.txt
+          "$tools/aapt" dump badging "$apk" > manifest.txt
+          grep -F "package: name='app.gravilog.mobile'" manifest.txt | grep -F "versionName='$VERSION'"
+          "$tools/zipalign" -c 4 "$apk"
+      - name: Validate hashes and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd deliver
+          apk="Gravilog-$VERSION-android.apk"
+          sha256sum "Gravilog-$VERSION-mac-arm64.dmg" Gravilog-Setup-x64.exe "$apk" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "v$VERSION" "$apk" SHA256SUMS.txt
+          rid=$(gh release view "v$VERSION" --json databaseId --jq .databaseId)
+          gh api "repos/$GITHUB_REPOSITORY/releases/$rid/assets" > assets.json
+          test "$(jq length assets.json)" = 4
+          for f in "Gravilog-$VERSION-mac-arm64.dmg" Gravilog-Setup-x64.exe "$apk" SHA256SUMS.txt; do
+            hash=$(sha256sum "$f" | cut -d' ' -f1)
+            jq -e --arg n "$f" --arg h "sha256:$hash" 'any(.[]; .name==$n and .digest==$h and .state=="uploaded")' assets.json
+          done
+          gh release edit "v$VERSION" --draft=false --latest
+          gh release view "v$VERSION" --json isDraft,url --jq 'select(.isDraft==false)|.url'

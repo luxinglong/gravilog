@@ -106,9 +106,13 @@ jobs:
           v=$(node -p 'require("./package.json").version')
           mac="Gravilog-$v-mac-arm64.dmg"
           win=Gravilog-Setup-x64.exe
+          find packages -type f
           for name in "$mac" "$win" "Gravilog-$v-unsigned.apk"; do
-            test -s "packages/$name"
+            file=$(find packages -type f -name "$name")
+            test -s "$file"
+            if [[ "$file" != "packages/$name" ]]; then mv "$file" "packages/$name"; fi
           done
+          python3 scripts/apk-v2.py request "packages/Gravilog-$v-unsigned.apk"
           node -e 'console.log(require("./desktop/release-notes.json").map(x=>"- "+x).join("\n"))' > notes.md
           gh release create "v$v" --draft --target "$GITHUB_SHA" --title "Gravilog $v" --notes-file notes.md "packages/$mac" "packages/$win"
           echo "Draft v$v ready. Android awaits local signing." >> "$GITHUB_STEP_SUMMARY"
