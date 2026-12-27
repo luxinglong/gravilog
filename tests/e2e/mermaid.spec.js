@@ -261,7 +261,12 @@ test('invalid D2 and external Vega-Lite data cannot be saved and corrected draft
 
 test('D2 runs under the additional desktop and WebView preview policy', async ({ page }) => {
   await page.click('#mmClose');
-  await page.route('**/src/canvas/mermaid/preview.html', async (route) => {
+  // Serve the entire sandbox from intercepted app assets. Mixing intercepted
+  // HTML with direct loopback scripts triggers Chromium local network checks.
+  await page.route('**/src/canvas/mermaid/**', async (route) => {
+    if (!route.request().url().endsWith('/preview.html')) {
+      return route.fulfill({ response: await route.fetch() });
+    }
     const response = await route.fetch();
     await route.fulfill({
       response,
