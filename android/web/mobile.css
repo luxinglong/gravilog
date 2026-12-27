@@ -17,7 +17,7 @@ body.android-app.dark { --phone-bg:#121212;--phone-ink:#eeeaf2;--phone-line:#393
 .android-app .main { position:relative;min-height:0; }
 .android-app .doc-wrap { padding:0 clamp(16px,4vw,32px); }
 .android-app .doc {
-  min-height:0;padding:20px 0 68px;font-size:16px;line-height:1.75;overscroll-behavior:contain;
+  min-height:0;padding:20px 0 68px;overscroll-behavior:contain;
 }
 .android-app .fbar {
   position:relative;inset:auto;transform:none;flex-shrink:0;justify-content:flex-start;
@@ -25,7 +25,7 @@ body.android-app.dark { --phone-bg:#121212;--phone-ink:#eeeaf2;--phone-line:#393
   border-radius:0;background:var(--phone-bg);box-shadow:none;padding:2px 8px;scrollbar-width:none;
 }
 .android-app .fbar button { width:44px;height:44px; }
-.android-app .color-picker button { width:34px;height:34px; }
+.android-app .color-grid button { width:34px;height:34px; }
 .android-app.phone-reading .fbar { display:none; }
 .android-app.phone-reading .doc { padding-bottom:64px; }
 .android-app.phone-reading .doc [contenteditable] { -webkit-user-modify:read-only; }
@@ -48,4 +48,44 @@ body.android-app.dark { --phone-bg:#121212;--phone-ink:#eeeaf2;--phone-line:#393
   }
   .android-app .cal-body { flex:1; }
   .android-app .doc-wrap { min-width:0; }
+}
+
+.android-app .mount-gate:has(.merge-mode) { align-items:safe center; }
+.android-app .mount-panel.merge-mode { overflow:visible; padding:14px; }
+.android-app .merge-mode .mount-actions:not(.android-recovery),
+.android-app .merge-mode .android-recovery button:not([data-action="export-file"]),
+.android-app .merge-mode .mount-title { display:none; }
+.android-app .merge-mode :is(.mount-file,.mount-actions,.mount-conflict,.merge-view) { margin-top:8px; }
+.android-app .merge-mode button { min-height:44px; }
+.android-app .merge-mode .merge-view { flex:none; }
+.android-app #phoneCalendarConflict { min-width:0; margin:8px 0; border:1px solid var(--line); padding:8px; font-size:14px; }
+.android-app #phoneCalendarConflict select { display:block; width:100%; min-height:44px; color:inherit; background:var(--page); }
+
+#oneDrivePicker {
+  margin:auto; width:min(460px,94vw); max-height:88dvh; padding:16px;
+  color:var(--phone-ink); background:var(--phone-bg); border:1px solid var(--phone-line); border-radius:18px;
+}
+#oneDrivePicker[open] { display:flex; flex-direction:column; gap:10px; }
+#oneDrivePicker::backdrop { background:#14142066; }
+#oneDrivePicker :is(header,nav,footer) { display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap; }
+#oneDrivePicker h2 { font-size:18px; }
+#oneDrivePicker button { padding:0 8px; min-height:44px; border:0; border-radius:10px; background:none; color:inherit; font:inherit; font-size:14px; }
+#oneDrivePicker button:disabled { opacity:.45; }
+#oneDrivePicker nav { background:var(--subtle); border-radius:10px; }
+#oneDrivePicker [data-path] { font-size:14px; font-weight:600; overflow-wrap:anywhere; max-height:12dvh; overflow:auto; }
+#oneDrivePicker [data-folders] { overflow:auto; overscroll-behavior:contain; min-height:0; }
+#oneDrivePicker [data-folders] button {
+  width:100%; display:flex; align-items:center; gap:10px; min-height:50px; text-align:left; overflow-wrap:anywhere;
+  border-bottom:1px solid var(--phone-line); border-radius:0; font-size:16px;
+}
+#oneDrivePicker [data-folders] button::before {
+  content:''; width:21px; height:16px; flex:none; border-radius:3px; background:#dfaa45;
+  clip-path:polygon(0 0,40% 0,51% 18%,100% 18%,100% 100%,0 100%);
+}
+#oneDrivePicker [data-folders] button::after { content:'›'; margin-left:auto; opacity:.55; font-size:21px; }
+#oneDrivePicker [role=status] { font-size:13px; line-height:1.6; color:var(--muted); }
+#oneDrivePicker [data-connect] { background:var(--accent); color:var(--on-accent); padding-inline:16px; }
+@media(max-height:440px) {
+  #oneDrivePicker[open] { display:block; overflow:auto; }
+  #oneDrivePicker [data-folders] { max-height:42dvh; }
 }

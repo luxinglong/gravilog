@@ -34,7 +34,12 @@ function setMountFileText(text){
 }
 function prepareMountGate(hasLast){
   const primary=document.getElementById('mountPrimary'),choose=document.getElementById('mountChoose');
-  if(primary)primary.textContent=hasLast?'加载上次同步位置':'选择同步目录';
+  const directory=desktopDirectoryAPI||'showDirectoryPicker' in window;
+  const copy=document.querySelector('.mount-copy');
+  if(!document.body.classList.contains('android-app'))copy.hidden=hasLast||!hasFSAP;
+  if(primary)primary.textContent=hasLast?'加载上次同步位置':directory?'选择同步目录':'选择日记文件';
+  if(!directory&&hasFSAP)copy.textContent='选择已有的 diary.json 文件，授权后即可继续写作。';
+  if(primary)primary.hidden=!hasFSAP;
   if(choose)choose.style.display=hasLast&&desktopDirectoryAPI?'':'none';
   setConflictActions(false);
 }
@@ -54,6 +59,7 @@ function unlockEditor(){
   for(const id of ['mergeLocal','mergeRemote','mergeEditor'])document.getElementById(id)?.replaceChildren();
   if(doc.isContentEditable)doc.focus();
   notifyTaskChange();
+  if(directoryHandle?.offlineSync&&latestFileSnapshot)queueFileWrite();
 }
 function rememberConflictBackup(local,remote){
   try{
@@ -75,12 +81,13 @@ function lockEditorForSync(){
 }
 function showMountConflict(local,remote){
   mountConflict={local,remote};
+  if(directoryHandle?.offlineSync)mountConflict.calendar=directoryHandle.offlineSync.reviewCalendar(directoryHandle,local,remote);
   rememberConflictBackup(local,remote);
   lockEditorForSync();
   setConflictActions(true);
   renderMergeConflict(local,remote);
   setMountFileText('本地草稿和同步文件的内容不同');
-  setMountMsg('为避免多设备内容互相覆盖，已暂停自动同步。你可以在中间编辑合并版本，确认后写回云盘。',true);
+  setMountMsg('为避免多设备内容互相覆盖，已暂停自动同步。请核对两份内容，编辑合并版本后再保存。',true);
 }
 function htmlBlocks(html){
   const tpl=document.createElement('template');
@@ -182,11 +189,16 @@ async function confirmMergedConflict(){
   try{
     setMountBusy(true);
     normalizeEditorTypography(editor);
+    const todos=mountConflict.calendar?mountConflict.calendar():mergeTodos(mountConflict.local,mountConflict.remote);
+    if(!todos){
+      setMountMsg('请先选择冲突日程要保留的版本。',true);
+      return false;
+    }
     const snapshot={
       doc:mergeDiaryTaskMetadata(editor.innerHTML,mountConflict.remote,mountConflict.local),
       dates:mergeDates(mountConflict.local,mountConflict.remote),
       stats:mergeStats(mountConflict.local,mountConflict.remote),
-      todos:mergeTodos(mountConflict.local,mountConflict.remote),
+      todos,
       savedAt:new Date().toISOString()
     };
     if(!await applyMountedSnapshot(snapshot,true))return false;
@@ -200,7 +212,7 @@ async function confirmMergedConflict(){
     setMountBusy(false);
   }
 }
-async function applyMountedSnapshot(snapshot,writeBack){
+function displayMountedSnapshot(snapshot){
   // The selected version supersedes the failed write, including its delayed callbacks.
   editVersion++;
   cancelDraftTimers();
@@ -216,8 +228,17 @@ async function applyMountedSnapshot(snapshot,writeBack){
   resetUndoHistory();
   renderCal();
   updateStorStatus(fileWritable);
+  return snapshot;
+}
+async function applyMountedSnapshot(snapshot,writeBack){
+  if(!writeBack&&directoryHandle?.offlineSync)await directoryHandle.offlineSync.accept(directoryHandle,snapshot);
+  snapshot=displayMountedSnapshot(snapshot);
   if(writeBack){
     setPendingSync(true);
+    if(directoryHandle?.offlineSync&&mountConflict){
+      await directoryHandle.offlineSync.stageResolution(directoryHandle,snapshot,mountConflict.remote);
+      return true;
+    }
     const wrote=await writeToHandle(snapshot);
     if(!wrote)return false;
   }else{
@@ -263,8 +284,8 @@ async function initStartupMount(){
   const timer=setTimeout(()=>{
     if(!fileHandle){
       prepareMountGate(!!lastName);
-      setMountFileText(lastName?'上次文件名: '+lastName:'没有上次同步文件记录，请选择 diary.json。');
-      setMountMsg(lastName?'读取上次文件记录超时，可点击上方按钮重试；如需更换文件，请进入后使用右侧“链接文件”。':'请选择 diary.json 作为同步文件。',!!lastName);
+      setMountFileText(lastName?'上次文件名: '+lastName:'');
+      setMountMsg(lastName?'读取上次同步位置超时，请重试。':'',!!lastName);
     }
   },1800);
   try{await restoreHandle()}finally{clearTimeout(timer)}
@@ -275,7 +296,7 @@ async function restoreNativeMount(){
     if(link)return await mountNativeLocation(link);
     if(desktopDirectoryAPI.legacyFallback)return await restoreHandle();
     prepareMountGate(false);
-    setMountFileText('选择包含 diary.json 的同步目录');
+    setMountFileText('');
     setMountMsg(localStorage.getItem(HANDLE_NAME_KEY)?'升级后请选择一次原同步目录，以后会自动连接。':'');
     return false;
   }catch(error){
@@ -285,14 +306,14 @@ async function restoreNativeMount(){
     return false;
   }
 }
-async function mountNativeLocation(link,{remember=false,initialize=false,protectLocal=false,copyExistingDiary=false}={}){
+async function mountNativeLocation(link,{remember=false,initialize=false,protectLocal=false,copyExistingDiary=false,candidate,snapshot}={}){
   if(unsavedRecovery&&directoryHandle?.id!==link.id){
     setMountMsg('恢复草稿尚未保存，请先重试原目录或导出当前日记。',true);
     return false;
   }
   pausedDirectorySave=null;
   lockEditorForSync();
-  directoryHandle=nativeSyncDirectory(link);
+  directoryHandle=candidate||nativeSyncDirectory(link);
   fileHandle=null;
   storageMode='directory';
   fileWritable=false;
@@ -301,9 +322,11 @@ async function mountNativeLocation(link,{remember=false,initialize=false,protect
   setMountMsg('');
   try{
     const recoveryDraft=await desktopDirectoryAPI.readDraft(link.id);
+    if(!candidate&&!remember&&!protectLocal&&!unsavedRecovery&&directoryHandle.offlineSync&&
+       await directoryHandle.offlineSync.restore(directoryHandle,recoveryDraft))return true;
     const local=unsavedRecovery||recoveryDraft||getLocalSnapshot();
     let remote;
-    try{remote=await readFileSnapshot({reconcile:true})}
+    try{remote=snapshot||await readFileSnapshot({reconcile:true})}
     catch(error){
       if(!initialize||error.name!=='NotFoundError'||(!copyExistingDiary&&(snapshotHasContent(local)||hasPendingSync())))throw error;
       remote=copyExistingDiary?local:createEmptySnapshot();
@@ -325,7 +348,12 @@ async function mountNativeLocation(link,{remember=false,initialize=false,protect
     const pending=hasPendingSync()&&(!usesDesktopDrafts()||local.savedAt||hasContent);
     const conflict=different&&(unsavedRecovery||recoveryDraft||pending||
       hasContent&&(protectLocal||snapshotChangedSinceBaseline(local,baseline)));
-    if(conflict&&protectLocal)await desktopDirectoryAPI.saveDraft(link.id,local);
+    if(conflict&&protectLocal){
+      // An unrelated diary selected on this device has no common ancestor with
+      // a previously visited cloud folder. A restart must still require review.
+      if(directoryHandle.offlineSync)await directoryHandle.offlineSync.forgetBase(link.id);
+      await desktopDirectoryAPI.saveDraft(link.id,local);
+    }
     if(remember)await desktopDirectoryAPI.remember(link.id);
     fileWritable=true;
     if(conflict){
@@ -362,9 +390,9 @@ async function restoreHandle(){
       const lastName=localStorage.getItem(HANDLE_NAME_KEY);
       if(lastName){
         setMountFileText('上次文件名: '+lastName);
-        setMountMsg('浏览器没有可恢复的文件句柄。通常是启动地址变了或站点数据被清理，请点击上方按钮重新选择一次。',true);
+        setMountMsg('浏览器无法恢复访问权限，请重新选择同步位置。',true);
       }else{
-        setMountFileText('没有上次同步文件记录，请选择 diary.json。');
+        setMountFileText('');
         setMountMsg('');
       }
       return false;
@@ -398,8 +426,8 @@ async function restoreHandle(){
     console.error('恢复文件链接失败',e);
     fileWritable=false;updateStorStatus(false);
     prepareMountGate(false);
-    setMountFileText('无法读取上次同步文件记录，请重新选择 diary.json。');
-    setMountMsg('恢复失败，请重新选择文件。',true);
+    setMountFileText('');
+    setMountMsg('无法恢复上次记录，请重新选择同步位置。',true);
     return false;
   }
 }
@@ -429,23 +457,32 @@ async function verifyHandle(askPermission){
   }catch(e){fileWritable=false;updateStorStatus(false);return false}
 }
 function updateStorStatus(ok){
-  const linkEl=document.getElementById('linkStatus'),cloudEl=document.getElementById('cloudStatus');
+  const status=document.getElementById('storStatus');
+  const label=document.getElementById('cloudStatus');
+  const handle=directoryHandle||fileHandle;
   const pending=hasPendingSync();
-  const row=(dot,label,text)=>'<span class="'+dot+'"></span><span class="s-label">'+label+'</span><span class="s-text" title="'+escAttr(text)+'">'+escAttr(text)+'</span>';
-  const hasHandle=!!(fileHandle||directoryHandle);
-  if(linkEl){
-    if(ok&&hasHandle)linkEl.innerHTML=row('dot-ok','链接',usingDirectoryStorage()?'目录':'文件');
-    else if(hasHandle)linkEl.innerHTML=row('dot-wait','链接','待授权');
-    else if(localStorage.getItem(HANDLE_NAME_KEY))linkEl.innerHTML=row('dot-wait','链接','待挂载');
-    else linkEl.innerHTML=row('dot-no','链接','未挂载');
+  function show(state,text,detail){
+    status.dataset.state=state;
+    status.title=detail;
+    // Android observes this span to refresh its separate OneDrive indicator.
+    if(label.textContent!==text||document.body.classList.contains('android-app'))label.textContent=text;
   }
-  if(cloudEl){
-    if(fileWritePending)cloudEl.innerHTML=row('dot-wait','云端','保存中');
-    else if(ok&&hasHandle&&pending)cloudEl.innerHTML=row('dot-wait','云端','待同步');
-    else if(ok&&hasHandle)cloudEl.innerHTML=row('dot-ok','存储',usingDirectoryStorage()?'已写入目录':'已写入文件');
-    else if(pending)cloudEl.innerHTML=row('dot-wait','云端','仅本地');
-    else cloudEl.innerHTML=row('dot-no','云端','未保存');
+  if(pending&&(unsavedRecovery||cacheWriteFailed)){
+    return show('error','未保存','本机草稿保存失败，请等待写入成功或导出备份。');
   }
+  if(fileWritePending)return show('saving','保存中','正在写入日记。');
+  if(handle&&!ok){
+    return directoryHandle?.nativeSync
+      ?show('attention','已暂停','无法写入，请检查保存位置。')
+      :show('attention','需授权','请重新授予日记读写权限。');
+  }
+  if(!handle){
+    if(pending)return show('attention','仅本机','尚未连接保存位置，请在设置中选择。');
+    return show('idle','未保存','尚未连接保存位置。');
+  }
+  if(fileRetryTimer&&pending)return show('attention','待重试','暂时无法写入，稍后将自动重试。');
+  if(pending)return show('saving','保存中','修改正在等待自动保存。');
+  show('saved','已保存','已写入所选位置。云盘上传进度请在云盘客户端查看。');
 }
 async function mountStartupFile(){
   if(!hasFSAP){setMountMsg('当前浏览器不支持文件系统 API，请使用 Chrome 或 Edge。',true);return false}
@@ -507,7 +544,7 @@ async function chooseAndMountFile(){
       return link?await mountNativeLocation(link,{remember:true,initialize:!link.existing}):false;
     }
     if('showDirectoryPicker' in window){
-      setMountMsg('请选择云盘同步目录。Gravilog 会在其中读写 diary.json 和 resources/。');
+      setMountMsg('');
       directoryHandle=await window.showDirectoryPicker();
       storageMode='directory';
       fileHandle=null;
@@ -623,10 +660,13 @@ function persistDesktopDraft(snapshot){
   draftTail=draftTail.then(async()=>{
     try{
       await desktopDirectoryAPI.saveDraft(id,snapshot);
+      const recovered=!!unsavedRecovery;
       unsavedRecovery=null;
+      if(recovered||directoryHandle?.offlineSync)updateStorStatus(fileWritable);
     }catch(error){
       draftTarget=null;
       unsavedRecovery=snapshot;
+      updateStorStatus(fileWritable);
       console.error('无法保存本地恢复草稿',error);
       if(!localSaveErrorShown){
         localSaveErrorShown=true;
@@ -708,7 +748,8 @@ async function drainFileWrites(){
 function scheduleFileRetry(){
   clearTimeout(fileRetryTimer);
   if(!syncReady||(!fileHandle&&!directoryHandle)||!fileWritable)return;
-  fileRetryTimer=setTimeout(()=>{fileRetryTimer=null;queueFileWrite()},2000);
+  const delay=directoryHandle?.offlineSync?.retryDelay()??2000;
+  fileRetryTimer=setTimeout(()=>{fileRetryTimer=null;queueFileWrite()},delay);
 }
 async function writeToHandle(snapshot,{retrySave=true}={}){
   if(!fileHandle&&!directoryHandle){setPendingSync(true);return false}
@@ -719,12 +760,12 @@ async function writeToHandle(snapshot,{retrySave=true}={}){
     if(!ok){updateStorStatus(false);return false}
     const target=snapshot||getLocalSnapshot();
     if(usesDesktopDrafts())await persistDesktopDraft(target);
-    if(directoryHandle?.nativeSync&&desktopDirectoryAPI.beforeWrite){
-      await desktopDirectoryAPI.beforeWrite(directoryHandle.id,target);
-    }
+    if(directoryHandle?.offlineSync&&unsavedRecovery)throw new Error('未能保存本机草稿，请导出备份。');
     let fingerprint;
     if(usingDirectoryStorage())fingerprint=await writeSnapshotToDirectoryHandle(directoryHandle,target);
     else await writeSnapshotToHandle(fileHandle,target);
+    // Even if typing continued, the next draft descends from this committed revision.
+    if(directoryHandle?.offlineSync)await directoryHandle.offlineSync.accept(directoryHandle,target);
     if(current()&&directoryHandle?.nativeSync){
       unsavedRecovery=null;
       try{await clearRecoveryDraft(directoryHandle.id)}
@@ -741,6 +782,15 @@ async function writeToHandle(snapshot,{retrySave=true}={}){
     clearTimeout(fileRetryTimer);
     return true;
   }catch(e){
+    const offline=directoryHandle?.offlineSync;
+    if(offline&&syncReady){
+      if(e.name==='DiaryRevisionChanged'){
+        try{return await offline.reconcile(directoryHandle,snapshot)}
+        catch(error){e=error}
+      }
+      offline.failed(e);
+      return false;
+    }
     console.error('写入失败',e);
     if(directoryHandle?.nativeSync){
       if(localSaveTimer)saveLocalDraft(true,{normalize:false});

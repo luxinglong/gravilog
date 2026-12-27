@@ -8,7 +8,7 @@ let sessionPending;
 let cacheWriteFailed=false;
 
 function usesDesktopDrafts(){
-  return typeof desktopDirectoryAPI!=='undefined'&&desktopDirectoryAPI?.desktopDrafts&&directoryHandle?.nativeSync;
+  return typeof desktopDirectoryAPI!=='undefined'&&directoryHandle?.nativeSync&&(desktopDirectoryAPI?.desktopDrafts||!!directoryHandle.offlineSync);
 }
 
 function rememberLocalSnapshotCache(snapshot){

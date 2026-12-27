@@ -28,7 +28,8 @@ final class OneDriveAuth {
     private static final String SCOPES = "offline_access https://graph.microsoft.com/Files.ReadWrite";
     private static final String KEY_ALIAS = "gravilog-onedrive-refresh";
     private final SharedPreferences settings;
-    private final String clientId;
+    private String clientId;
+    private final boolean bundled;
     private final SecureRandom random = new SecureRandom();
     private String verifier;
     private String state;
@@ -51,13 +52,19 @@ final class OneDriveAuth {
         } catch (IOException | IllegalArgumentException ignored) {
             // Builds without a registration keep using the local Android storage options.
         }
-        clientId = id;
+        bundled = !id.isEmpty();
+        clientId = !bundled ? settings.getString("custom-client", "") : id;
     }
 
-    boolean configured() { return !clientId.isEmpty(); }
+    boolean configured() { return bundled || settings.contains("custom-client"); }
 
-    Uri begin() throws Exception {
-        requireConfiguration();
+    Uri begin(String registration) throws Exception {
+        if (!configured()) {
+            if (!registration.matches("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) {
+                throw new OneDriveHttp.Problem("请输入微软应用程序的客户端 ID（UUID）。");
+            }
+            clientId = UUID.fromString(registration).toString();
+        }
         byte[] entropy = new byte[32];
         random.nextBytes(entropy);
         verifier = base64Url(entropy);
@@ -78,7 +85,10 @@ final class OneDriveAuth {
     }
 
     static boolean isCallback(Uri uri) {
-        return uri != null && REDIRECT.equals(uri.buildUpon().clearQuery().fragment(null).build().toString());
+        if (uri == null || !uri.isHierarchical()) return false;
+        // login.live.com may normalize the empty callback path to a single slash.
+        String target = uri.buildUpon().clearQuery().fragment(null).build().toString();
+        return REDIRECT.equals(target) || (REDIRECT + "/").equals(target);
     }
 
     boolean finish(Uri uri, String expectedDrive) throws Exception {
@@ -102,7 +112,7 @@ final class OneDriveAuth {
         requireConfiguration();
         if (accessToken != null && android.os.SystemClock.elapsedRealtime() < expiresAt) return accessToken;
         String refresh = loadRefresh();
-        if (refresh == null) throw new OneDriveHttp.Problem("请先在文件菜单中连接 OneDrive。");
+        if (refresh == null) throw new OneDriveHttp.Problem("请在设置中重新连接 OneDrive。");
         requestToken(Map.of("grant_type", "refresh_token", "refresh_token", refresh), refresh, null);
         return accessToken;
     }
@@ -157,7 +167,9 @@ final class OneDriveAuth {
         cipher.init(Cipher.ENCRYPT_MODE, secretKey());
         String encrypted = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP) + ":" +
                 Base64.encodeToString(cipher.doFinal(token.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
-        if (!settings.edit().putString(refreshPreference(), encrypted).commit()) {
+        SharedPreferences.Editor editor = settings.edit().putString(refreshPreference(), encrypted);
+        if (!bundled) editor.putString("custom-client", clientId);
+        if (!editor.commit()) {
             throw new OneDriveHttp.Problem("无法在本机保存 OneDrive 登录信息。");
         }
     }
@@ -167,7 +179,7 @@ final class OneDriveAuth {
         state = null;
         accessToken = null;
         expiresAt = 0;
-        if (!settings.edit().remove(refreshPreference()).remove("folder").commit()) {
+        if (!settings.edit().remove(refreshPreference()).remove("custom-client").remove("folder").commit()) {
             throw new OneDriveHttp.Problem("无法清除本机的 OneDrive 连接。");
         }
     }

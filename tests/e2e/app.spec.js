@@ -87,8 +87,13 @@ test('keeps the corner status compact and consolidates diary files under the ava
   await status.hover();
   expect(await status.boundingBox()).toEqual(before);
   await expect(status.locator('button')).toHaveCount(0);
-  await expect(status.locator('#linkStatus')).toBeVisible();
-  await expect(status.locator('#cloudStatus')).toBeVisible();
+  await expect(status).toHaveRole('status');
+  await expect(status).toHaveText('未保存');
+  await expect(page.locator('.journal-brand img')).toBeVisible();
+  for (const mark of ['.journal-brand', '.lib-brand', '#taskCenter .task-header', '.mount-brand']) {
+    await expect(page.locator(mark)).not.toContainText('Gravilog');
+    await expect(page.locator(mark + ' img')).toHaveAttribute('alt', 'Gravilog');
+  }
 
   const avatar = page.getByRole('button', { name: '个人菜单' });
   const settings = page.getByRole('dialog', { name: '设置' });
@@ -138,6 +143,10 @@ test('keeps the corner status compact and consolidates diary files under the ava
     fileWritable = true;
     updateStorStatus(true);
   });
+  await expect(status).toHaveText('已保存');
+  await page.evaluate(() => updateStorStatus(false));
+  await expect(status).toHaveText('需授权');
+  await page.evaluate(() => updateStorStatus(true));
   await openStorage();
   await expect(storage.locator('#profileDirectoryName')).toHaveText('diary.json');
   await storage.getByRole('button', { name: '恢复日历日程' }).click();
@@ -219,7 +228,9 @@ test('uses one icon per color tool and keeps the selection when applying colors'
       const style = getComputedStyle(icon);
       return [style.width, style.height, style.strokeWidth];
     }));
-  expect(styles.length).toBe(13);
+  const toolButtons = toolbar.locator('button:visible');
+  await expect(toolButtons).toHaveCount(15);
+  for (const button of await toolButtons.all()) await expect(button.locator('svg:visible')).toHaveCount(1);
   expect(styles.every(([width, height, stroke]) => width === '18px' && height === '18px' && stroke === styles[0][2])).toBe(true);
 
   const bold = toolbar.getByRole('button', { name: '加粗', exact: true });

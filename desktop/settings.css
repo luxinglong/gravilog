@@ -54,4 +54,3 @@ body.dark .desktop-titlebar {
 
 .desktop-client .fbar { top: var(--desktop-tools-top); }
 .desktop-client .sidebar { --cal-top: calc(var(--desktop-titlebar-height) + 64px); }
-.desktop-client .doc { padding-top: 68px; }

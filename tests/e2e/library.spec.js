@@ -97,3 +97,80 @@ test('the reading slot, confirmations and notes share the actual journal metadat
     ).toBeLessThanOrEqual(1);
   }
 });
+
+test('mixes, filters and selects spines while saving only the view preference', async ({ page }) => {
+  await page.goto('/index.html');
+  const seed = () => page.evaluate(() => {
+    unlockEditor();
+    doc.replaceChildren();
+    for (let i = 0; i < 12; i++) {
+      const record = document.createElement('template');
+      record.dataset.libraryBook = JSON.stringify({
+        id: 'volume-' + i,
+        title: i === 4 ? 'A Very Long Book Title That Does Not Fit On One Spine' : '第' + i + '卷',
+        author: '作者' + i,
+        rating: i < 5 ? '9.1' : '7.9',
+        state: i === 0 ? '在读' : '想读',
+        format: '纸书',
+      });
+      doc.append(record);
+    }
+    diaryLibrary.load();
+    diaryLibrary.pick();
+    return diaryLibrary.metadata();
+  });
+  const original = await seed();
+  const view = name => page.getByRole('group', { name: '书架视图' }).getByRole('button', { name });
+  const grid = page.locator('#libraryGrid');
+  const book = grid.locator('.lib-open').filter({ hasText: 'A Very Long' });
+  const order = () => grid.locator('.lib-caption strong').allTextContents();
+  const before = await order();
+  await expect(view('混排')).toHaveAttribute('aria-pressed', 'true');
+  await expect(grid.locator('.lib-divided')).toHaveCount(1);
+  const bays = grid.locator('.lib-tier');
+  const [first, second] = await bays.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()));
+  expect(first.right).toBeLessThan(second.left);
+  expect(first.top).toBe(second.top);
+  await expect(grid.locator('.lib-status').first()).toHaveCSS('height', '24px');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(grid.locator('.lib-divided')).toHaveCount(0);
+  expect(await order()).toEqual(before);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(grid.locator('.lib-divided')).toHaveCount(1);
+  await expect(grid.locator('.lib-spine').first()).toBeVisible();
+  await expect(grid.locator('.lib-open').filter({ hasText: '第0卷' }).locator('.lib-art')).toBeVisible();
+  await view('书脊').click();
+  await expect(grid.locator('.lib-spine')).toHaveCount(12);
+  expect(await order()).toEqual(before);
+  await book.hover();
+  await expect(book.locator('.lib-caption')).toContainText('作者4');
+  await expect(book.locator('.lib-caption')).toBeVisible();
+  await book.press('Enter');
+  await expect(page.locator('#bookHeading')).toContainText('A Very Long');
+  await page.locator('#bookClose').click();
+  await page.locator('#libraryAdvanced').click();
+  await page.getByLabel('书架分组').selectOption({ index: 1 });
+  await expect(grid.locator('.lib-group-heading')).toHaveCount(2);
+  await page.locator('#libraryQuery').fill('作者4');
+  await expect(grid.locator('.lib-spine')).toHaveCount(1);
+  await page.locator('#libraryQuery').clear();
+  await page.locator('#library').getByRole('button', { name: '选择', exact: true }).click();
+  await book.click();
+  await view('封面').click();
+  await expect(grid.locator('.lib-art')).toHaveCount(12);
+  await expect(book).toHaveAttribute('aria-pressed', 'true');
+  await view('书脊').click();
+  await expect(book).toHaveAttribute('aria-pressed', 'true');
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expect.poll(() => grid.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  expect(await book.locator('.lib-spine-title').evaluate(title => {
+    const spine = title.parentElement.getBoundingClientRect();
+    const text = title.getBoundingClientRect();
+    return text.top >= spine.top && text.bottom <= spine.bottom;
+  })).toBe(true);
+  expect(await page.evaluate(() => diaryLibrary.metadata())).toBe(original);
+  await page.reload();
+  await seed();
+  await expect(view('书脊')).toHaveAttribute('aria-pressed', 'true');
+  await expect(grid.locator('.lib-spine')).toHaveCount(12);
+});

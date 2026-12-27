@@ -17,7 +17,7 @@ const textColors=[
   {name:'蓝色',color:'#2563eb'},
   {name:'紫色',color:'#7c3aed'}
 ];
-let activeColorPicker=null;
+let activeToolbarPicker=null;
 
 function initColorGrid(id, colors, apply) {
   const grid=document.getElementById(id);
@@ -45,20 +45,26 @@ clearHighlight.textContent='×';
 clearHighlight.addEventListener('click',removeHighlight);
 highlightGrid.append(clearHighlight);
 
-function closeColorPickers() {
-  if(!activeColorPicker)return;
-  const {anchor,picker}=activeColorPicker;
+function closeToolbarPicker() {
+  if(!activeToolbarPicker)return;
+  const {anchor,picker}=activeToolbarPicker;
   anchor.setAttribute('aria-expanded','false');
   picker.classList.remove('show');
-  activeColorPicker=null;
+  activeToolbarPicker=null;
 }
-function toggleColorPicker(anchor,keyboard) {
+function toggleToolbarPicker(anchor,keyboard) {
   if(!editorHost().isContentEditable)return;
-  if(activeColorPicker?.anchor===anchor){closeColorPickers();return}
+  if(activeToolbarPicker?.anchor===anchor){closeToolbarPicker();return}
   const range=(editorClipboardRange()||editorSavedRange)?.cloneRange();
-  closeColorPickers();
+  closeToolbarPicker();
   const picker=document.getElementById(anchor.getAttribute('aria-controls'));
-  activeColorPicker={anchor,picker,range};
+  if(picker.id==='blockPicker'){
+    const current=rangeElement(range?.startContainer)?.closest('h1,h2,h3,blockquote')?.localName||'p';
+    for(const option of picker.querySelectorAll('[data-format]')){
+      option.setAttribute('aria-pressed',String(option.dataset.format===current));
+    }
+  }
+  activeToolbarPicker={anchor,picker,range};
   anchor.setAttribute('aria-expanded','true');
   picker.classList.add('show');
   const rect=anchor.getBoundingClientRect();
@@ -70,32 +76,47 @@ function toggleColorPicker(anchor,keyboard) {
   picker.style.top=(below+height<=innerHeight-8?below:Math.max(8,rect.top-height-6))+'px';
   if(keyboard)picker.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
 }
-function restoreColorSelection() {
-  doc.focus({preventScroll:true});
-  const range=activeColorPicker?.range;
+function restorePickerSelection() {
+  editorHost().focus({preventScroll:true});
+  const range=activeToolbarPicker?.range;
   if(!range||!doc.contains(range.commonAncestorContainer))return;
   const selection=window.getSelection();
   selection.removeAllRanges();
   selection.addRange(range);
 }
+const blockPicker=document.getElementById('blockPicker');
+blockPicker.addEventListener('click',event=>{
+  const option=event.target.closest('button[data-format]');
+  if(!option||!editorHost().isContentEditable||activeToolbarPicker?.picker!==blockPicker)return;
+  restorePickerSelection();
+  closeToolbarPicker();
+  setBlockFormat(option.dataset.format);
+});
+blockPicker.addEventListener('keydown',event=>{
+  const delta={ArrowUp:-1,ArrowDown:1}[event.key];
+  if(!delta)return;
+  event.preventDefault();
+  const options=Array.from(blockPicker.querySelectorAll('button'));
+  options[(options.indexOf(event.target)+delta+options.length)%options.length].focus();
+});
 function updateColorDots(index,mark) {
-  const {anchor,picker}=activeColorPicker;
+  const {anchor,picker}=activeToolbarPicker;
   anchor.style.setProperty('--mark-color',mark);
   picker.querySelectorAll('.color-dot').forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
 }
 function applyHlColor(index) {
-  if(!activeColorPicker||!editorHost().isContentEditable)return;
+  if(!activeToolbarPicker||!editorHost().isContentEditable)return;
   const color=hlColors[index];
   updateColorDots(index,color.mark);
-  restoreColorSelection();
+  restorePickerSelection();
   document.execCommand('hiliteColor',false,color.bg);
   doc.querySelectorAll('span[style*="background-color"]').forEach(span=>span.classList.add('hl'));
-  closeColorPickers();
+  closeToolbarPicker();
   pushUndo();save();
 }
 function removeHighlight() {
-  if(!activeColorPicker||!editorHost().isContentEditable)return;
-  restoreColorSelection();
+  if(!activeToolbarPicker||!editorHost().isContentEditable)return;
+  restorePickerSelection();
   const selection=window.getSelection();
   if(selection.isCollapsed){
     const span=selection.anchorNode?.parentElement?.closest('span.hl');
@@ -103,40 +124,74 @@ function removeHighlight() {
   }else{
     document.execCommand('hiliteColor',false,'transparent');
   }
-  closeColorPickers();
+  closeToolbarPicker();
   pushUndo();save();
 }
 function applyTextColorValue(index) {
-  if(!activeColorPicker||!editorHost().isContentEditable)return;
+  if(!activeToolbarPicker||!editorHost().isContentEditable)return;
   const color=textColors[index].color;
   updateColorDots(index,color);
-  restoreColorSelection();
+  restorePickerSelection();
   document.execCommand('foreColor',false,color);
-  closeColorPickers();
+  closeToolbarPicker();
   pushUndo();save();
 }
 document.addEventListener('pointerdown',event=>{
-  if(!activeColorPicker)return;
-  const {anchor,picker}=activeColorPicker;
-  if(!picker.contains(event.target)&&!anchor.contains(event.target))closeColorPickers();
+  if(!activeToolbarPicker)return;
+  const {anchor,picker}=activeToolbarPicker;
+  if(!picker.contains(event.target)&&!anchor.contains(event.target))closeToolbarPicker();
 });
 document.addEventListener('keydown',event=>{
-  if(event.key!=='Escape'||!activeColorPicker)return;
-  const {anchor}=activeColorPicker;
-  closeColorPickers();
+  if(event.key!=='Escape'||!activeToolbarPicker)return;
+  const {anchor}=activeToolbarPicker;
+  closeToolbarPicker();
   anchor.focus({preventScroll:true});
 });
-document.getElementById('fbar').addEventListener('scroll',closeColorPickers,{passive:true});
-window.addEventListener('resize',closeColorPickers);
+const editorToolbar=document.getElementById('fbar');
+editorToolbar.addEventListener('scroll',closeToolbarPicker,{passive:true});
+editorToolbar.addEventListener('wheel',event=>{
+  if(event.ctrlKey||event.metaKey||event.shiftKey||event.deltaX||editorToolbar.scrollWidth<=editorToolbar.clientWidth)return;
+  event.preventDefault();
+  editorToolbar.scrollLeft+=event.deltaY*(event.deltaMode===1?16:1);
+},{passive:false});
+window.addEventListener('resize',closeToolbarPicker);
 
-function showTableDlg(){rememberEditorSelection();document.getElementById('tdDlg').classList.add('show')}
-function hideTableDlg(){document.getElementById('tdDlg').classList.remove('show')}
-function insertTable(){
-  const r=parseInt(document.getElementById('tRows').value)||3,c=parseInt(document.getElementById('tCols').value)||3;
-  let h='<table><thead><tr>';for(let i=0;i<c;i++)h+='<th>标题'+(i+1)+'</th>';h+='</tr></thead><tbody>';
-  for(let i=0;i<r-1;i++){h+='<tr>';for(let j=0;j<c;j++)h+='<td><br></td>';h+='</tr>'}
-  h+='</tbody></table><p><br></p>';restoreEditorSelection();document.execCommand('insertHTML',false,h);hideTableDlg();pushUndo();rememberEditorSelection();save();
+const tableDialog=document.getElementById('tdDlg');
+let tableRange=null;
+function showTableDlg(){
+  if(!editorHost().isContentEditable)return;
+  tableRange=(editorClipboardRange()||editorSavedRange)?.cloneRange();
+  tableDialog.showModal();
+  tableDialog.querySelector('#tRows').select();
 }
+function hideTableDlg(){
+  if(!tableDialog.open)return;
+  tableDialog.close();
+  if(editorHost().isContentEditable&&tableRange&&doc.contains(tableRange.commonAncestorContainer)){
+    editorSavedRange=tableRange;
+    restoreEditorSelection();
+  }
+  tableRange=null;
+}
+tableDialog.addEventListener('cancel',event=>{
+  event.preventDefault();
+  hideTableDlg();
+});
+tableDialog.addEventListener('submit',event=>{
+  event.preventDefault();
+  if(!editorHost().isContentEditable)return;
+  const rows=tableDialog.querySelector('#tRows').valueAsNumber;
+  const cols=tableDialog.querySelector('#tCols').valueAsNumber;
+  const headers=Array.from({length:cols},(_,i)=>'<th>标题'+(i+1)+'</th>').join('');
+  const row='<tr>'+'<td><br></td>'.repeat(cols)+'</tr>';
+  const html='<table><thead><tr>'+headers+'</tr></thead><tbody>'+row.repeat(rows-1)+'</tbody></table><p><br></p>';
+  hideTableDlg();
+  if(!editorClipboardRange())editorHost().focus();
+  document.execCommand('insertHTML',false,html);
+  pushUndo();
+  rememberEditorSelection();
+  save();
+});
 function pickImg(){rememberEditorSelection();document.getElementById('imgPicker').click()}
 function insertTodo(){restoreEditorSelection();document.execCommand('insertHTML',false,'<div class="todo-item"><input type="checkbox"><span class="todo-text">待办事项</span></div>');pushUndo();rememberEditorSelection();save()}
 function insertCodeBlock(){
@@ -347,9 +402,12 @@ function clipboardTableHTML(html,text){
       if(node.nodeName==='TABLE'&&node.rows?.length){
         const table=document.createElement('table');
         for(const row of node.rows){
-          const tr=table.insertRow();
+          const heading=row.parentElement.localName==='thead'||
+            (row.rowIndex===0&&row.cells.length>0&&Array.from(row.cells).every(cell=>cell.localName==='th'));
+          const section=heading?table.createTHead():table.tBodies[0]||table.createTBody();
+          const tr=section.insertRow();
           for(const cell of row.cells){
-            const dest=document.createElement(cell.localName);
+            const dest=document.createElement(heading?'th':cell.localName);
             if(cell.colSpan>1)dest.colSpan=cell.colSpan;
             if(cell.rowSpan>1)dest.rowSpan=cell.rowSpan;
             const value=cell.textContent.trim();

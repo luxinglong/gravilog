@@ -16,7 +16,7 @@
   flex-direction: column;
 }
 #mermaidEditor::backdrop {
-  background: #19182a40;
+  background: var(--dialog-shade);
   backdrop-filter: blur(4px);
 }
 body.dark #mermaidEditor {
@@ -57,8 +57,8 @@ body.dark #mermaidEditor {
   cursor: default;
 }
 #mermaidEditor #mmSave {
-  background: #614ca4;
-  color: white;
+  background: var(--accent);
+  color: var(--on-accent);
   border-color: transparent;
 }
 #mermaidEditor section {

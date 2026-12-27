@@ -8,6 +8,7 @@ import android.webkit.JavascriptInterface;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
@@ -27,6 +28,26 @@ final class OneDriveBridge {
     private String lastToken;
     private String driveId;
     private JSONObject candidate;
+    private static final int READ_CHUNK = 384 * 1024;
+    private String transferId;
+    private byte[] transferBytes;
+
+    // Keep a large download out of the JSON -> evaluateJavascript string.
+    // Reads are sequential. A superseded transfer fails rather than mixing files.
+    private synchronized JSONObject transfer(byte[] bytes, String revision) throws Exception {
+        transferId = UUID.randomUUID().toString();
+        transferBytes = bytes;
+        return new JSONObject().put("transfer", transferId).put("length", bytes.length).put("revision", revision);
+    }
+
+    @JavascriptInterface
+    public synchronized String readChunk(String id, int offset) {
+        if (transferBytes == null || !transferId.equals(id) || offset < 0 || offset >= transferBytes.length) return "";
+        int count = Math.min(READ_CHUNK, transferBytes.length - offset);
+        String encoded = Base64.encodeToString(transferBytes, offset, count, Base64.NO_WRAP);
+        if (offset + count == transferBytes.length) transferBytes = null;
+        return encoded;
+    }
 
     OneDriveBridge(Context context, Ui ui) {
         settings = context.getSharedPreferences("diary-onedrive", Context.MODE_PRIVATE);
@@ -71,7 +92,7 @@ final class OneDriveBridge {
             case "restore":
                 return savedFolder();
             case "authorize":
-                ui.openBrowser(auth.begin());
+                ui.openBrowser(auth.begin(args.optString("clientId", "")));
                 return null;
             case "unlink":
                 auth.disconnect();
@@ -81,8 +102,11 @@ final class OneDriveBridge {
                 if (!settings.edit().remove("folder").commit()) throw new OneDriveHttp.Problem("无法切换同步目录。");
                 clearCandidate();
                 return null;
+            case "browse":
+                OneDriveGraph drive = graph();
+                return drive.browse(args.optString("id", ""), args.optBoolean("documents")).put("drive", driveId);
             case "select":
-                return select(args.getString("path"));
+                return select(args);
             case "remember":
                 return remember(args.getString("id"));
             case "revision":
@@ -94,9 +118,14 @@ final class OneDriveBridge {
         }
     }
 
-    private JSONObject select(String path) throws Exception {
+    private JSONObject select(JSONObject args) throws Exception {
         OneDriveGraph graph = graph();
-        JSONObject folder = graph.select(path.trim());
+        String path = args.getString("path").trim();
+        String folderId = args.optString("id", "");
+        if (!folderId.isEmpty() && !driveId.equals(args.getString("drive"))) {
+            throw new OneDriveHttp.Problem("当前账号已变更，请重新选择 OneDrive 文件夹。");
+        }
+        JSONObject folder = graph.select(path, folderId);
         String id = folder.getString("id");
         String key = DiaryFiles.revision((driveId + "\n" + id).getBytes(StandardCharsets.UTF_8));
         candidate = new JSONObject().put("id", "onedrive-" + key)
@@ -141,6 +170,7 @@ final class OneDriveBridge {
                     throw new OneDriveHttp.Problem("OneDrive 日记刚刚更新，请重试读取。");
                 }
             }
+            if (data.length > READ_CHUNK) return transfer(data, revision);
             return new JSONObject().put("data", Base64.encodeToString(data, Base64.NO_WRAP)).put("revision", revision);
         }
         String base64 = args.getString("data");
@@ -182,7 +212,8 @@ final class OneDriveBridge {
         return saved.isEmpty() ? null : new JSONObject(saved);
     }
 
-    private void clearCandidate() {
+    private synchronized void clearCandidate() {
+        transferBytes = null;
         candidate = null;
         verifiedFolders.clear();
         lastToken = null;

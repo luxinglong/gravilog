@@ -26,22 +26,25 @@ function updateDarkBtn(){
   btn.querySelector('span').textContent=dark?'切换浅色':'切换深色';
   const symbol=`./src/assets/symbol-${dark?'dark':'light'}.svg?v=toolbar`;
   document.getElementById('appIcon').href=symbol;
-  document.getElementById('mountLogo').src=symbol;
 }
 initDark();
 
 function updateCalendarShell(){
-  const trigger=document.getElementById('calTrigger'),pin=document.getElementById('calPin');
+  const pin=document.getElementById('calPin');
   const panel=document.getElementById('calendarPanel');
   const pinned=document.body.classList.contains('calendar-pinned');
   const open=document.body.classList.contains('calendar-open');
   panel.hidden=!open;
-  trigger.setAttribute('aria-expanded',String(open));
+  for(const button of document.querySelectorAll('[data-action="toggle-calendar"]')){
+    button.setAttribute('aria-expanded',String(open));
+  }
   pin.title=pinned?'取消固定':'固定在右侧';
   pin.setAttribute('aria-label',pin.title);
   pin.setAttribute('aria-pressed',String(pinned));
 }
-function openCalendar(focus){
+let calendarOpener;
+function openCalendar(focus,opener){
+  calendarOpener=opener;
   document.body.classList.add('calendar-open');
   updateCalendarShell();
   renderCal();
@@ -55,7 +58,11 @@ function closeCalendar(restoreFocus=true){
   document.body.classList.remove('calendar-open');
   updateCalendarShell();
   highlightWritingDay();
-  if(restoreFocus)document.getElementById('profileTrigger').focus({preventScroll:true});
+  if(restoreFocus){
+    const target=calendarOpener?.getClientRects().length ? calendarOpener : document.getElementById('profileTrigger');
+    target.focus({preventScroll:true});
+  }
+  calendarOpener=null;
 }
 function toggleCalendarPin(e){
   if(e)e.stopPropagation();
@@ -70,7 +77,7 @@ function initCalendarShell(){
   }
   const panel=document.getElementById('calendarPanel');
   if(panel)panel.addEventListener('click',e=>e.stopPropagation());
-  for(const button of [document.getElementById('calTrigger'),document.getElementById('calPin')]){
+  for(const button of document.querySelectorAll('[data-action="toggle-calendar"],#calPin')){
     button.addEventListener('mousedown',event=>{
       if(event.button===0&&document.activeElement===editorHost())event.preventDefault();
     });
@@ -90,7 +97,8 @@ doc.setAttribute('contenteditable','false');
 document.body.classList.add('mounting');
 const docWrap=document.getElementById('docWrap');
 let gravityRaf=0,gravityMotion=0,gravityDir=1,gravityLast=0,gravityVelocity=0,gravityScrollRaf=0,gravityScrollLast=0;
-const TYPOGRAPHY_STYLE_PROPS=['font','font-family','font-size','line-height'];
+// Removing the font shorthand also discards intentional bold and italic emphasis.
+const TYPOGRAPHY_STYLE_PROPS=['font-family','font-size','font-size-adjust','line-height'];
 const INDENT_STYLE_PROPS=['margin-left','padding-left','text-indent'];
 function normalizeEditorTypography(root=doc){
   if(!root)return false;
@@ -178,7 +186,12 @@ function runGravityScroll(now){
     gravityScrollLast=0;
   }
 }
+const macGravity=navigator.platform.startsWith('Mac') && navigator.maxTouchPoints<2
+  ? createMacGravity(doc) : null;
 function handleEditorWheel(e){
+  // Preserve native sideways scrolling for wide tables, formulas and code.
+  if(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
+  if(macGravity)return macGravity.wheel(e);
   if(e.ctrlKey)return;
   e.preventDefault();
   const abs=Math.min(1200,Math.abs(e.deltaY));

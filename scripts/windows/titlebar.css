@@ -50,8 +50,3 @@ body.dark .windows-titlebar {
 .windows-client .sidebar {
   --cal-top: 90px;
 }
-
-.windows-client .doc {
-  padding-top: 68px;
-}
-

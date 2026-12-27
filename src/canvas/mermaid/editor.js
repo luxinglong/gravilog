@@ -215,7 +215,7 @@ const openMermaidEditor = (() => {
       alert('请通过 Gravilog 客户端或项目启动脚本打开日记，浏览器直接打开本地 HTML 时无法加载隔离预览。');
       return;
     }
-    closeColorPickers();
+    closeToolbarPicker();
     hideCtxBars();
     rememberEditorSelection();
     original = img;

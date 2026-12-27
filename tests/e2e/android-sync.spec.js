@@ -1,0 +1,324 @@
+const { execFileSync } = require('node:child_process');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
+const { test, expect } = require('@playwright/test');
+
+test.use({ viewport: { width: 360, height: 760 }, isMobile: true, hasTouch: true });
+const origin = 'https://appassets.androidplatform.net/app/';
+let stage;
+test.beforeAll(() => {
+  stage = mkdtempSync(path.join(tmpdir(), 'gravilog-sync-test-'));
+  execFileSync(process.execPath, [path.resolve(__dirname, '../../scripts/stage-android-web.mjs'), stage]);
+});
+test.afterAll(() => rmSync(stage, { recursive: true, force: true }));
+
+test.beforeEach(async ({ page }) => {
+  await page.route(origin + '**', route => route.fulfill({ path: path.join(stage, route.request().url().slice(origin.length).split('?')[0]) }));
+  await page.addInitScript(() => {
+    const folder = { id: 'onedrive-' + 'a'.repeat(64), name: 'OneDrive / test' };
+    const encode = obj => btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
+    const decode = bytes => JSON.parse(decodeURIComponent(escape(atob(bytes))));
+    window.localFile = name => sessionStorage[name] ? decode(sessionStorage[name]) : null;
+    window.GravilogDevice = { setDarkMode() {} };
+    window.GravilogDiary = {
+      readFile(id, name) { return JSON.stringify({ data: sessionStorage[name] ?? null }); },
+      writeFile(id, name, bytes) {
+        if (window.full) return JSON.stringify({ error: '手机空间不足' });
+        sessionStorage[name] = bytes;
+        return '{}';
+      },
+      clearDraft() { sessionStorage.removeItem('draft.json'); },
+    };
+    window.remote = (doc, revision) => {
+      sessionStorage.cloud = encode({ doc });
+      sessionStorage.rev = revision;
+    };
+    if (!sessionStorage.cloud) remote('<p>甲</p><p>乙</p>', '1');
+    window.writes = [];
+    window.GravilogOneDrive = {
+      configured: () => true,
+      request(tag, op, json) {
+        const args = JSON.parse(json);
+        queueMicrotask(async () => {
+          const send = result => window.gravilogOneDriveResult(tag, JSON.stringify(result));
+          if (op === 'restore') return send(folder);
+          if (op === 'authorize') {
+            window.authorizationRequest = args;
+            return send(null);
+          }
+          if (sessionStorage.offline) return send({ error: '网络不可用' });
+          if (op === 'revision') return send({ revision: sessionStorage.rev });
+          if (args.path !== 'diary.json') return send({ error: 'unexpected path' });
+          if (op === 'read') {
+            if (window.holdRead) await new Promise(resolve => window.resumeRead = resolve);
+            return send({ data: sessionStorage.cloud, revision: sessionStorage.rev });
+          }
+          if (op === 'write') {
+            if (window.holdWrite) await new Promise(resolve => window.resumeWrite = resolve);
+            if (args.revision !== sessionStorage.rev) return send({ changed: true });
+            writes.push(decode(args.data).blocks.map(block => block.html).join(''));
+            sessionStorage.cloud = args.data;
+            sessionStorage.rev = String(+sessionStorage.rev + 1);
+            return send({ revision: sessionStorage.rev });
+          }
+        });
+      },
+    };
+    window.edit = async html => {
+      doc.innerHTML = html;
+      save();
+      await fileWritePromise;
+    };
+  });
+  await page.goto(origin + 'index.html');
+  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+});
+
+test('offline restart keeps a durable draft and reconnect pushes it with its original revision', async ({ page }) => {
+  await page.evaluate(() => { sessionStorage.offline = '1'; });
+  await page.reload();
+  await expect(page.locator('#phoneSave')).toContainText('本机副本');
+  await page.evaluate(() => edit('<p>断网写作</p>'));
+  await expect(page.locator('#phoneSave')).toContainText('待同步');
+  await expect(page.locator('#doc')).toHaveAttribute('contenteditable', 'true');
+  await page.reload();
+  await expect(page.locator('#doc')).toHaveText('断网写作');
+  await expect(page.locator('#phoneSave')).toContainText('待同步');
+  await page.evaluate(() => {
+    sessionStorage.removeItem('offline');
+    dispatchEvent(new Event('online'));
+  });
+  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+  expect(await page.evaluate(() => [writes, localFile('draft.json'), localFile('base.json').revision]))
+    .toEqual([['<p>断网写作</p>'], null, '2']);
+});
+
+test('independent paragraphs survive a concurrent update and an app restart before retry', async ({ page }) => {
+  await page.evaluate(async () => {
+    remote('<p>甲</p><p>电脑</p>', '2');
+    await edit('<p>手机</p><p>乙</p>');
+  });
+  await expect(page.locator('#doc')).toHaveText('手机电脑');
+  expect(await page.evaluate(() => localFile('draft.json').doc)).toBe('<p>手机</p><p>电脑</p>');
+  // The pagehide flush should also fail before the restart.
+  await page.evaluate(() => { sessionStorage.offline = '1'; });
+  await page.reload();
+  await expect(page.locator('#phoneSave')).toContainText('待同步');
+  await page.evaluate(() => {
+    sessionStorage.removeItem('offline');
+    dispatchEvent(new Event('online'));
+  });
+  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+  expect(await page.evaluate(() => writes)).toEqual(['<p>手机</p><p>电脑</p>']);
+});
+
+test('concurrent edits of one paragraph stop for review and keep both versions', async ({ page }) => {
+  await page.evaluate(async () => {
+    remote('<p>电脑</p><p>乙</p>', '2');
+    await edit('<p>手机</p><p>乙</p>');
+  });
+  await expect(page.locator('#mergeLocal')).toContainText('手机');
+  await expect(page.locator('#mergeRemote')).toContainText('电脑');
+  expect(await page.evaluate(() => [writes, localFile('draft.json').doc])).toEqual([[], '<p>手机</p><p>乙</p>']);
+  await page.locator('#mergeEditor').fill('手机和电脑');
+  await page.locator('[data-action="confirm-merged-conflict"]').click();
+  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+  expect(await page.evaluate(() => writes)).toEqual(['<p>手机和电脑</p>']);
+});
+
+test('a slow conflict download cannot authorize overwriting a newer remote or local edit', async ({ page }) => {
+  await page.evaluate(() => {
+    remote('<p>甲</p><p>电脑</p>', '2');
+    window.holdRead = true;
+    edit('<p>手机</p><p>乙</p>');
+  });
+  await page.waitForFunction(() => !!window.resumeRead);
+  await page.evaluate(async () => {
+    doc.innerHTML = '<p>手机继续写</p><p>乙</p>';
+    save();
+    window.holdRead = false;
+    resumeRead();
+    await fileWritePromise;
+    await gravilogCheckFolder(true);
+    await gravilogCheckFolder(true);
+  });
+  await expect(page.locator('#doc')).toHaveText('手机继续写电脑');
+  expect(await page.evaluate(() => writes)).toEqual(['<p>手机继续写</p><p>电脑</p>']);
+});
+
+test('a concurrent append is retained and calendar changes are matched by stable id', async ({ page }) => {
+  const result = await page.evaluate(() => {
+    const original = normalizeSnapshot({ doc: '<p>甲</p>', todos: { '2026-01-01': [{ id: 'a', text: '待办' }] } });
+    const local = { ...original, doc: original.doc + '<p>手机</p>', todos: {} };
+    const other = { ...original, doc: original.doc + '<p>电脑</p>', todos: { ...original.todos, '2026-01-02': [{ id: 'b', text: '会议' }] } };
+    const merged = oneDriveSync.merge(original, local, other);
+    other.todos['2026-01-01'] = [{ id: 'a', text: '已改' }];
+    return [merged.doc, Object.keys(merged.todos), oneDriveSync.merge(original, local, other)];
+  });
+  expect(result).toEqual(['<p>甲</p><p>电脑</p><p>手机</p>', ['2026-01-02'], null]);
+});
+
+test('a successful older upload cannot clear a newer draft', async ({ page }) => {
+  await page.evaluate(() => { window.holdWrite = true; edit('<p>一</p>'); });
+  await page.waitForFunction(() => !!window.resumeWrite);
+  await page.evaluate(async () => {
+    doc.innerHTML = '<p>二</p>';
+    save();
+    await draftTail;
+    window.holdWrite = false;
+    resumeWrite();
+    await fileWritePromise;
+  });
+  expect(await page.evaluate(() => [writes, localFile('base.json').snapshot.doc, localFile('draft.json')]))
+    .toEqual([['<p>一</p>', '<p>二</p>'], '<p>二</p>', null]);
+});
+
+test('a reviewed merge can be saved while offline and resumed on a later launch', async ({ page }) => {
+  await page.evaluate(async () => {
+    remote('<p>云端</p>', '2');
+    await edit('<p>手机</p>');
+    sessionStorage.offline = '1';
+  });
+  await page.locator('#mergeEditor').fill('已核对');
+  await page.locator('[data-action="confirm-merged-conflict"]').click();
+  await expect(page.locator('#phoneSave')).toContainText('待同步');
+  await page.reload();
+  await expect(page.locator('#doc')).toHaveText('已核对');
+  await expect(page.locator('#phoneSave')).toContainText('待同步');
+  await page.evaluate(() => {
+    sessionStorage.removeItem('offline');
+    dispatchEvent(new Event('online'));
+  });
+  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+  expect(await page.evaluate(() => writes)).toEqual(['<p>已核对</p>']);
+});
+
+test('a new directory cannot inherit permission to overwrite a previously visited diary', async ({ page }) => {
+  await page.evaluate(async () => {
+    const { id, name } = directoryHandle;
+    desktopDiarySync.remember = async () => {};
+    directoryHandle = nativeSyncDirectory({ id: 'android-local', name: '本机' });
+    rememberLocalSnapshotCache(normalizeSnapshot({ doc: '<p>另一本日记</p>' }));
+    await mountNativeLocation({ id, name }, { remember: true, protectLocal: true });
+  });
+  await expect(page.locator('#mergeLocal')).toContainText('另一本日记');
+  await page.reload();
+  await expect(page.locator('#mergeRemote')).toContainText('甲');
+  await expect(page.locator('#mergeLocal')).toContainText('另一本日记');
+  expect(await page.evaluate(() => writes)).toEqual([]);
+});
+
+test('failed local storage never acknowledges an upload or discards the live edit', async ({ page }) => {
+  await page.evaluate(async () => {
+    window.full = true;
+    await edit('<p>本机未保存</p>');
+  });
+  await expect(page.locator('#phoneSave')).toContainText('本机保存失败');
+  expect(await page.evaluate(() => writes)).toEqual([]);
+  await page.evaluate(async () => {
+    window.full = false;
+    await gravilogCheckFolder(true);
+  });
+  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+  expect(await page.evaluate(() => writes)).toEqual(['<p>本机未保存</p>']);
+});
+
+test('different changes to the same calendar item require an explicit choice', async ({ page }) => {
+  await page.evaluate(async () => {
+    const event = text => ({ '2026-12-01': [{ id: 'meeting', text }] });
+    const file = text => btoa(JSON.stringify({ doc: '<p>day</p>', todos: event(text) }));
+    sessionStorage.cloud = file('original');
+    sessionStorage.rev = '2';
+    await gravilogCheckFolder();
+    sessionStorage.cloud = file('cloud change');
+    sessionStorage.rev = '3';
+    const snapshot = normalizeSnapshot({ doc: '<p>day</p>', todos: event('local change') });
+    trySaveLocalSnapshot(snapshot);
+    queueFileWrite(snapshot);
+    await fileWritePromise;
+  });
+  const picker = page.locator('#phoneCalendarConflict select');
+  await expect(picker).toBeVisible();
+  await page.locator('[data-action="confirm-merged-conflict"]').click();
+  expect(await page.evaluate(() => writes)).toEqual([]);
+  await picker.selectOption('local');
+  await page.locator('[data-action="confirm-merged-conflict"]').click();
+  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+  expect(await page.evaluate(() => localFile('cloud').calendar.todos['2026-12-01'][0].text)).toBe('local change');
+});
+
+test('bundled registration starts Microsoft authorization without asking for an app ID', async ({ page }) => {
+  const prompts = [];
+  page.on('dialog', async dialog => {
+    prompts.push(dialog.message());
+    await dialog.dismiss();
+  });
+  await page.getByRole('button', { name: '个人菜单' }).tap();
+  await page.getByRole('navigation', { name: '个人菜单' }).getByRole('button', { name: '设置' }).tap();
+  await page.locator('#phoneLinkOneDrive').tap();
+  await expect.poll(() => page.evaluate(() => window.authorizationRequest)).toEqual({});
+  expect(prompts).toEqual([]);
+});
+
+test('OneDrive picker uses Documents and folder IDs, and never opens an empty folder', async ({ page }) => {
+  await page.evaluate(() => {
+    const request = GravilogOneDrive.request;
+    GravilogOneDrive.request = (tag, op, json) => {
+      const args = JSON.parse(json);
+      const deliver = result => queueMicrotask(() => gravilogOneDriveResult(tag, JSON.stringify(result)));
+      if (op === 'browse') {
+        if (args.documents || args.id === 'docs') return deliver({
+          id: 'docs', name: 'Documents', drive: 'personal', folders: [{ name: 'gravilog', id: 'journal' }], hasDiary: false,
+        });
+        if (args.id === 'journal') return deliver({
+          id: 'journal', name: 'gravilog', drive: 'personal', folders: [{ name: 'resources', id: 'resources' }], hasDiary: true,
+        });
+        return deliver({ id: 'root', drive: 'personal', name: 'root', folders: [], hasDiary: false });
+      }
+      if (op === 'select') {
+        window.selected = args;
+        return deliver({ id: 'onedrive-' + 'a'.repeat(64), name: 'OneDrive / ' + args.path });
+      }
+      if (op === 'remember') { window.remembered = args.id; return deliver(null); }
+      request(tag, op, json);
+    };
+    window.openPicker = () => { window.finished = gravilogOneDriveSignIn({}); };
+    openPicker();
+  });
+  const picker = page.getByRole('dialog', { name: '选择日记文件夹' });
+  const click = name => picker.getByRole('button', { name, exact: true }).tap();
+  const connect = picker.getByRole('button', { name: '连接此文件夹' });
+  await expect(connect).toBeDisabled();
+  await click('文档');
+  await expect(connect).toBeDisabled();
+  await click('gravilog');
+  await expect(connect).toBeEnabled();
+  await expect(picker.getByRole('status')).toContainText('已找到 diary.json');
+  await click('上一级');
+  await expect(picker.locator('[data-path]')).toHaveText('OneDrive / Documents');
+  await click('取消');
+  await page.evaluate(() => window.finished);
+  expect(await page.evaluate(() => window.selected)).toBeUndefined();
+  await page.evaluate(() => openPicker());
+  await click('文档');
+  await click('gravilog');
+  if (process.env.PICKER_PREVIEW) await page.screenshot({ path: process.env.PICKER_PREVIEW });
+  await connect.tap();
+  await page.evaluate(() => window.finished);
+  expect(await page.evaluate(() => selected)).toEqual({ drive: 'personal', id: 'journal', path: 'Documents/gravilog' });
+  expect(await page.evaluate(() => remembered)).toBe('onedrive-' + 'a'.repeat(64));
+  expect(await page.evaluate(() => writes)).toEqual([]);
+});
+
+test('a large OneDrive transfer assembles binary chunks and rejects an interrupted read', async ({ page }) => {
+  expect(await page.evaluate(async () => {
+    GravilogOneDrive.request = tag => queueMicrotask(() => gravilogOneDriveResult(tag,
+      JSON.stringify({ transfer: 'T', length: 5, revision: 'R' })));
+    GravilogOneDrive.readChunk = (id, offset) => id === 'T' ? ({ 0: 'AAH/', 3: 'AgM=' }[offset] || '') : '';
+    const result = await desktopDiarySync.read(directoryHandle.id, 'diary.json');
+    GravilogOneDrive.readChunk = () => '';
+    try { await desktopDiarySync.read(directoryHandle.id, 'diary.json'); }
+    catch (error) { return [result.revision, Array.from(result.data), error.message]; }
+  })).toEqual(['R', [0, 1, 255, 2, 3], 'OneDrive 文件读取中断，请重新打开。']);
+});

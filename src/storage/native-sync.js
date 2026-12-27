@@ -22,14 +22,15 @@ async function encodeDesktopDiary(snapshot,diary){
   }
 }
 
-function nativeSyncDirectory({id,name,displayPath}){
-  let revision;
+function nativeSyncDirectory({id,name,displayPath},revision){
   function checked(result){
     if(result?.error)throw new DOMException(result.error,'DiarySyncUnavailable');
     return result;
   }
   const directory=(prefix='')=>({
     id,name,displayPath,kind:'directory',nativeSync:true,
+    offlineSync:desktopDirectoryAPI.offlineSync?.(id),
+    get revision(){return revision},
     encodeDiary:desktopDirectoryAPI.desktopDrafts?encodeDesktopDiary:null,
     unchangedResources:desktopDirectoryAPI.unchangedResources
       ?paths=>desktopDirectoryAPI.unchangedResources(id,paths):null,

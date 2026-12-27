@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class OneDriveGraph {
@@ -33,14 +34,62 @@ final class OneDriveGraph {
         return drive.getString("id");
     }
 
-    JSONObject select(String path) throws Exception {
-        String route = path.trim().equals("/") ? "/root" : "/root:/" + encodePath(path.trim()) + ":";
-        JSONObject folder = metadata(route);
-        if (folder == null || folder.optJSONObject("folder") == null || folder.optJSONObject("remoteItem") != null) {
-            throw new OneDriveHttp.Problem("找不到 OneDrive 文件夹。请输入相对于 OneDrive 根目录的路径。");
+    // Resolve the user's actual Documents folder independently of its localized
+    // display name. All subsequent navigation uses stable drive item IDs.
+    JSONObject browse(String id, boolean documents) throws Exception {
+        String route = documents ? "/special/documents" : id.isEmpty() ? "/root" : item(validId(id));
+        JSONObject current = requireFolder(metadata(route));
+        String folder = current.getString("id");
+        JSONArray children = new JSONArray();
+        boolean diary = false;
+        String url = GRAPH + item(folder) + "/children?$select=id,name,folder,file,remoteItem&$top=100";
+        for (int page = 0; !url.isEmpty(); page++) {
+            if (page >= 100 || !url.startsWith("https://graph.microsoft.com/v1.0/")) {
+                throw new OneDriveHttp.Problem("无法继续列出此目录，请使用手动输入路径。");
+            }
+            OneDriveHttp.Reply reply = transport.send("GET", url,
+                    Map.of("Authorization", "Bearer " + token), null, JSON_LIMIT);
+            reply.require(200);
+            JSONObject result = reply.json();
+            JSONArray entries = result.getJSONArray("value");
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject entry = entries.getJSONObject(i);
+                if (entry.optJSONObject("remoteItem") != null) continue;
+                String name = entry.getString("name");
+                if (entry.optJSONObject("folder") != null) {
+                    children.put(new JSONObject().put("id", entry.getString("id")).put("name", name));
+                } else if ("diary.json".equalsIgnoreCase(name) && entry.optJSONObject("file") != null) {
+                    diary = true;
+                }
+            }
+            url = result.optString("@odata.nextLink", "");
         }
+        return new JSONObject().put("id", folder).put("name", current.getString("name"))
+                .put("folders", children).put("hasDiary", diary);
+    }
+
+    private static String validId(String id) throws IOException {
+        if (id.isEmpty() || id.equals(".") || id.equals("..") || id.contains("/") || id.contains("\\")) {
+            throw new OneDriveHttp.Problem("OneDrive 文件夹标识无效，请重新选择。");
+        }
+        return id;
+    }
+
+    private static JSONObject requireFolder(JSONObject folder) throws Exception {
+        if (folder == null || folder.optJSONObject("folder") == null) {
+            throw new OneDriveHttp.Problem("当前账号下找不到该文件夹。请从 OneDrive 根目录浏览，并检查电脑是否已上传。");
+        }
+        if (folder.optJSONObject("remoteItem") != null) {
+            throw new OneDriveHttp.Problem("暂不支持共享快捷方式，请选择个人 OneDrive 中的原始日记目录。");
+        }
+        return folder;
+    }
+
+    JSONObject select(String path, String id) throws Exception {
+        String route = !id.isEmpty() ? item(validId(id)) : path.equals("/") ? "/root" : "/root:/" + encodePath(path);
+        JSONObject folder = requireFolder(metadata(route));
         if (diary(folder.getString("id")) == null) {
-            throw new OneDriveHttp.Problem("这个 OneDrive 文件夹没有 diary.json。请选择现有的日记目录。");
+            throw new OneDriveHttp.Problem("未找到 diary.json。请确认已上传到这个文件夹，再刷新重试。");
         }
         return folder;
     }
@@ -52,7 +101,7 @@ final class OneDriveGraph {
     byte[] download(JSONObject file) throws Exception {
         OneDriveHttp.Reply reply = graph("GET", item(file.getString("id")) + "/content", Map.of(), null, DiaryFiles.LIMIT);
         for (int redirects = 0; redirects < 3 && (reply.code == 302 || reply.code == 307); redirects++) {
-            reply = transport.send("GET", storageUrl(reply.location), Map.of(), null, DiaryFiles.LIMIT);
+            reply = transport.send("GET", storageUrl(reply.location, "下载"), Map.of(), null, DiaryFiles.LIMIT);
         }
         reply.require(200);
         return reply.body;
@@ -193,7 +242,7 @@ final class OneDriveGraph {
     }
 
     private JSONObject create(String folder, String name, byte[] bytes) throws Exception {
-        String result = upload(child(folder, name) + "/createUploadSession", name, "fail", "", false, bytes);
+        String result = upload(child(folder, name) + ":/createUploadSession", name, "fail", "", false, bytes);
         return new JSONObject(result);
     }
 
@@ -240,7 +289,7 @@ final class OneDriveGraph {
         OneDriveHttp.Reply reply = graph("POST", route, conditions, jsonBytes(request), JSON_LIMIT);
         if (reply.code == 409 || reply.code == 412 || (!expected.isEmpty() && reply.code == 404)) throw new NameConflict();
         reply.require(200, 201);
-        String url = storageUrl(reply.json().getString("uploadUrl"));
+        String url = storageUrl(reply.json().optString("uploadUrl", ""), "上传");
         try {
             for (int start = 0; start < bytes.length; start += CHUNK) {
                 int end = Math.min(start + CHUNK, bytes.length);
@@ -275,24 +324,47 @@ final class OneDriveGraph {
         return transport.send(method, GRAPH + route, headers, body, limit);
     }
 
-    private static String storageUrl(String value) throws IOException {
+    // Graph returns preauthenticated URLs. Validate every hop, but do not
+    // re-encode the signed query or expose it in errors, logs or UI.
+    private static String storageUrl(String value, String operation) throws IOException {
+        String prefix = "OneDrive " + operation + "地址";
+        if (value == null || value.isEmpty()) throw new OneDriveHttp.Problem(prefix + "为空，请重试。");
+        URI address;
         try {
-            URI address = URI.create(value);
-            String host = address.getHost().toLowerCase(Locale.ROOT);
-            if ("https".equals(address.getScheme()) && address.getUserInfo() == null && address.getPort() == -1
-                    && (host.endsWith(".1drv.com") || host.endsWith(".onedrive.com") || host.equals("storage.live.com"))) {
-                return value;
+            for (int i = 0; i < value.length(); i++) {
+                char ch = value.charAt(i);
+                if (ch <= ' ' || ch == 127 || ch == '\\' || ch == '#') throw new IllegalArgumentException();
             }
-        } catch (IllegalArgumentException | NullPointerException ignored) {
-            // Reject missing addresses and URLs outside OneDrive storage hosts.
+            // Signed parameters can contain unescaped braces around a file ID.
+            int query = value.indexOf('?');
+            address = URI.create(query < 0 ? value : value.substring(0, query)).parseServerAuthority();
+        } catch (IllegalArgumentException | java.net.URISyntaxException invalid) {
+            throw new OneDriveHttp.Problem(prefix + "格式异常，已停止传输。");
         }
-        throw new OneDriveHttp.Problem("OneDrive 返回了无效的文件传输地址。");
+        String host = address.getHost();
+        if (!"https".equalsIgnoreCase(address.getScheme()) || host == null || address.getRawUserInfo() != null
+                || !(host.equalsIgnoreCase(address.getRawAuthority())
+                || (host + ":443").equalsIgnoreCase(address.getRawAuthority()))) {
+            throw new OneDriveHttp.Problem(prefix + "未使用标准 HTTPS 连接，已停止传输。");
+        }
+        host = host.toLowerCase(Locale.ROOT);
+        if (host.endsWith(".1drv.com") || host.endsWith(".onedrive.com")
+                || host.endsWith(".microsoftpersonalcontent.com")
+                || host.equals("onedrive.live.com") || host.endsWith(".onedrive.live.com")
+                || host.equals("storage.live.com") || host.endsWith(".storage.live.com")) {
+            return value;
+        }
+        // Only the public domain suffix is useful for support, never the link.
+        int last = host.lastIndexOf('.');
+        String suffix = last > 0 ? host.substring(host.lastIndexOf('.', last - 1) + 1) : "";
+        String hint = suffix.matches("[a-z0-9-]{1,63}\\.[a-z]{2,24}") ? "（" + suffix + "）" : "";
+        throw new OneDriveHttp.Problem(prefix + "的域名暂不支持" + hint + "，已停止传输。");
     }
 
     private static byte[] jsonBytes(JSONObject object) { return object.toString().getBytes(StandardCharsets.UTF_8); }
     private static String item(String id) { return "/items/" + Uri.encode(id); }
     private static String child(String parent, String path) throws IOException {
-        return item(parent) + ":/" + encodePath(path) + ":";
+        return item(parent) + ":/" + encodePath(path);
     }
 
     private static String encodePath(String path) throws IOException {

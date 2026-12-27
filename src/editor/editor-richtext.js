@@ -442,6 +442,7 @@ function scheduleEditorSave(){
   saveTimer=setTimeout(()=>{saveTimer=null;queueFileWrite(latestFileSnapshot)},FILE_WRITE_DELAY);
 }
 doc.addEventListener('input',e=>{
+  // Only compositionend commits an IME candidate.
   if(e.isComposing||composingStats||e.target.matches('.todo-item input[type=checkbox]'))return;
   trackDailyWriting(e);
   scheduleEditorSave();
@@ -581,7 +582,9 @@ function saveLocalDraft(pending,options={}){
   if(!history)refreshTaskSources();
   const snapshot={doc:history?snapshotHTML(history):editorSnapshotHTML(),dates:getDates(),stats:getStats(),todos:getTodos(),savedAt:new Date().toISOString()};
   if(history)rememberSnapshotBlocks(snapshot,history);
+  const cacheFailedBefore=cacheWriteFailed;
   trySaveLocalSnapshot(snapshot);
+  if(cacheWriteFailed!==cacheFailedBefore)updateStorStatus(fileWritable);
   if(cacheWriteFailed&&!usesDesktopDrafts()&&!localSaveErrorShown){
     localSaveErrorShown=true;
     alert('本地缓存空间不足，当前修改尚未保存在本机。请等待文件写入完成或导出备份。');
@@ -915,9 +918,17 @@ function isHeadingBlock(block){
 }
 
 function setBlockFormat(format){
-  restoreEditorSelection();
-  const normalized=format==='p'?'p':'h2';
-  document.execCommand('formatBlock',false,normalized);
+  if(!['p','h1','h2','h3','blockquote'].includes(format))return;
+  const range=editorClipboardRange();
+  if(!range||!editorHost().isContentEditable)return;
+  const protectedBlocks='pre,table,.todo-item,.doc-checklist,.folded-block,.tex-editing,[data-task-id]';
+  if(rangeElement(range.startContainer).closest(protectedBlocks)||
+     (!range.collapsed&&range.cloneContents().querySelector(protectedBlocks))){
+    showTaskFeedback('请在普通段落中切换样式');
+    return;
+  }
+  pushUndo();
+  document.execCommand('formatBlock',false,format);
   rememberEditorSelection();
   pushUndo();
   save();
@@ -1790,9 +1801,12 @@ function openEditorTableTools(button){
 }
 function showTblMenu(x,y){
   const bar=document.getElementById('tblBar');
-  bar.style.left=Math.max(4,Math.min(x,window.innerWidth-180))+'px';
-  bar.style.top=Math.max(4,Math.min(y,window.innerHeight-190))+'px';
   bar.classList.add('show');
+  const left=Math.max(6,Math.min(x,innerWidth-bar.offsetWidth-6));
+  const openLeft=left+bar.offsetWidth+146>innerWidth;
+  bar.classList.toggle('open-left',openLeft);
+  bar.style.left=(openLeft?Math.max(146,left):left)+'px';
+  bar.style.top=Math.max(6,Math.min(y,innerHeight-226))+'px';
 }
 function getCursorTd({allowInactive=true}={}){
   const s=window.getSelection();

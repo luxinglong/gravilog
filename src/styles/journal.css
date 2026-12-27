@@ -1,0 +1,52 @@
+/* The masthead and clock belong to the margin, outside the saved page. */
+.journal-brand,.journal-clock {display:none}
+@media (min-width:940px) and (min-height:380px) {
+  body:not(.mounting,.android-app,.windows-client) .journal-brand {
+    position:absolute;top:12px;left:28px;display:flex;align-items:center;height:44px;
+    pointer-events:none;user-select:none;
+  }
+  body:not(.mounting,.android-app,.calendar-open) .journal-clock {display:block}
+}
+.journal-clock {
+  position:absolute;top:14px;right:24px;width:158px;overflow:hidden;
+  background:transparent;border:0;border-radius:8px;cursor:pointer;
+  color:var(--ink);font:12px/1.4 var(--editor-code-font-family);
+}
+.journal-clock:focus-visible {outline:2px solid var(--accent);outline-offset:4px}
+.journal-clock canvas,.journal-scale span {display:none}
+.journal-scale {
+  display:flex;justify-content:space-between;margin:0 10px;padding-top:9px;
+  font-size:10px;line-height:1.4;color:var(--muted);position:relative;
+}
+.journal-scale::before,.journal-scale::after {content:"";position:absolute;top:0}
+.journal-scale::before {
+  inset-inline:0;height:9px;
+  background:linear-gradient(currentColor 0 0) left top / 1px 100%,
+    linear-gradient(currentColor 0 0) right top / 1px 100%,
+    repeating-linear-gradient(to right,currentColor 0 1px,transparent 1px 25%) left top / 100% 100%,
+    repeating-linear-gradient(to right,currentColor 0 1px,transparent 1px calc(100% / 24)) left top / 100% 6px,
+    repeating-linear-gradient(to right,currentColor 0 1px,transparent 1px calc(100% / 72)) left top / 100% 3px;
+  background-repeat:no-repeat;opacity:.55;
+}
+.journal-scale::after {left:var(--elapsed);height:12px;width:2px;transform:translateX(-1px);background:var(--print-mark)}
+.journal-scale span {width:0;justify-content:center}
+.journal-stamp {display:flex;align-items:baseline;justify-content:space-between;margin:5px 10px;gap:4px}
+.journal-stamp time {font-size:15px}
+.journal-stamp span {color:var(--muted)}
+.journal-clock:hover time {color:var(--print-mark)}
+@media (min-width:1180px) and (min-height:480px) {
+  .journal-clock {
+    --margin-width:calc((100% - var(--column)) / 2);
+    --card-width:clamp(172px,calc(var(--margin-width) - 60px),228px);
+    width:var(--card-width);right:max(20px,calc((var(--margin-width) - var(--card-width)) / 2));
+    top:calc(66px + clamp(14px,3vh,34px));border-radius:13px;
+    background:var(--page);box-shadow:0 0 0 1px var(--line),var(--float-shadow);
+  }
+  .journal-clock canvas {display:block;width:100%;height:auto;background:#223c70}
+  .journal-scale {margin-inline:16px;padding-top:13px}
+  .journal-scale span {display:flex}
+  .journal-stamp {margin:8px 14px 11px}
+  .journal-stamp time {font-size:17px}
+  .dark .journal-clock canvas {filter:brightness(.82)}
+}
+@media print {.doc-wrap {background:none}.journal-clock,.journal-brand {display:none!important}}

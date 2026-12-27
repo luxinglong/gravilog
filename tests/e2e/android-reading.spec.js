@@ -40,6 +40,8 @@ test('keeps Android diary content read-only across a reopen and restores editing
     const editor = page.locator('#doc');
     const code = editor.locator('pre > code').first();
     await expect(editor).toHaveAttribute('contenteditable', 'true');
+    await expect(editor.locator('p')).toHaveCSS('font-size', '16px');
+    await expect(editor.locator('p')).toHaveCSS('line-height', '28.8px');
     await page.getByRole('button', { name: '仅阅览' }).tap();
     await expect(editor).toHaveAttribute('contenteditable', 'false');
     await expect(page.locator('#fbar')).toBeHidden();

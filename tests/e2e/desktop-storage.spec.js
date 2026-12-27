@@ -55,7 +55,10 @@ async function pauseSave(page) {
 }
 test('an earlier write cannot acknowledge newer input, and close waits for disk', async ({ page }) => {
   await openDesktop(page);
+  const status = page.locator('#storStatus');
+  await expect(status).toHaveText('已保存');
   await pauseSave(page);
+  await expect(status).toHaveText('保存中');
   await page.keyboard.insertText('B');
   expect(
     await page.evaluate(async () => {
@@ -64,6 +67,7 @@ test('an earlier write cannot acknowledge newer input, and close waits for disk'
       return hasPendingSync();
     }),
   ).toBe(true);
+  await expect(status).toHaveText('保存中');
   await page.evaluate(() => {
     window.resumeWrite = null;
     window.finished = false;
@@ -77,6 +81,7 @@ test('an earlier write cannot acknowledge newer input, and close waits for disk'
       return [await closing, hasPendingSync(), writes.length, writes.at(-1).includes('B')];
     }),
   ).toEqual([true, false, 2, true]);
+  await expect(status).toHaveText('已保存');
 });
 
 test('a conflict while typing preserves the last keystroke and cancels stale timers', async ({ page }) => {
@@ -130,6 +135,7 @@ test('when both storage locations fail closing is blocked and retry keeps the li
     };
   });
   await page.keyboard.insertText('仍在内存');
+  await expect(page.locator('#storStatus')).toHaveText('未保存');
   expect(await page.evaluate(() => prepareDiaryClose())).toBe(false);
   await page.locator('#mountPrimary').click();
   await expect(page.locator('#mergeEditor')).toContainText('仍在内存');

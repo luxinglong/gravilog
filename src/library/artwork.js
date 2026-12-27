@@ -1,6 +1,9 @@
 // Decorative SVGs are rendered on demand. No generated artwork is stored in the journal.
 const libraryArtwork = (() => {
   const icons = {
+    mixed: 'M3 4h8v16H3z M15 4v16 M19 4l2 16',
+    covers: 'M3 4h7v16H3z M14 4h7v16h-7z',
+    spines: 'M4 4v16 M8 4v16 M12 4v16 M16 4l4 16',
     plus: 'M5 12h14M12 5v14',
     filters: 'M3 7h4m4 0h10M3 17h10m4 0h4M7 4v6h4V4zM13 14v6h4v-6z',
     search: 'M17 17l4 4M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
@@ -228,6 +231,15 @@ const libraryArtwork = (() => {
   const esc = (s) =>
     String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
   const repeat = (n, fn) => Array.from({ length: n }, (_, i) => fn(i)).join('');
+  function titleKey(title) {
+    return title.normalize('NFKC').replace(/[《》\s]/g, '').toLowerCase();
+  }
+  function bookSeed(title) {
+    return Array.from(titleKey(title)).reduce(
+      (sum, ch) => (Math.imul(sum, 16777619) ^ ch.codePointAt(0)) >>> 0,
+      2166136261,
+    );
+  }
   function cover(b) {
     const paper = (color) => '<rect width="200" height="300" fill="' + color + '"/>';
     const txt = (s, y, z = 22, col = '#222', x = 100, style = '') =>
@@ -248,10 +260,7 @@ const libraryArtwork = (() => {
     const serif = 'font-family:var(--lib-serif);font-weight:bold;',
       bold = 'font-weight:800;';
     let art = '';
-    const title = b.title
-      .normalize('NFKC')
-      .replace(/[《》\s]/g, '')
-      .toLowerCase();
+    const title = titleKey(b.title);
     switch (title) {
       case '悉达多':
         art =
@@ -405,10 +414,7 @@ const libraryArtwork = (() => {
           ['写作这回事', 0],
           ['看不见的城市', 1],
         ]);
-        const seed = Array.from(title).reduce(
-          (sum, ch) => (Math.imul(sum, 16777619) ^ ch.codePointAt(0)) >>> 0,
-          2166136261,
-        );
+        const seed = bookSeed(title);
         const [base, ink] = palette[editions.get(title) ?? seed % palette.length];
         const motif = editions.has(title) ? 0 : Math.floor(seed / palette.length) % 3;
         const chars = Array.from(b.title);
@@ -462,5 +468,5 @@ const libraryArtwork = (() => {
     }
     return '<svg aria-hidden="true" viewBox="0 0 200 300" text-anchor="middle">' + art + '</svg>';
   }
-  return { icon, landscape, cover };
+  return { icon, landscape, cover, bookSeed };
 })();

@@ -53,7 +53,10 @@ test('catalogue refresh cannot reset a design choice or change active state or i
 });
 
 test('all twelve jackets from the approved preview are reused by book title, independent of record id', () => {
-  const { createHash } = require('node:crypto');
+  const preview = fs.readFileSync(path.join(__dirname, '../docs/reading-focus.html'), 'utf8');
+  const draw = vm.runInNewContext(
+    preview.slice(preview.indexOf('const esc ='), preview.indexOf('// Preview data')) + '\ncover',
+  );
   const titles = [
     '悉达多',
     '摄影师手册',
@@ -68,24 +71,12 @@ test('all twelve jackets from the approved preview are reused by book title, ind
     '写作这回事',
     '看不见的城市',
   ];
-  const expected = [
-    'c5441d6c8b1da657d9aa982a54a881552e72253356d2b9833d8fda62e12596bd',
-    '093e4f221106375feff8908f050282231e2bb13ba25dbaf087c56fd135be2d1b',
-    'fa8463d7596c6e0589ff9f9414b55aad34174840c3ec959963127883e9344d7e',
-    '28884a50e26d2bbf3d5aeb0ba398f19eaf14a1594fa2b54a27ef09588616b17b',
-    'dfbdeaa67971588fc5db57d3cd91cf23c7ec7e9db0646f8bba4e016c856b89cc',
-    '547244c9375d660e320503147b43e4acf6e1b61d1655246e763d951496df18d4',
-    '433e7e01ed1ee7fc4b124ef766ac4acfd59dac25da2fcc40cbbac43a71384102',
-    '41decb79ecd55dc826a7b49a6ca7ed3ea759181f88e7edd60de83171e6266e28',
-    'bcfebf5e7c0da05ac1c17ae67ba7678175fde57c2d7b42859ded173e563a43d0',
-    '9374faf2febb04bda14028a0e5cf3ffafd8a3d86f51bb9191d47f1fdfc23349b',
-    '1937f4fba047ad4a67916f827125f142c09be9440ea12f9f75b9249e215cd6f7',
-    'a7fde7786924cc69eb2ebf78c9367d6ba224a4a528ade94f206d4a2be0b064d7',
-  ];
   for (const [id, title] of titles.entries()) {
-    const svg = art.cover({ title, author: '示例作者', id: 'uuid' });
-    const drawing = svg.match(/<svg[^>]*>(.*)<\/svg>/s)[1];
-    expect(createHash('sha256').update(drawing).digest('hex')).toBe(expected[id]);
+    const author = '示例作者';
+    const expected = draw({ id, title, author })
+      .match(/<svg[^>]*>(.*)<\/svg>/s)[1]
+      .replaceAll('--serif', '--lib-serif');
+    expect(art.cover({ title, author, id: 'uuid' })).toContain('>' + expected + '</svg>');
   }
 });
 
@@ -97,4 +88,54 @@ test('generated covers are stable, escape arbitrary titles and authors, and need
   expect(svg).toContain('&lt;script&gt;');
   expect(svg).not.toMatch(/<img|<script|http:/);
   expect(svg).toBe(art.cover({ id: 'other', title, author }));
+});
+
+const shelves = vm.runInNewContext(
+  fs.readFileSync(path.join(__dirname, '../src/library/shelves.js'), 'utf8') + '\nlibraryShelves',
+  { libraryArtwork: art },
+);
+
+test('mixed shelves keep the current read and available cover photos face out without changing order', () => {
+  const books = Array.from({ length: 12 }, (_, id) => ({ id, title: '书' + id }));
+  books[3].state = '在读';
+  books[5].cover = 'photo';
+  const rows = shelves.layout(books, 1040, 'mixed');
+  expect(rows).toEqual(shelves.layout(books, 1040, 'mixed'));
+  const items = rows.flatMap(row => row.items);
+  expect(items.map(item => item.book.id)).toEqual(books.map(book => book.id));
+  expect(items[3].cover).toBe(true);
+  expect(items[5].cover).toBe(true);
+  expect(items.some(item => !item.cover)).toBe(true);
+});
+
+test('shelf layout fits each group at mobile and desktop widths without dropping or repeating books', () => {
+  const books = Array.from({ length: 51 }, (_, id) => ({ id, title: '第' + id + '卷' }));
+  for (const width of [256, 288, 351, 480, 500, 720, 910, 1040]) {
+    for (const mode of ['mixed', 'spines']) {
+      const rows = shelves.layout(books, width, mode);
+      expect(rows.flatMap(row => row.items.map(item => item.book.id))).toEqual(books.map(book => book.id));
+      for (const { items, edge } of rows) {
+        expect(items.reduce((total, item) => total + item.width, edge * 2)).toBeLessThanOrEqual(width);
+        expect(items.some(item => item.cover)).toBe(mode === 'mixed');
+        expect(items.some(item => !item.cover)).toBe(true);
+      }
+    }
+  }
+});
+
+test('wide cabinets reserve both side panels and the divider without stranding an empty bay', () => {
+  for (const width of [760, 990, 1040]) {
+    for (const count of [13, 24, 35, 51]) {
+      const books = Array.from({ length: count }, (_, id) => ({ id, title: '书' + id }));
+      for (const mode of ['mixed', 'spines']) {
+        const bays = shelves.layout(books, width, mode, { columns: 2, panel: 7 });
+        expect(bays.length % 2).toBe(0);
+        expect(bays.flatMap(bay => bay.items.map(item => item.book.id))).toEqual(books.map(book => book.id));
+        for (const { items, edge } of bays) {
+          expect(items.length).toBeGreaterThan(0);
+          expect(items.reduce((total, item) => total + item.width, edge * 2)).toBeLessThanOrEqual((width - 21) / 2);
+        }
+      }
+    }
+  }
 });

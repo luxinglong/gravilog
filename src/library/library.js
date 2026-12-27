@@ -219,6 +219,30 @@ const diaryLibrary = (() => {
   let refreshing = false;
   const refreshStatus = element('small');
   refreshStatus.setAttribute('role','status');
+  const grid = byId('libraryGrid');
+  const viewBar = byId('libraryViews');
+  const viewKey = 'gravilog.library.view';
+  const views = {mixed:'混排',covers:'封面',spines:'书脊'};
+  let view = 'mixed';
+  try {
+    const saved = localStorage.getItem(viewKey);
+    if (Object.hasOwn(views,saved)) view = saved;
+  } catch { /* The view can still change without local storage. */ }
+  for (const [mode,label] of Object.entries(views)) {
+    const control = action('', () => {
+      if (view === mode) return;
+      view = mode;
+      try { localStorage.setItem(viewKey,mode); } catch { /* Session only. */ }
+      draw();
+    },mode);
+    control.append(element('span',label));
+    control.title = mode === 'mixed' ? '自动搭配封面和书脊' : '全部显示' + label;
+    control.dataset.view = mode;
+    control.setAttribute('aria-label',label);
+    control.setAttribute('aria-controls','libraryGrid');
+    viewBar.append(control);
+  }
+
   const visitKey = 'gravilog.library.recentVisits';
   let visits = [];
   try {
@@ -403,9 +427,32 @@ const diaryLibrary = (() => {
   function publicationYear(book) {
     return publication(book).match(/\b(?:1\d{3}|20\d{2})\b/)?.[0] || '年份未知';
   }
+  function spine(item) {
+    const {book,seed} = item;
+    const binding = element('span','','lib-spine');
+    binding.setAttribute('aria-hidden','true');
+    binding.dataset.cloth = (seed >>> 15) % 10;
+    binding.dataset.trim = (seed >>> 5) % 4;
+    const title = element('span',book.title,'lib-spine-title');
+    const length = Array.from(book.title).reduce((n,ch) => n + (ch.codePointAt(0) < 128 ? .6 : 1),0);
+    title.style.fontSize = Math.max(12,Math.min(17,(item.height - 55) / Math.max(1,length) - 1)) + 'px';
+    binding.append(title);
+    return binding;
+  }
+
+  let shelfWidth = 0;
+  new ResizeObserver(() => {
+    if (!shelf.open || view === 'covers' || grid.clientWidth === shelfWidth) return;
+    const focused = grid.contains(document.activeElement) ? [...grid.querySelectorAll('button')].indexOf(document.activeElement) : -1;
+    draw();
+    if (focused >= 0) grid.querySelectorAll('button')[focused]?.focus({preventScroll:true});
+  }).observe(grid);
+
   function draw() {
-    const grid = byId('libraryGrid');
+    if (!shelf.open) return;
+    shelfWidth = grid.clientWidth;
     grid.replaceChildren();
+    for (const control of viewBar.children) control.setAttribute('aria-pressed',String(control.dataset.view === view));
     refreshSelected.hidden = !selected || !window.gravilogDouban;
     selectBooks.hidden = !taskCanEdit() || !!linking || !collection.size;
     selectBooks.textContent = selected ? '取消' : '选择';
@@ -437,13 +484,19 @@ const diaryLibrary = (() => {
       groupBooks.selectedIndex === 2 ? publicationYear : null;
     const groupOrder = groupBooks.selectedIndex === 1 ? ratingBands : years;
     if (groupBy) books.sort((a,b) => groupOrder.indexOf(groupBy(a)) - groupOrder.indexOf(groupBy(b)));
-    let lastGroup;
+    const groups = new Map();
     for (const b of books) {
       if (filterRating.selectedIndex && filterRating.value !== ratingBand(b)) continue;
       if (filterYear.selectedIndex && filterYear.value !== publicationYear(b)) continue;
       if (statusFilter && b.state !== statusFilter) continue;
       if (byId('libraryFormat').value !== '全部' && !b.format?.split('、').includes(byId('libraryFormat').value)) continue;
       if (!(b.title + ' ' + b.author).toLocaleLowerCase().includes(query)) continue;
+      const group = groupBy?.(b);
+      if (!groups.has(group)) groups.set(group,[]);
+      groups.get(group).push(b);
+    }
+
+    function bookCard(b,item) {
       const card = element('article', '', 'lib-card');
       const open = button('', () => {
         if (selected) {
@@ -461,13 +514,29 @@ const diaryLibrary = (() => {
         open.dataset.selectBook = b.id;
         open.setAttribute('aria-pressed', String(selected.has(b.id)));
       }
-      open.title = [b.title,b.author,b.format,publication(b),b.rating && '豆瓣 '+b.rating].filter(Boolean).join(' · ');
-      open.append(art(b),element('strong',b.title),element('small',b.author || b.format || '　'));
+      const description = [b.title,b.author,b.format,publication(b),b.rating && '豆瓣 '+b.rating,b.state].filter(Boolean).join(' · ');
+      open.setAttribute('aria-label',description);
+      if (!item) open.title = description;
+      const slot = element('span','','lib-slot');
+      if (item) {
+        card.style.width = item.width + 'px';
+        card.style.setProperty('--book-height',item.height + 'px');
+        card.style.setProperty('--book-center',item.center + 'px');
+        card.dataset.facing = item.cover ? 'cover' : 'spine';
+      }
+      slot.append(item && !item.cover ? spine(item) : art(b));
+      const caption = element('span','','lib-caption');
+      caption.append(element('strong',b.title),element('small',b.author || b.format || '　'));
+      open.append(slot,caption);
       const state = button(b.state, () => filterByState(b.state), 'lib-status');
       state.dataset.state = b.state;
-      if (filterYear.selectedIndex || sortBooks.selectedIndex === 2) open.append(element('small',publication(b) || '出版时间未知'));
-      if (b.rating && (filterRating.selectedIndex || sortBooks.selectedIndex === 1)) open.append(element('small','豆瓣 '+b.rating,'lib-rating'));
-      if (titleCounts.get(nameKey(b.title)) > 1) open.append(element('span','重名','lib-duplicate'));
+      if (item) {
+        caption.append(element('small',b.state));
+        state.setAttribute('aria-label','只看' + b.state + '的书');
+      }
+      if (filterYear.selectedIndex || sortBooks.selectedIndex === 2) caption.append(element('small',publication(b) || '出版时间未知'));
+      if (b.rating && (filterRating.selectedIndex || sortBooks.selectedIndex === 1)) caption.append(element('small','豆瓣 '+b.rating,'lib-rating'));
+      if (titleCounts.get(nameKey(b.title)) > 1) caption.append(element('span','重名','lib-duplicate'));
       card.addEventListener('contextmenu', async event => {
         const menu = window.gravilogEditorMenu;
         if (!menu || selected || linking || !taskCanEdit()) return;
@@ -483,12 +552,31 @@ const diaryLibrary = (() => {
         } catch { /* The detail editor remains available. */ }
       });
       card.append(open, state);
-      if (groupBy) {
-        const group = groupBy(b);
-        if (group !== lastGroup) grid.append(element('h3',group,'lib-group-heading'));
-        lastGroup = group;
+      return card;
+    }
+
+    for (const [group,books] of groups) {
+      if (groupBy) grid.append(element('h3',group,'lib-group-heading'));
+      if (view === 'covers' || (view === 'mixed' && books.length <= 2)) {
+        const stack = element('div','','lib-stack');
+        for (const book of books) stack.append(bookCard(book));
+        grid.append(stack);
+      } else {
+        const cabinet = element('div','','lib-cabinet');
+        // Leave room for the side panels and divider before placing any books.
+        const columns = shelfWidth >= 760 && books.length > (view === 'mixed' ? 6 : 12) ? 2 : 1;
+        const panel = columns === 2 ? 7 : 4;
+        cabinet.style.setProperty('--panel',panel + 'px');
+        cabinet.classList.toggle('lib-divided',columns === 2);
+        for (const row of libraryShelves.layout(books,shelfWidth,view,{columns,panel})) {
+          const tier = element('div','','lib-tier');
+          tier.style.paddingInline = row.edge + 'px';
+          tier.style.setProperty('--shelf-height',row.height + 'px');
+          for (const item of row.items) tier.append(bookCard(item.book,item));
+          cabinet.append(tier);
+        }
+        grid.append(cabinet);
       }
-      grid.append(card);
     }
     if (selected) {
       const visible = new Set(Array.from(grid.querySelectorAll('[data-select-book]'), node => node.dataset.selectBook));
@@ -515,8 +603,8 @@ const diaryLibrary = (() => {
     statusFilter = '';
     byId('libraryFormat').value = '全部';
     byId('libraryQuery').value = '';
-    draw();
     if (!shelf.open) shelf.showModal();
+    draw();
     fitSort();
     shelf.querySelector('main').scrollTop = 0;
   }

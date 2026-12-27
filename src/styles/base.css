@@ -1,4 +1,44 @@
-:root{--editor-font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Helvetica Neue",Arial,sans-serif;--editor-font-size:15px;--editor-code-font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",Menlo,monospace}
+:root {
+  --editor-font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Helvetica Neue",Arial,sans-serif;
+  --writing-font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC",system-ui,sans-serif;
+  --book-font-family:Georgia,"Songti SC",STSong,"Noto Serif CJK SC","Source Han Serif SC",SimSun,serif;
+  --editor-font-size:16px;
+  --writing-line-height:1.8;
+  --editor-code-font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",Menlo,monospace;
+}
 *{margin:0;padding:0;box-sizing:border-box}
-body{font-family:var(--editor-font-family);background:#fff;color:#1a1a2e;height:100vh;display:flex;flex-direction:column;transition:background .3s,color .3s}
+body{font-family:var(--editor-font-family);background:var(--page);color:var(--ink);height:100vh;height:100dvh;display:flex;flex-direction:column;transition:background .3s,color .3s}
 .main{display:flex;flex:1;overflow:hidden}
+
+body {
+  --page:#fdfcf8;
+  --paper-dot:#7e67481a;
+  --print-mark:#b45437;
+  --ink:#322f2c;
+  --heading:#28241f;
+  --muted:#746e68;
+  --subtle:#f3f1eb;
+  --line:#e5e1d8;
+  --accent:#674c91;
+  --accent-soft:#f0ebf7;
+  --on-accent:white;
+  --float-shadow:0 2px 5px #28203906,0 12px 34px -8px #28203921;
+  --dialog-shade:rgb(35 29 51 / 24%);
+  --column:760px;
+  --calendar-width:clamp(296px,calc((100vw - var(--column)) / 2 - 40px),360px);
+}
+body.dark {
+  --page:#191918;
+  --paper-dot:#ecd7b917;
+  --print-mark:#eca685;
+  --ink:#e7e3da;
+  --heading:#f6f2e9;
+  --muted:#bbb6ad;
+  --subtle:#232321;
+  --line:#3d3b36;
+  --accent:#cbb5ed;
+  --accent-soft:#393049;
+  --on-accent:#231931;
+  --float-shadow:0 10px 36px #0005;
+  --dialog-shade:#0007;
+}

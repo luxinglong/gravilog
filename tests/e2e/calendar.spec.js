@@ -334,3 +334,36 @@ test('dates a multiline paste and committed IME text while keeping the surroundi
   await expect(dated).toHaveText(['甲', '乙', '你']);
   await expect(editor.locator('p').last()).toHaveText('你后文。');
 });
+
+test('keeps the margin clock outside the diary and returns keyboard focus after closing the calendar', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 760 });
+  await page.clock.install({ time: new Date('2026-12-06T23:59:20+08:00') });
+  await openDiary(page, null, null);
+  const clock = page.locator('#journalClock');
+  const editor = page.locator('#doc');
+  await editor.fill('明天见');
+  await page.clock.fastForward(1000); // Let autosave assign the paragraph ID before comparing markup.
+  const content = await editor.innerHTML();
+  const note = await editor.boundingBox();
+  await expect(clock.locator('canvas')).toHaveAttribute('data-light', 'night');
+  expect((await clock.boundingBox()).x).toBeGreaterThan(note.x + note.width);
+  await expect(clock.locator('time')).toHaveText('23:59');
+  await page.clock.fastForward(60000);
+  await expect(clock.locator('time')).toHaveAttribute('datetime', '2026-12-07T00:00');
+  expect(await clock.evaluate(el => el.style.getPropertyValue('--elapsed'))).toBe('0%');
+  await clock.click();
+  await expect(editor).toBeFocused();
+  await expect(clock).toBeHidden();
+  await page.locator('#calendarPanel [data-action="close-calendar"]').click();
+  await expect(clock).toBeFocused();
+  await clock.press('Enter');
+  await expect(page.locator('#calendarPanel [data-cal-view="month"]')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(clock).toBeFocused();
+  await page.setViewportSize({ width: 980, height: 760 });
+  await expect(clock).toBeVisible();
+  await expect(clock.locator('canvas')).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 760 });
+  await expect(clock).toBeHidden();
+  expect(await editor.innerHTML()).toBe(content);
+});

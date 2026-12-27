@@ -39,9 +39,9 @@ const header = `<header class="phone-header">
 html = html
   .replace('</head>', '<link rel="stylesheet" href="./mobile.css"><script src="./device.js"></script></head>')
   .replace('<body>', '<body class="android-app">\n' + header)
-  .replace('挂载同步文件</div>', '打开本机日记</div>')
-  .replace('重力日记会先连接同步目录中的 diary.json，同步完成后再进入编辑模式，画布资源会保存到 resources/。',
+  .replace('打开日记</h1>', '打开本机日记</h1>')
+  .replace('选择日记所在的文件夹，或用空文件夹新建日记。<br>正文保存在 diary.json，画布保存在 resources/。',
     '可以重新连接 OneDrive、选择已下载的手机目录，或导出当前日记备份。')
   .replace('<div class="mount-conflict"', '<div class="mount-actions android-recovery"><button type="button" id="phoneRelinkOneDrive">重新连接 OneDrive</button><button type="button" id="phoneRelinkFolder">重新选择目录</button><button type="button" data-action="export-file">导出当前备份</button></div>\n    <div class="mount-conflict"')
-  .replace('<script src="./src/core/boot.js', '<script src="./mobile.js"></script>\n<script src="./src/core/boot.js');
+  .replace('<script src="./src/core/boot.js', '<script src="./onedrive-picker.js"></script>\n<script src="./onedrive-sync.js"></script>\n<script src="./mobile.js"></script>\n<script src="./src/core/boot.js');
 await writeFile(path.join(destination, 'index.html'), html);

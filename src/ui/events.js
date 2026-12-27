@@ -4,7 +4,7 @@ const actionHandlers={
     const focus=event.detail===0||document.activeElement!==editorHost();
     closeProfileMenu();
     if(button.getAttribute('aria-expanded')==='true')closeCalendar();
-    else openCalendar(focus);
+    else openCalendar(focus,button);
   },
   'close-calendar':()=>closeCalendar(),
   'calendar-prev':()=>turnCalendarPage(-1),
@@ -24,15 +24,15 @@ const actionHandlers={
     execCmd(el.dataset.command);
     updateFormatButtons();
   },
-  'set-block-format':(_event,el)=>setBlockFormat(el.dataset.format),
+  'toggle-block-picker':(event,el)=>toggleToolbarPicker(el,event.detail===0),
   'open-task-center':()=>{ closeProfileMenu(true); openTaskCenter(); },
   'open-profile-settings':()=>openProfileSettings(),
   'show-table-dialog':(_event,el)=>openEditorTableTools(el),
   'pick-image':()=>pickImg(),
   'open-mermaid':()=>openMermaidEditor(),
   'open-canvas':()=>openCanvasEditor(),
-  'toggle-highlight-picker':(event,el)=>toggleColorPicker(el,event.detail===0),
-  'toggle-text-color-picker':(event,el)=>toggleColorPicker(el,event.detail===0),
+  'toggle-highlight-picker':(event,el)=>toggleToolbarPicker(el,event.detail===0),
+  'toggle-text-color-picker':(event,el)=>toggleToolbarPicker(el,event.detail===0),
   'toggle-dark':()=>toggleDark(),
   'present-selection':()=>presentSelection(),
   'image-align':(_event,el)=>imgAlign(el.dataset.value),
@@ -51,8 +51,7 @@ const actionHandlers={
   'close-image-modal':()=>closeImagePreview(),
   'close-presenter':()=>closePresenter(),
   'set-presenter-tool':(_event,el)=>setPresenterTool(el.dataset.mode),
-  'hide-table-dialog':()=>hideTableDlg(),
-  'insert-table':()=>insertTable()
+  'hide-table-dialog':()=>hideTableDlg()
 };
 
 const changeHandlers={

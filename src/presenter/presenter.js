@@ -91,7 +91,7 @@ function presentSelection(){
     cleanPresenterContent(content);
     renderPresenterContent(content);
   }
-  closeColorPickers();hideCtxBars();
+  closeToolbarPicker();hideCtxBars();
   presenter.classList.add('show');
   resetPresenterZoom();
   clearPresenterInk();

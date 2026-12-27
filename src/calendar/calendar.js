@@ -170,14 +170,27 @@ function calendarDayView(entries, legacyOpen, restOpen) {
   }</div>`;
 }
 
+const journalClock = document.getElementById('journalClock');
+const journalLandscape = journalClock.querySelector('canvas');
 function updateCalendarClock() {
+  const now = new Date();
+  const hour = now.getHours();
+  const minute = hour * 60 + now.getMinutes();
+  const date = calendarDateKey(now);
+  const stamp = date + 'T' + calendarTime(minute);
+  const stampTime = journalClock.querySelector('time');
+  if (stampTime.dateTime !== stamp) {
+    stampTime.dateTime = stamp;
+    stampTime.textContent = calendarTime(minute);
+    journalClock.querySelector('.journal-stamp span').textContent = calendarDateFormat.format(now);
+    journalClock.style.setProperty('--elapsed', (minute / 1440 * 100) + '%');
+    journalClock.setAttribute('aria-label', '打开写作日历，' + calendarDateFormat.format(now) + ' ' + stampTime.textContent);
+  }
+  if (journalLandscape.clientWidth) paintJournalLandscape(journalLandscape,hour);
   if (calendarPanel.hidden || calView !== 'day') return;
   const clock = calendarBody.querySelector('.cal-clock');
   if (!clock) return;
-  const now = new Date();
-  const today = calendarBody.dataset.date === calendarDateKey(now);
-  const hour = now.getHours();
-  const minute = hour * 60 + now.getMinutes();
+  const today = calendarBody.dataset.date === date;
   const clockKey = today ? String(minute) : '';
   if (clock.dataset.minute === clockKey) return;
   clock.dataset.minute = clockKey;
@@ -297,6 +310,7 @@ calendarPanel.addEventListener('click', event => {
   renderCal({ focus: true, revealWriting: dateClicked });
 });
 
+new ResizeObserver(updateCalendarClock).observe(journalLandscape);
 setInterval(updateCalendarClock, 15000);
 document.addEventListener('visibilitychange', updateCalendarClock);
 

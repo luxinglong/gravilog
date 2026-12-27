@@ -1,82 +1,143 @@
-.doc-wrap{--gravity-depth:0;--gravity-motion:0;--gravity-flow:0;--gravity-pulse:0;flex:1;display:flex;flex-direction:column;overflow:hidden;padding:0 clamp(28px,5vw,96px);position:relative;background:#fff}
-.doc-wrap::before,.doc-wrap::after{display:none!important;content:none!important;background:none!important}
-.date-rail,.date-rail-label{display:none!important}
-.doc{flex:1;width:min(100%,860px);margin:0 auto;padding:52px 0 96px;overflow-y:auto;font-family:var(--editor-font-family);font-size:var(--editor-font-size);line-height:1.8;outline:none;word-break:break-word;position:relative;z-index:3}
-.doc :where([style],font){font-family:var(--editor-font-family)!important;font-size:inherit!important;line-height:inherit!important}
-.doc :where(p,div,span,a,li,blockquote,td,th,font){font-family:var(--editor-font-family);font-size:inherit}
-.doc :where(pre,code,pre span){font-family:var(--editor-code-font-family)}
-.doc :where(pre,code,pre span)[style]{font-family:var(--editor-code-font-family)!important;font-size:13px!important}
-.doc :where(.katex,.katex *){font-family:KaTeX_Main,Times New Roman,serif}
-.doc.gravity-flow>*{text-shadow:none}
-.doc.gravity-flow>*.gravity-past{opacity:1;filter:none}
-@media (max-width:980px){
-  .doc{padding-top:48px}
+/* Keep the scrolling surface clear of fixed tools, even when the caret scrolls into view. */
+.doc-wrap {
+  --gravity-depth:0;--gravity-motion:0;--gravity-flow:0;--gravity-pulse:0;
+  flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;position:relative;
+  padding:66px clamp(20px,5vw,88px) 0;
+  background:radial-gradient(circle,var(--paper-dot) .55px,transparent 1px) center top / 24px 24px var(--page);
 }
+.doc {
+  flex:1;min-height:0;width:min(100%,var(--column));margin:0 auto;
+  padding:clamp(14px,3vh,34px) 2px 96px;overflow:auto;scroll-padding-block:16px 68px;
+  font:var(--editor-font-size)/var(--writing-line-height) var(--writing-font-family);color:var(--ink);
+  outline:none;word-break:break-word;position:relative;z-index:3;caret-color:var(--accent);
+}
+@media(pointer:coarse){.doc-wrap{padding-top:74px}}
+@media(max-width:1080px){.doc-wrap{padding-bottom:56px}.doc{padding-bottom:34px}}
+@media(min-width:800px) and (max-width:1431px){
+  body.calendar-open:not(.android-app) .doc-wrap {
+    padding-right:max(5vw,calc(var(--calendar-width) + 42px));
+    padding-left:clamp(28px,calc(50vw - var(--column) / 2),calc(100vw - var(--column) - var(--calendar-width) - 42px));
+  }
+}
+/* Inline decorations inherit the surrounding paragraph, heading or code style. */
+:is(.doc,.presenter-content) :where(font,big,small,span[style]):not(:where(.katex,.katex *)) {
+  font-family:inherit!important;font-size:inherit!important;line-height:inherit!important;
+}
+.doc :where(pre,code,pre span){font-family:var(--editor-code-font-family)}
 .diary-edit-window{outline:none}
-.doc:empty::before{content:'开始写点什么...';color:#d0d0d0;pointer-events:none}
+.doc.gravity-flow>*{text-shadow:none}
+.diary-edit-window{outline:none}
+.doc.gravity-flow>*.gravity-past{opacity:1;filter:none}
+.doc:empty::before {position:absolute;content:'写下此刻的想法…';color:var(--muted);pointer-events:none}
+.doc ::selection,.doc::selection {background:color-mix(in srgb,var(--accent) 21%,transparent)}
 :is(.doc,.diary-edit-window)>:where(p,div,h1,h2,h3,h4,h5,h6,blockquote,pre,table,.todo-item,.folded-block){margin-left:0!important;text-indent:0!important}
 :is(.doc,.diary-edit-window)>:where(p,div,h1,h2,h3,h4,h5,h6,table,.todo-item,.folded-block){padding-left:0!important}
-.doc h1,.doc h2,.doc h3,.doc h4{margin:12px 0 4px;line-height:1.4}
-.doc h1{font-size:24px}.doc h2{font-size:20px}.doc h3{font-size:17px}.doc h4{font-size:15px;font-weight:700}
-.doc .folded-block{position:relative;min-height:30px;margin:6px 0;padding:0 10px;border:1px solid #e9e9ef;border-radius:6px;background:#f9f9fb;color:#6c6c7a;cursor:pointer;user-select:none}
+/* Keep the same spacing across both edges of the temporary editing host. */
+:is(.doc,.diary-edit-window) > :is(p,div:not([class])) + :is(p,div:not([class])),
+.doc > :is(p,div:not([class])) + .diary-edit-window > :is(p,div:not([class])):first-child,
+.doc > .diary-edit-window:has(> :is(p,div:not([class])):last-child) + :is(p,div:not([class])) {margin-top:.68em}
+:is(.doc,.presenter-content) :is(h1,h2,h3,h4,h5,h6) {font-family:var(--book-font-family)}
+.doc :is(h1,h2,h3,h4,h5,h6) {
+  color:var(--heading);font-weight:700;line-height:1.45;margin:1.3em 0 .52em;
+  text-wrap:pretty;
+}
+.doc h1 {font-size:clamp(1.7em,3vw,2em);line-height:1.4;letter-spacing:.015em;margin-bottom:.68em}
+.doc h2 {font-size:1.46em}
+.doc h3 {font-size:1.22em}
+.doc :is(h4,h5,h6) {font-size:1em}
+:is(.doc,.diary-edit-window) > :is(h1,h2,h3,h4) + :is(h2,h3,h4) {margin-top:.55em}
+.doc hr {border:none;border-block-start:1px solid var(--line);margin:1.6em 0}
+.doc .folded-block{position:relative;min-height:30px;margin:6px 0;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--subtle);color:var(--muted);cursor:pointer;user-select:none}
 .doc .folded-block>.fold-content{display:none}
 .doc .folded-block::before{content:'展开隐藏内容';position:absolute;left:10px;top:50%;transform:translateY(-50%);font-size:12px;pointer-events:none}
 .doc .folded-block::after{content:'';position:absolute;right:10px;top:50%;width:6px;height:6px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:translateY(-62%) rotate(45deg);pointer-events:none}
-/* Let horizontal rules guide reading. Reveal column guides while editing. */
+/* Use one smaller type size in both the editor and the enlarged presenter. */
 :is(.doc,.presenter-content) table {
-  --table-rule:rgba(45,55,72,.095);
-  --table-heading:rgba(65,81,105,.055);
-  --table-hover:rgba(65,105,150,.04);
+  --table-rule:color-mix(in srgb,var(--ink) 7%,transparent);
+  --table-head-rule:color-mix(in srgb,var(--ink) 17%,transparent);
   border:0;border-collapse:separate;border-spacing:0;width:100%;margin:1em 0;
+  display:var(--grid-display,table);overflow-x:auto;scrollbar-width:thin;
+  font-size:.875em;font-variant-numeric:tabular-nums;
 }
 :is(.doc,.presenter-content) table :is(td,th) {
   border:0;border-bottom:1px solid var(--table-rule);
-  padding:.55em clamp(8px,1.2vw,16px);min-width:3em;
+  padding:.68em clamp(8px,1.2vw,16px);min-width:var(--cell-width,3em);
   font-size:inherit;line-height:1.6;vertical-align:top;overflow-wrap:anywhere;
 }
-:is(.doc,.presenter-content) table th {
-  background:var(--table-heading);font-weight:600;text-align:start;
+:is(.doc,.presenter-content) table tr > :first-child {padding-inline-start:0}
+:is(.doc,.presenter-content) table tr > :last-child {padding-inline-end:0}
+:is(.doc,.presenter-content) table tbody:last-child > tr:last-child:has(> td) > :is(td,th) {border-bottom:0}
+:is(.doc,.presenter-content) table :is(th,thead td) {
+  background:transparent;color:var(--heading);font-weight:700;text-align:start;
 }
-:is(.doc,.presenter-content) table tr:first-child th:first-child {border-start-start-radius:8px}
-:is(.doc,.presenter-content) table tr:first-child th:last-child {border-start-end-radius:8px}
+:is(.doc,.presenter-content) table :is(thead tr,tr:not(:has(> td))) > :is(td,th) {
+  padding-block:.35em .5em;border-bottom-color:var(--table-head-rule);
+}
+/* Use native table layout until columns would collapse to one character. */
+.doc,.presenter-content {container:writing / inline-size}
+@container writing (max-width:640px) {
+  table:has(tr > :nth-child(7)) {--grid-display:block;--cell-width:6.25em}
+}
+@container writing (max-width:440px) {
+  table:has(tr > :nth-child(5)) {--grid-display:block;--cell-width:6.25em}
+}
+:is(.doc,.presenter-content) table:has(tr > :nth-child(11)) {--grid-display:block;--cell-width:5em}
 @media (hover:hover) {
-  .doc table tr:hover {background:var(--table-hover)}
-  .doc table:hover tr > :is(td,th) + :is(td,th) {box-shadow:inset 1px 0 var(--table-rule)}
+  .doc table tbody tr:has(> td):hover {background:color-mix(in srgb,var(--ink) 2%,transparent)}
+  .doc table:hover tr > :is(td,th) + :is(td,th) {box-shadow:inset 1px 0 color-mix(in srgb,var(--ink) 4%,transparent)}
 }
 .doc table :is(td,th):focus-visible {outline:2px solid var(--task-accent);outline-offset:-2px}
-.doc img{max-width:100%;border-radius:4px;margin:6px 0;cursor:pointer;transition:outline .15s;vertical-align:bottom}
-.doc img.sel-img{outline:2px solid #667eea;outline-offset:2px}
+.doc img{max-width:100%;border-radius:9px;margin:.75em 0;cursor:pointer;transition:outline .15s;vertical-align:bottom}
+.doc img.sel-img{outline:2px solid var(--accent);outline-offset:-2px}
 .doc img.align-left{display:block;margin-right:auto;margin-bottom:6px;max-width:50%;float:none}
 .doc img.align-center{display:block;margin-left:auto;margin-right:auto;float:none;max-width:100%}
 .doc img.align-right{display:block;margin-left:auto;margin-bottom:6px;max-width:50%;float:none}
-.doc blockquote{border-left:3px solid #667eea;padding-left:12px;color:#666;margin:6px 0}
-.doc a,.presenter-content a{color:#2563eb;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-.doc a:hover,.presenter-content a:hover{color:#1d4ed8}
-.doc ul,.doc ol{margin-left:24px;margin-top:4px;margin-bottom:4px;padding-left:0}
-.doc ul ul,.doc ol ol,.doc ul ol,.doc ol ul{margin-left:20px}
-.doc pre{background:#f6f8fa;padding:32px 40px 18px;border-radius:6px;overflow-x:auto;font-size:13px;margin:8px 0;position:relative;border:1px solid #e1e4e8}
-.doc pre:hover .code-lang,.doc pre:focus-within .code-lang{opacity:1}
-.doc pre:hover .code-dots,.doc pre:focus-within .code-dots{opacity:1}
-.doc code{background:#f0f0ff;padding:2px 5px;border-radius:3px;font-size:13px}
+:is(.doc,.presenter-content) blockquote {
+  position:relative;margin:1.25em 0;padding:.2em 0 .2em 2.1em;
+  color:color-mix(in srgb,var(--ink) 72%,var(--muted));
+}
+:is(.doc,.presenter-content) blockquote::before {
+  content:"“";position:absolute;left:0;top:.02em;pointer-events:none;user-select:none;
+  font:700 2.9em/1 Georgia,serif;color:var(--print-mark);
+}
+:is(.doc,.presenter-content) a {
+  color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:.24em;
+  text-decoration-color:color-mix(in srgb,currentColor 45%,transparent);
+}
+:is(.doc,.presenter-content) a:hover {text-decoration-color:currentColor}
+.doc :is(ul,ol) {margin:.5em 0 .5em 1.55em;padding:0}
+.doc li > :is(ul,ol) {margin-block:.1em}
+.doc li::marker {color:var(--muted);font-size:.9em}
+.doc li + li {margin-top:.14em}
+.doc pre {position:relative;font-size:13px;overflow-x:auto;scrollbar-width:thin}
+.doc code{background:var(--subtle);color:var(--accent);padding:.14em .35em;border-radius:5px;font-size:.88em}
 .doc pre code{background:none;padding:0;font-size:13px;display:block;min-height:18px;outline:none;white-space:pre;position:relative;z-index:2}
 .doc pre.code-editing>code:not(.code-highlight-layer){color:transparent;caret-color:#111}
 .doc pre.code-editing>code:not(.code-highlight-layer)::selection{color:transparent;background:rgba(99,102,241,.22)}
-.code-highlight-layer{display:none;position:absolute;z-index:1;left:40px;right:40px;top:32px;bottom:18px;overflow:hidden;pointer-events:none;white-space:pre;font-family:var(--editor-code-font-family);font-size:13px;line-height:inherit;color:#24292f}
-.doc pre.code-editing>.code-highlight-layer{display:block}
-.code-lang{position:absolute;top:6px;right:36px;font-size:10px;color:#666;opacity:.72;transition:opacity .2s;cursor:pointer;background:#fff;padding:2px 18px 2px 6px;border-radius:4px;border:1px solid #e1e4e8;outline:none}
-.code-lang:focus{opacity:1;border-color:#667eea}
-.code-dots{position:absolute;top:6px;left:10px;font-size:10px;color:#999;opacity:0;letter-spacing:2px}
-.code-delete{display:none}
-.code-delete:hover{opacity:1;color:#dc2626;border-color:#fecaca;background:#fff5f5}
+.code-highlight-layer {display:none;position:absolute;z-index:1;pointer-events:none;white-space:pre;font:inherit}
+.doc pre.code-editing>.code-highlight-layer {display:block}
+.doc pre.code-editing>.code-highlight-layer,.doc pre code {font-family:var(--editor-code-font-family)}
 .todo-item{display:flex;align-items:flex-start;gap:8px;margin:4px 0;line-height:1.8}
 .todo-item .todo-hit{display:grid;place-items:center;width:2em;height:1.8em;margin:0 -.4em 0 0;cursor:pointer;user-select:none;flex:none}
 .todo-item .todo-text{flex:1;min-width:0}
 .todo-item input[type="checkbox"]{position:relative;z-index:1;user-select:none;touch-action:manipulation;font:inherit;margin:0;width:1em;height:1em;accent-color:var(--task-accent);cursor:pointer;flex-shrink:0}
-.todo-item.checked .todo-text{text-decoration:line-through;color:#aaa}
-.tex{background:#f8f8ff;padding:1px 4px;border-radius:3px;cursor:pointer;font-family:inherit}
-.tex:hover{background:#eef}
-.tex-display{display:block;text-align:center;margin:8px 0;padding:6px;background:#fafaff;border-radius:4px;cursor:pointer}
-.tex-display:hover{background:#eef}
+.todo-item.checked .todo-text {text-decoration:line-through;color:var(--muted)}
+.doc .todo-item input[type=checkbox] {
+  appearance:none;border:1.5px solid color-mix(in srgb,var(--muted) 65%,transparent);
+  border-radius:5px;background:transparent;
+}
+.doc .todo-hit:hover input[type=checkbox] {border-color:var(--accent)}
+.doc .todo-item input[type=checkbox]:checked {background:var(--cl-color,var(--accent));border-color:transparent}
+.doc .todo-item input[type=checkbox]:checked::after {
+  content:"";display:block;position:absolute;left:33%;top:11%;width:25%;height:52%;
+  border:solid var(--on-accent);border-width:0 .12em .12em 0;transform:rotate(45deg);
+}
+.doc .todo-item input:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+:is(.doc,.presenter-content) :is(.tex,.tex-display) {color:inherit;background:none;border-radius:6px;cursor:pointer}
+:is(.doc,.presenter-content) .tex {padding:0 .12em}
+:is(.doc,.presenter-content) .tex-display {display:block;text-align:center;overflow-x:auto;scrollbar-width:thin;margin:1em 0;padding:.4em 0}
+:is(.doc,.presenter-content) .tex-display .katex-display {margin:0;width:max-content;min-width:100%}
+.doc :is(.tex,.tex-display):hover {background:var(--subtle)}
 .doc .tex-editing{cursor:text;font-family:var(--editor-code-font-family);white-space:pre-wrap}
 .doc .tex-editing::before,.doc .tex-editing::after{content:'$';color:#767676}
 .doc .tex-display.tex-editing::before,.doc .tex-display.tex-editing::after{content:'$$'}
@@ -100,19 +161,25 @@ body.dark .writing-date-tooltip{color:#999}
 
 /* Independent checklists embedded in the writing surface. */
 .doc .doc-checklist {
-  margin:12px 0; padding:14px 18px 12px!important; box-sizing:border-box; max-width:100%; min-width:0;
-  border:1px solid var(--task-line); border-radius:12px; background:var(--task-paper); color:var(--task-ink);
+  margin:1em 0; padding:14px clamp(14px,2vw,20px)!important; box-sizing:border-box; max-width:100%; min-width:0;
+  border:1px solid var(--line); border-radius:10px; background:var(--page); color:var(--ink);
   --cl-color:var(--task-accent);
 }
 .doc-checklist.cl-complete {--cl-color:var(--task-green)}
 .cl-line,#checklistDialog header,#checklistDialog footer {display:flex; align-items:center; gap:10px}
-.doc .doc-checklist .cl-head {display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center;
-  gap:5px 6px; line-height:1.45; margin-bottom:8px; user-select:none}
-.cl-head strong {grid-area:1/1; font-size:1em; font-weight:600; overflow-wrap:anywhere; word-break:normal}
+/* The counter belongs to the title. The progress track spans the same width in every list. */
+:is(.doc,.presenter-content) .doc-checklist .cl-head {
+  display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto;align-items:center;
+  gap:8px 5px;line-height:1.5;margin-bottom:10px;user-select:none;
+}
+.cl-head strong {grid-area:1/1;font-size:1em;font-weight:600;overflow-wrap:anywhere;word-break:normal}
 .cl-head [data-cl=template] {grid-area:1/2}
 .cl-head [data-cl=add] {grid-area:1/3}
-.cl-head progress {grid-area:2/1/3/3; width:100%; min-width:0; height:5px; border:none; border-radius:8px; overflow:hidden; accent-color:var(--cl-color)}
-.doc .cl-head span {grid-area:2/3; text-align:center; font-size:.82em}
+.cl-head [data-cl=reset] {grid-area:1/4;display:none}
+.cl-grouped .cl-head [data-cl=reset] {display:block}
+.cl-head [data-cl=reset]:disabled {cursor:default;background:transparent}
+.cl-head progress {grid-area:2/1/3/-1;width:100%;min-width:0;height:4px;border:0;border-radius:8px;overflow:hidden;accent-color:var(--cl-color)}
+.cl-head span {grid-area:1/5;font-size:.85em;font-weight:500;padding-left:6px}
 .doc .doc-checklist .todo-item {margin:0; padding:3px 0; gap:6px; min-width:0; line-height:1.8}
 .doc .doc-checklist .todo-hit {margin-left:-.45em}
 .doc .doc-checklist .todo-text {white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere}
@@ -120,15 +187,20 @@ body.dark .writing-date-tooltip{color:#999}
 .doc .doc-checklist .cl-head button {font-size:.82em;color:var(--task-muted)}
 .doc .doc-checklist .cl-head button:hover {color:var(--cl-color)}
 .doc-checklist {container-type:inline-size}
-@container (max-width:340px){
-  .doc .doc-checklist .cl-head {grid-template-columns:minmax(0,1fr) auto auto}
+@container (max-width:420px){
+  :is(.doc,.presenter-content) .doc-checklist .cl-head {grid-template-columns:1fr auto auto auto;gap:5px}
   .cl-head strong {grid-area:1/1/2/4}
+  .cl-head span {grid-area:1/4;justify-self:end}
   .cl-head [data-cl=template] {grid-area:3/2}
   .cl-head [data-cl=add] {grid-area:3/3}
+  .cl-head [data-cl=reset] {grid-area:3/4}
+  .doc .doc-checklist .cl-head button {padding:4px}
+  .doc .doc-checklist .cl-head [data-cl] {opacity:1;pointer-events:auto}
+  .doc .doc-checklist .cl-head {margin-bottom:3px}
 }
 .cl-head progress::-webkit-progress-bar {background:var(--task-line)}
 .cl-head progress::-webkit-progress-value {background:var(--cl-color); transition:width .22s ease}
-.cl-head span {font-variant-numeric:tabular-nums; color:var(--cl-color); white-space:nowrap}
+.cl-head span {font-family:var(--editor-code-font-family);font-variant-numeric:tabular-nums; color:var(--cl-color); white-space:nowrap}
 .doc-checklist button,#checklistDialog button {
   background:transparent; color:var(--task-accent); border:0; font:inherit; font-size:13px;
   padding:5px 7px; border-radius:6px; cursor:pointer; white-space:nowrap;
@@ -139,7 +211,7 @@ body.dark .writing-date-tooltip{color:#999}
 .doc-checklist .cl-remove {opacity:0; font-size:18px; line-height:1; color:var(--task-muted)}
 .doc-checklist .todo-item:hover .cl-remove,.doc-checklist .cl-remove:focus {opacity:1}
 @media(hover:none){.doc-checklist .cl-remove {opacity:1}}
-.doc[contenteditable=false] > .doc-checklist button {display:none}
+.doc[contenteditable=false] .doc-checklist button {display:none}
 #checklistDialog {
   margin:auto; width:min(450px,94vw); max-height:85dvh; overflow:auto; padding:22px;
   border:1px solid var(--task-line); border-radius:16px; color:var(--task-ink);
@@ -160,6 +232,8 @@ body.dark .writing-date-tooltip{color:#999}
 #checklistDialog footer {justify-content:flex-end}
 #checklistDialog [role=alert]:not(:empty),#checklistDialog [data-confirm] {color:var(--task-red); margin-top:8px}
 
+#doc > :first-child {margin-block-start:0}
+
 /* Keep header geometry stable when the actions fade in. */
 @media (hover:hover) and (pointer:fine) {
   .doc .doc-checklist .cl-head button {
@@ -177,31 +251,14 @@ body.dark .writing-date-tooltip{color:#999}
   .doc .doc-checklist .cl-head button {transition:none}
 }
 
-/* Grouped checklist. Keep the action slots stable while hovering. */
-.cl-head [data-cl=reset] {display:none}
-.doc .cl-grouped .cl-head {grid-template-columns:minmax(0,1fr) auto auto auto;gap:4px 6px;margin-bottom:12px}
-.doc .cl-grouped .cl-head strong {grid-area:1/1/2/-1;color:var(--task-muted);font-size:.9em;font-weight:500}
-.doc .cl-grouped .cl-head span {grid-area:2/1;text-align:left;color:var(--task-ink);font-size:1.85em;font-weight:650;line-height:1.3}
-.cl-grouped .cl-head [data-cl=template] {grid-area:2/2}
-.cl-grouped .cl-head [data-cl=add] {grid-area:2/3}
-.doc .cl-grouped .cl-head [data-cl=reset] {display:block;grid-area:2/4;border:1px solid var(--task-line);border-radius:2em;padding:3px 12px;opacity:1;pointer-events:auto}
-.doc .cl-grouped .cl-head [data-cl=reset]:disabled {cursor:default;background:transparent}
-.cl-grouped .cl-head progress {grid-area:3/1/4/-1;margin-top:9px;height:6px}
-.doc .cl-grouped .cl-section {font-weight:650;gap:.4em;align-items:baseline;counter-increment:section}
+:is(.doc,.presenter-content) .cl-grouped .cl-section {font-weight:650;gap:.4em;align-items:baseline;counter-increment:section}
 .cl-grouped {counter-reset:section}
 .cl-section:not(.cl-numbered)::before {content:counter(section,simp-chinese-informal) "、";margin-right:-.4em;user-select:none}
 .doc .cl-grouped .todo-item + .cl-section {border-top:1px solid var(--task-line);margin-top:10px;padding-top:14px}
 .cl-section .cl-count {font-size:.88em;color:var(--task-muted);font-weight:400;font-variant-numeric:tabular-nums;user-select:none}
 .doc-checklist .cl-section.cl-empty .todo-text::before {content:"输入分组标题"}
-.cl-grouped .todo-hit input[type=checkbox] {appearance:none;border-radius:50%;border:1.4px solid color-mix(in srgb,var(--task-muted) 52%,transparent);width:1.08em;height:1.08em}
-.cl-grouped .todo-hit:hover input {border-color:var(--cl-color)}
-.cl-grouped .todo-hit input:checked {background:var(--cl-color);border-color:var(--cl-color)}
-.cl-grouped .todo-hit input:checked::after {content:"";display:block;position:absolute;left:33%;top:12%;width:26%;height:53%;border:solid var(--task-on-accent);border-width:0 .12em .12em 0;transform:rotate(45deg)}
-@container (max-width:370px){
-  .doc .cl-grouped .cl-head {grid-template-columns:minmax(0,1fr) auto auto}
-  .doc .cl-grouped .cl-head span {grid-area:2/1/3/3;font-size:1.55em}
-  .doc .cl-grouped .cl-head [data-cl=reset] {grid-area:2/3;justify-self:end}
-  .cl-grouped .cl-head [data-cl=template] {grid-area:4/2}
-  .cl-grouped .cl-head [data-cl=add] {grid-area:4/3}
+.doc .cl-grouped .todo-hit input[type=checkbox] {border-radius:50%}
+.doc .doc-checklist .cl-head button:focus-visible {outline:2px solid var(--accent)}
+@media (pointer:coarse){
+  .doc .doc-checklist .cl-remove {width:2em;height:2em}
 }
-.doc[contenteditable=false] .cl-grouped .cl-head [data-cl=reset] {display:none}

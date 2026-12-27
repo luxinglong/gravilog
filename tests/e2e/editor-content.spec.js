@@ -52,7 +52,9 @@ for(const [type,data] of [
       clipboardData.setData(type,data);
       el.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
     },[type,data]);
-    await expect(doc.locator('table th')).toHaveText(['项目','数量']);
+    await expect(doc.locator('table thead th')).toHaveText(['项目','数量']);
+    await expect(doc.locator('th').first()).toHaveCSS('font-weight','700');
+    await expect(doc.locator('td').first()).toHaveCSS('font-size','14px');
     await expect(doc.locator('table td')).toHaveText(['A|B','2']);
     await expect(doc.locator('script,[onclick]')).toHaveCount(0);
     await doc.locator('td').last().click();

@@ -52,7 +52,7 @@ async function openCanvasEditor(img) {
   if (!overlay || !mount) return;
   activeCanvasImage = img || null;
   const initialScene = img ? decodeCanvasScene(img.getAttribute('data-canvas-scene')) : null;
-  closeColorPickers();
+  closeToolbarPicker();
   hideCtxBars();
   rememberEditorSelection();
   overlay.classList.add('show');

@@ -20,7 +20,14 @@ trap 'rm -rf "$stage"' EXIT
 version=$(node -p 'require("node:fs").readFileSync("android/version.txt", "utf8").trim()')
 version_code=$(node -p 'require("node:fs").readFileSync("android/version.txt", "utf8").trim().split(".").map(Number).reduce((code, part) => code * 1000 + part, 0)')
 mkdir -p "$stage/assets" "$stage/classes" "$stage/dex" dist
-client_id=${GRAVILOG_ONEDRIVE_CLIENT_ID:-}
+# Public Microsoft application ID. A custom distribution can override it or
+# explicitly set an empty value to prompt for its own registration on device.
+# GitHub Actions expands a missing repository variable to the empty string.
+# Official builds must always include the public registration.
+if [[ ${GITHUB_REPOSITORY:-} == luxinglong/gravilog && -z ${GRAVILOG_ONEDRIVE_CLIENT_ID:-} ]]; then
+  unset GRAVILOG_ONEDRIVE_CLIENT_ID
+fi
+client_id=${GRAVILOG_ONEDRIVE_CLIENT_ID-35f77ac3-f777-4f6a-add3-003019c43ab3}
 if [[ -n "$client_id" ]]; then
   if [[ ! "$client_id" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]; then
     printf '%s\n' 'GRAVILOG_ONEDRIVE_CLIENT_ID must be a Microsoft application (client) ID.' >&2
@@ -44,6 +51,11 @@ fi
 "$build_tools/d8" --release --lib "$platform" --min-api 30 --output "$stage/dex" "$stage/classes.jar"
 (cd "$stage/dex" && zip -q "$stage/app.apk" classes.dex)
 "$build_tools/zipalign" -f 4 "$stage/app.apk" "$stage/aligned.apk"
+if [[ -n "$client_id" ]]; then
+  test "$(unzip -p "$stage/aligned.apk" assets/onedrive-client-id)" = "$client_id"
+  unzip -p "$stage/aligned.apk" assets/web/index.html | grep 'onedrive-sync.js' >/dev/null
+  unzip -tq "$stage/aligned.apk" assets/web/onedrive-picker.js assets/web/onedrive-sync.js
+fi
 if [[ ${1:-} == --unsigned ]]; then
   mv "$stage/aligned.apk" "dist/Gravilog-$version-unsigned.apk"
   exit 0

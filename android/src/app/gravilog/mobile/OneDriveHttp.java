@@ -37,8 +37,8 @@ final class OneDriveHttp {
         void require(int... allowed) throws IOException {
             for (int value : allowed) if (code == value) return;
             if (code == 401 || code == 403) throw new OneDriveHttp.Problem("OneDrive 授权已失效或权限不足，请重新连接。");
-            if (code == 429 || code >= 500) throw new OneDriveHttp.Problem("OneDrive 暂时不可用，请稍后重试。");
             if (code == 507) throw new OneDriveHttp.Problem("OneDrive 空间不足。");
+            if (code == 429 || code >= 500) throw new OneDriveHttp.Problem("OneDrive 暂时不可用，请稍后重试。");
             throw new OneDriveHttp.Problem("OneDrive 无法完成当前操作（HTTP " + code + "）。");
         }
     }

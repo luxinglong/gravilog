@@ -46,8 +46,8 @@ public final class DiaryFiles {
         throw new IOException("Folder changed");
     }
 
-    private static boolean isCloudDraft(String id, String name) {
-        return "draft.json".equals(name) && id.matches("onedrive-[a-f0-9]{64}");
+    private static boolean isCloudCache(String id, String name) {
+        return ("draft.json".equals(name) || "base.json".equals(name)) && id.matches("onedrive-[a-f0-9]{64}");
     }
 
     private String folderRecord(Uri uri, boolean verify) throws Exception {
@@ -98,7 +98,7 @@ public final class DiaryFiles {
     }
 
     private AtomicFile diaryFile(String name) throws IOException {
-        if (!name.equals("diary.json") && !name.equals("draft.json") && !name.matches("draft-(folder|onedrive)-[a-f0-9]{64}\\.json") &&
+        if (!name.equals("diary.json") && !name.equals("draft.json") && !name.matches("base-onedrive-[a-f0-9]{64}\\.json") && !name.matches("draft-(folder|onedrive)-[a-f0-9]{64}\\.json") &&
                 !name.matches("resources/[A-Za-z0-9_-]+/(preview\\.png|scene\\.excalidraw\\.json)")) {
             throw new IOException("Invalid diary path");
         }
@@ -168,8 +168,8 @@ public final class DiaryFiles {
     @JavascriptInterface
     public synchronized String readFile(String id, String name) {
         try {
-            if (isCloudDraft(id, name)) {
-                byte[] data = read("draft-" + id + ".json");
+            if (isCloudCache(id, name)) {
+                byte[] data = read((name.equals("base.json") ? "base-" : "draft-") + id + ".json");
                 return new JSONObject().put("data", data == null ? JSONObject.NULL : Base64.encodeToString(data, Base64.NO_WRAP)).toString();
             }
             Uri dir = folder(id);
@@ -188,8 +188,8 @@ public final class DiaryFiles {
         try {
             if (data.length() > LIMIT * 4L / 3 + 4) throw new IOException("Diary file is too large");
             byte[] decoded = Base64.decode(data, Base64.DEFAULT);
-            if (isCloudDraft(id, name)) {
-                write("draft-" + id + ".json", decoded);
+            if (isCloudCache(id, name)) {
+                write((name.equals("base.json") ? "base-" : "draft-") + id + ".json", decoded);
                 return "{}";
             }
             Uri dir = folder(id);
@@ -213,7 +213,7 @@ public final class DiaryFiles {
     @JavascriptInterface
     public synchronized void clearDraft(String id) {
         try {
-            if (isCloudDraft(id, "draft.json")) {
+            if (isCloudCache(id, "draft.json")) {
                 diaryFile("draft-" + id + ".json").delete();
                 return;
             }
