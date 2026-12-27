@@ -315,6 +315,7 @@ function renderActiveEditorBlock(){
   renderEditorBlock(activeEditorBlockRoot());
 }
 function renderAllContent(){
+  repairListWrappers();
   normalizeEditorTypography(doc);
   const roots=Array.from(doc.childNodes).filter(node=>node.nodeType===1);
   if(roots.length)roots.forEach(renderEditorBlock);
@@ -459,6 +460,7 @@ doc.addEventListener('input',e=>{
       return;
     }
   }
+  if(!pastingWriting && e.inputType?.startsWith('insert') && /[)）]$/.test(e.data||''))renderPendingMarkdownLink();
   const plain=e.inputType==='insertText'||e.inputType==='insertReplacementText'||isDeleteInput(e);
   scheduleActiveRender(!plain);
 });
@@ -478,6 +480,7 @@ doc.addEventListener('keydown',function(e){
     setBlocksFolded([e.target],false);
     return;
   }
+  if((e.key===' '||e.key==='Enter')&&!e.ctrlKey&&!e.altKey&&!e.metaKey)renderPendingMarkdownLink();
   if(handleChecklistKey(e))return;
   if(handleTexKeydown(e))return;
   if(handleTableNavigation(e))return;
@@ -486,8 +489,7 @@ doc.addEventListener('keydown',function(e){
   if((e.key==='Backspace'||e.key==='Delete')&&handleEmptyCodeBlockExit(e))return;
   if((e.key==='#'||e.key==='Backspace'||e.key==='Delete')&&handleHeadingMarkerKey(e))return;
   if(e.key==='Enter'&&!e.shiftKey&&handleHeadingEnter(e))return;
-  if((e.key==='Backspace'||e.key==='Delete')&&handleEmptyListExit(e))return;
-  if((e.key===' '||e.key==='Enter')&&renderPendingMarkdownLink(e))return;
+  if(['Backspace','Delete','Enter'].includes(e.key)&&handleListBoundary(e,e.key))return;
   if(e.key==='Enter'){handleMdEnter(e)}
   if(e.key==='Tab'){handleTab(e)}
 });
@@ -601,6 +603,9 @@ function selectedWritingChars(){
 }
 doc.addEventListener('beforeinput',event=>{
   if(composingStats||event.isComposing)return;
+  // Android keyboards may dispatch beforeinput without a corresponding keydown.
+  const key = {deleteContentBackward:'Backspace', deleteContentForward:'Delete', insertParagraph:'Enter'}[event.inputType];
+  if(key && handleListBoundary(event,key))return;
   replacedChars=event.inputType.startsWith('insert')?selectedWritingChars():0;
 });
 doc.addEventListener('compositionstart',()=>{
@@ -612,6 +617,7 @@ doc.addEventListener('compositionend',event=>{
   composingStats=false;
   trackDailyWriting(event);
   scheduleEditorSave();
+  if(/[)）]$/.test(event.data||''))renderPendingMarkdownLink();
   const code=getCursorCode();
   if(code)updateCodeHighlightLayer(code,plainTextFromCode(code));
   else scheduleActiveRender();
@@ -691,7 +697,7 @@ function autoRenderCheck(){
     n.deleteData(0,off);
     if(li){
       const list=li.parentElement;
-      const tail=list.cloneNode(false);
+      const tail=listTail(list);
       while(li.nextSibling)tail.append(li.nextSibling);
       list.after(item);
       if(tail.children.length)item.after(tail);
@@ -837,11 +843,6 @@ function doReplaceInline(node,start,end,text,tag){
   commitKeyboardEdit();
 }
 
-function shouldSkipMarkdownLinkNode(node){
-  const el=node.nodeType===3?node.parentElement:node;
-  return !el||!doc.contains(el)||(el.closest&&el.closest('pre,a,.tex,.tex-display'));
-}
-
 function normalizeLinkHref(raw){
   const href=(raw||'').trim();
   if(!href||/[\u0000-\u001f\u007f\s]/.test(href))return '';
@@ -852,50 +853,122 @@ function normalizeLinkHref(raw){
   return 'https://'+href;
 }
 
-function doRenderLink(node,start,end,text,href,rawHref){
-  const before=node.textContent.substring(0,start);
-  const after=node.textContent.substring(end);
-  const parent=node.parentNode;
-  if(!parent)return;
-
-  const bf=document.createTextNode(before);
-  const af=document.createTextNode(after||'\u200b');
-  const el=document.createElement('a');
-  el.textContent=text;
-  el.setAttribute('href',href);
-  el.target='_blank';
-  el.rel='noopener noreferrer';
-  el.title=rawHref||href;
-
-  parent.insertBefore(bf,node);
-  parent.insertBefore(el,node);
-  parent.insertBefore(af,node);
-  parent.removeChild(node);
-
-  const sel=window.getSelection();const range=document.createRange();
-  range.setStart(af,after?after.length:1);range.collapse(true);sel.removeAllRanges();sel.addRange(range);
-  commitKeyboardEdit();
+// Walk only adjacent inline text. Dates, formatting and IME commits can split
+// one Markdown token across several nodes, even when it looks continuous.
+function adjacentLinkText(node, forward) {
+  const inline = el => el?.matches?.('span,b,strong,em,i,u,s,del,mark,sub,sup,font') &&
+    !el.matches('.tex,.tex-display,.katex,[contenteditable="false"]');
+  const sibling = forward ? 'nextSibling' : 'previousSibling';
+  while (!node[sibling]) {
+    if (!inline(node.parentElement)) return null;
+    node = node.parentElement;
+  }
+  node = node[sibling];
+  while (inline(node)) {
+    const child = forward ? node.firstChild : node.lastChild;
+    if (!child) return null;
+    node = child;
+  }
+  return node.nodeType === Node.TEXT_NODE ? node : null;
 }
 
-function renderPendingMarkdownLink(e){
-  const sel=window.getSelection();
-  if(!sel||!sel.rangeCount||!sel.isCollapsed)return false;
-  const node=sel.anchorNode;
-  if(!node||node.nodeType!==3||shouldSkipMarkdownLinkNode(node))return false;
-  const off=sel.anchorOffset;
-  const before=node.textContent.substring(0,off);
-  const match=before.match(/(?:^|[^!])\[([^\]\n]+)\]\(([^)\s]+)\)$/);
-  if(!match)return false;
-  const href=normalizeLinkHref(match[2]);
-  if(!href)return false;
-  const start=off-match[0].length+(match[0][0]==='['?0:1);
-  e.preventDefault();
-  doRenderLink(node,start,off,match[1],href,match[2]);
-  if(e.key===' '){
-    document.execCommand('insertText',false,' ');
-  }else if(e.key==='Enter'){
-    document.execCommand('insertParagraph',false,null);
+function markdownLinkParts(text) {
+  if (!/[)）]$/.test(text)) return null;
+  // Find the matching opening parenthesis, not the first ')' in a URL.
+  let depth = 1, open = text.length - 1;
+  while (open > 0 && depth) {
+    const ch = text[--open];
+    if (ch === ')' || ch === '）') depth++;
+    if (ch === '(' || ch === '（') depth--;
   }
+  if (depth) return null;
+  const end = text[open - 1] === '\\' ? open - 2 : open - 1;
+  const bracket = {']':'[','】':'【','］':'［'}[text[end]];
+  if (!bracket) return null;
+  const start = text.lastIndexOf(bracket, end - 1);
+  if (start < 0 || /[!\\]/.test(text[start - 1] || '')) return null;
+  const label = text.slice(start + 1, end);
+  const raw = text.slice(open + 1, -1).trim();
+  if (!label.trim() || /[\r\n\]】］]/.test(label) || /[\r\n]/.test(text.slice(open))) return null;
+  const href = normalizeLinkHref(raw);
+  return href ? {start, end, raw, href} : null;
+}
+
+function renderPendingMarkdownLink(pasted = false) {
+  const selection = getSelection();
+  let node = selection.anchorNode, offset = selection.anchorOffset;
+  if (!selection.isCollapsed || !node || !editorHost().isContentEditable ||
+      !editorHost().contains(node) || composingStats) return false;
+  if (node.nodeType === Node.ELEMENT_NODE) {
+    node = node.childNodes[offset - 1];
+    while (node?.lastChild) node = node.lastChild;
+    offset = node?.length;
+  }
+  if (node?.nodeType !== Node.TEXT_NODE ||
+      node.parentElement.closest('pre,code,a,.tex,.tex-display,.katex,.doc-checklist,[contenteditable="false"]')) return false;
+  // A pasted URL can end just before an existing closing delimiter.
+  const closes = ch => ch === ')' || ch === '）';
+  if (pasted) {
+    const next = offset === node.length ? adjacentLinkText(node, true) : node;
+    const index = next === node ? offset : 0;
+    if (next && closes(next.data[index]) && !markdownLinkParts(node.data.slice(0, offset))) {
+      node = next;
+      offset = index + 1;
+    }
+  }
+  if (!closes(node.data[offset - 1])) return false;
+
+  const runs = [];
+  let text = '';
+  for (let part = node; part && text.length < 16384; part = adjacentLinkText(part, false)) {
+    const end = part === node ? offset : part.length;
+    const start = Math.max(0, end - (16384 - text.length));
+    text = part.data.slice(start, end) + text;
+    runs.push({part, start, length: end - start});
+    if (start) break;
+  }
+  const match = markdownLinkParts(text);
+  if (!match) return false;
+  runs.reverse();
+  function point(index) {
+    for (const run of runs) {
+      if (index < run.length) return [run.part, run.start + index];
+      index -= run.length;
+    }
+    return [node, offset];
+  }
+
+  const label = document.createRange();
+  // Clone through both brackets so a label wholly inside one bold or
+  // dated span keeps that wrapper even when the delimiters are outside it.
+  label.setStart(...point(match.start));
+  const [last, end] = point(match.end);
+  label.setEnd(last, end + 1);
+  const link = document.createElement('a');
+  link.setAttribute('href', match.href);
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.title = match.raw;
+  link.append(label.cloneContents());
+  const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+  const first = walker.nextNode();
+  let final = first;
+  while (walker.nextNode()) final = walker.currentNode;
+  final.deleteData(final.length - 1, 1);
+  first.deleteData(0, 1);
+
+  const source = document.createRange();
+  source.setStart(...point(match.start));
+  source.setEnd(node, offset);
+  pushUndo();
+  source.deleteContents();
+  source.insertNode(link);
+  // Keep the next keystroke out of the anchor, including at end of line.
+  const after = document.createTextNode('\u200b');
+  link.after(after);
+  selection.collapse(after, 1);
+  rememberEditorSelection();
+  commitKeyboardEdit();
   return true;
 }
 
@@ -1054,19 +1127,6 @@ function ensureEditableLine(){
   return p;
 }
 
-function unwrapListItem(li){
-  const list=li.parentNode;
-  const p=document.createElement('p');
-  if(li.dataset.taskId)p.dataset.taskId=li.dataset.taskId;
-  while(li.firstChild)p.appendChild(li.firstChild);
-  if(!p.childNodes.length)p.appendChild(document.createElement('br'));
-  list.parentNode.insertBefore(p,list);
-  li.remove();
-  if(!list.children.length)list.remove();
-  setCursorInText(p,p.textContent.length);
-  save();
-}
-
 function placeCursorInBlock(block){
   const range=document.createRange();
   range.setStart(block,0);
@@ -1075,40 +1135,145 @@ function placeCursorInBlock(block){
   sel.removeAllRanges();sel.addRange(range);
 }
 
-function exitEmptyListItem(li){
-  if(!li||li.nodeName!=='LI'||li.textContent.trim()!=='')return false;
-  const list=li.parentNode;
-  const p=document.createElement('p');
-  p.appendChild(document.createElement('br'));
-  const afterItems=[];
-  let next=li.nextSibling;
-  while(next){
-    const current=next;
-    next=next.nextSibling;
-    afterItems.push(current);
-  }
-  li.remove();
-  if(afterItems.length){
-    const rest=document.createElement(list.nodeName.toLowerCase());
-    afterItems.forEach(item=>rest.appendChild(item));
-    list.parentNode.insertBefore(rest,list.nextSibling);
-    list.parentNode.insertBefore(p,rest);
-  }else{
-    list.parentNode.insertBefore(p,list.nextSibling);
-  }
-  if(!list.children.length)list.remove();
-  placeCursorInBlock(p);
-  commitKeyboardEdit();
-  return true;
+function listTail(list) {
+  const tail = list.cloneNode(false);
+  tail.removeAttribute('id');
+  tail.removeAttribute('data-block-id');
+  return tail;
 }
 
-function handleEmptyListExit(e){
-  const blk=getCursorBlock();
-  if(blk&&blk.nodeName==='LI'&&blk.textContent.trim()===''){
-    e.preventDefault();
-    return exitEmptyListItem(blk);
+// Split every enclosing list at the exit point. The right halves follow the
+// new paragraph from innermost to outermost, in their original reading order.
+function replaceListRow(row, blocks) {
+  let node = row;
+  const output = [...blocks];
+  let remove = true;
+  while (node.parentElement?.matches('li,ul,ol')) {
+    const parent = node.parentElement;
+    const tail = parent.matches('li') ? document.createDocumentFragment() : listTail(parent);
+    while (node.nextSibling) tail.append(node.nextSibling);
+    if (tail.children.length || tail.textContent.trim()) output.push(tail);
+    if (remove) node.remove();
+    node = parent;
+    remove = !node.children.length && !node.textContent.trim();
   }
-  return false;
+  node.after(...output);
+  if (remove) node.remove();
+}
+
+function emptyListContent(node) {
+  const content = 'ul,ol,img,hr,table,pre,svg,video,audio,input,.tex,.tex-display,[contenteditable="false"],[data-task-id]';
+  return !node.matches?.(content) && !node.querySelector?.(content) && !/[^\s\u200b]/.test(node.textContent);
+}
+
+// Earlier versions could leave an empty bullet around a sublist and append
+// normal paragraphs inside it. Only lift an unlabelled, same-kind wrapper.
+function emptyListOwner(li) {
+  if (!li.matches('ul > li') || li.hasAttribute('data-task-id') ||
+      li.closest('.doc-checklist,.folded-block,pre,.katex')) return null;
+  const nested = li.querySelector(':scope > ul');
+  if (!nested?.querySelector(':scope > li')) return null;
+  for (let n = li.firstChild; n !== nested; n = n.nextSibling) {
+    if (!emptyListContent(n)) return null;
+  }
+  return nested;
+}
+
+function promoteListChildren(li, nested) {
+  const first = nested.querySelector(':scope > li');
+  li.before(...nested.childNodes);
+  const trailing = document.createDocumentFragment();
+  while (nested.nextSibling) trailing.append(nested.nextSibling);
+  if (trailing.children.length || trailing.textContent.trim()) replaceListRow(li, [trailing]);
+  else li.remove();
+  return first;
+}
+
+function repairListWrappers() {
+  // Work inside out so multiple empty levels collapse in one pass.
+  for (const nested of [...doc.querySelectorAll('ul > li > ul')].reverse()) {
+    const li = nested.parentElement;
+    if (li && emptyListOwner(li) === nested) promoteListChildren(li, nested);
+  }
+  // Browser-generated legacy lists could also contain paragraphs directly.
+  for (const p of doc.querySelectorAll(':is(ul,ol) > p')) {
+    if (p.parentElement?.matches('ul,ol')) replaceListRow(p, [p]);
+  }
+}
+
+function unwrapListItem(li) {
+  pushUndo();
+  const blocks = [];
+  let paragraph;
+  for (const child of [...li.childNodes]) {
+    if (child.matches?.('p,div,h1,h2,h3,h4,h5,h6,blockquote,ul,ol,table,pre,hr')) {
+      blocks.push(child);
+      paragraph = null;
+    } else {
+      if (!paragraph) {
+        paragraph = document.createElement('p');
+        blocks.push(paragraph);
+      }
+      paragraph.append(child);
+    }
+  }
+  if (!blocks.length || blocks[0].matches('ul,ol')) blocks.unshift(document.createElement('p'));
+  const first = blocks[0];
+  if (first.matches('p,div') && emptyListContent(first)) first.replaceChildren(document.createElement('br'));
+  if (li.dataset.taskId) first.dataset.taskId = li.dataset.taskId;
+  replaceListRow(li, blocks);
+  finishListEdit(first);
+}
+
+function finishListEdit(block) {
+  placeCursorInBlock(block);
+  rememberEditorSelection();
+  commitKeyboardEdit();
+}
+
+function handleListBoundary(event, key) {
+  if (event.defaultPrevented || !event.cancelable || !editorHost().isContentEditable ||
+      event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false;
+  const range = editorClipboardRange();
+  if (!range?.collapsed) return false;
+  const el = rangeElement(range.startContainer);
+  const li = el?.closest('li');
+  if (!li?.parentElement?.matches('ul,ol') || !li.isContentEditable ||
+      el.closest('pre,table,.doc-checklist,.todo-item,.tex-editing')) return false;
+
+  // Ordinary typing and deletion within a line stay native.
+  if (range.startContainer.nodeType === Node.TEXT_NODE && range.startOffset &&
+      /[^\s\u200b]/.test(range.startContainer.data.slice(0, range.startOffset))) return false;
+  const back = key === 'Backspace';
+  const atStart = key !== 'Enter' && atFoldBlockEdge(li, range.startContainer, range.startOffset, true);
+  const nested = atStart && emptyListOwner(li);
+  if (nested) {
+    event.preventDefault();
+    pushUndo();
+    finishListEdit(promoteListChildren(li, nested));
+    return true;
+  }
+  // A paragraph after a named sublist may be intentional. Lift it only
+  // when the writer explicitly backspaces at the paragraph boundary.
+  const paragraph = el.closest('p,div');
+  if (back && paragraph?.parentElement === li && paragraph.previousElementSibling?.matches('ul,ol') &&
+      atFoldBlockEdge(paragraph, range.startContainer, range.startOffset, true)) {
+    event.preventDefault();
+    pushUndo();
+    replaceListRow(paragraph, [paragraph]);
+    finishListEdit(paragraph);
+    return true;
+  }
+  if (!(back && atStart) && !emptyListContent(li)) return false;
+  event.preventDefault();
+  const list = li.parentElement;
+  if (back && list.parentElement.matches('li,ul,ol')) {
+    const siblings = [...list.children];
+    const following = siblings.slice(siblings.indexOf(li) + 1);
+    outdentListItems(list, [li], following);
+    finishListEdit(li);
+  } else unwrapListItem(li);
+  return true;
 }
 
 function insertList(kind,opts){
@@ -1275,12 +1440,6 @@ function handleMdEnter(e){
   }
 
   const blk=getCursorBlock();if(!blk)return;
-  // Empty list item → exit list
-  if(blk.nodeName==='LI'&&blk.textContent.trim()===''){
-    e.preventDefault();
-    exitEmptyListItem(blk);
-    return;
-  }
   // Continue todo
   if(blk.classList&&blk.classList.contains('todo-item')){
     e.preventDefault();
@@ -1377,11 +1536,8 @@ function outdentListItems(list, items, following) {
   owner.after(...items);
   if (following.length) {
     // Keep later siblings after the moved items in reading order.
-    const tail = list.firstElementChild === following[0] ? list : list.cloneNode(false);
-    if (tail !== list) {
-      tail.removeAttribute('id');
-      tail.append(...following);
-    }
+    const tail = list.firstElementChild === following[0] ? list : listTail(list);
+    if (tail !== list) tail.append(...following);
     items.at(-1).append(tail);
   } else if (!list.firstElementChild) {
     list.remove();

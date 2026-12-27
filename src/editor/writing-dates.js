@@ -76,6 +76,7 @@ function insertDatedPaste(text) {
     pastingWriting = false;
   }
   recordWrittenText(text);
+  if(text)renderPendingMarkdownLink(true);
 }
 
 doc.addEventListener('compositionstart', () => { composingWriting = true; });
