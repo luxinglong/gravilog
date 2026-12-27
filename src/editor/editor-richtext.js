@@ -313,14 +313,12 @@ function renderEditorBlock(root){
 function renderActiveEditorBlock(){
   if(getCursorCode())return;
   renderEditorBlock(activeEditorBlockRoot());
-  queueGravityUI();
 }
 function renderAllContent(){
   normalizeEditorTypography(doc);
   const roots=Array.from(doc.childNodes).filter(node=>node.nodeType===1);
   if(roots.length)roots.forEach(renderEditorBlock);
   else renderEditorBlock(doc);
-  queueGravityUI();
 }
 function foldBlockFromNode(node){
   return node?.parentNode===doc&&node.nodeType===Node.TEXT_NODE?node:editorBlockRootFromNode(node);

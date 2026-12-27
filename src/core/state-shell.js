@@ -96,7 +96,6 @@ loadDiaryDocument(localStorage.getItem(STORAGE_KEY));
 doc.setAttribute('contenteditable','false');
 document.body.classList.add('mounting');
 const docWrap=document.getElementById('docWrap');
-let gravityRaf=0,gravityMotion=0,gravityDir=1,gravityLast=0,gravityVelocity=0,gravityScrollRaf=0,gravityScrollLast=0;
 // Removing the font shorthand also discards intentional bold and italic emphasis.
 const TYPOGRAPHY_STYLE_PROPS=['font-family','font-size','font-size-adjust','line-height'];
 const INDENT_STYLE_PROPS=['margin-left','padding-left','text-indent'];
@@ -142,36 +141,10 @@ function insertPlainEditorText(text){
   normalizeEditorTypography(doc);
 }
 normalizeEditorTypography(doc);
-function clamp01(n){return Math.max(0,Math.min(1,n))}
 function removeDateRailArtifacts(){
   document.querySelectorAll('.date-rail,.date-rail-label').forEach(el=>el.remove());
 }
-function setGravityVars(){
-  const pulse=gravityMotion;
-  docWrap.style.setProperty('--gravity-motion',gravityMotion.toFixed(3));
-  docWrap.style.setProperty('--gravity-flow',(gravityDir*pulse).toFixed(3));
-  docWrap.style.setProperty('--gravity-pulse',pulse.toFixed(3));
-}
-function updateGravityUI(){
-  gravityRaf=0;
-  const max=Math.max(1,doc.scrollHeight-doc.clientHeight);
-  const depth=clamp01(doc.scrollTop/max);
-  docWrap.style.setProperty('--gravity-depth',depth.toFixed(4));
-  setGravityVars();
-}
-function queueGravityUI(){
-  if(!gravityRaf)gravityRaf=requestAnimationFrame(updateGravityUI);
-}
-function decayGravityMotion(now){
-  if(!gravityLast)gravityLast=now;
-  const dt=Math.min(48,now-gravityLast);
-  gravityLast=now;
-  gravityMotion*=Math.pow(.82,dt/16);
-  if(gravityMotion<.015)gravityMotion=0;
-  setGravityVars();
-  if(gravityMotion>0)requestAnimationFrame(decayGravityMotion);
-  else gravityLast=0;
-}
+let gravityVelocity=0,gravityScrollRaf=0,gravityScrollLast=0;
 function runGravityScroll(now){
   if(!gravityScrollLast)gravityScrollLast=now;
   const dt=Math.min(48,now-gravityScrollLast);
@@ -186,33 +159,30 @@ function runGravityScroll(now){
     gravityScrollLast=0;
   }
 }
-const macGravity=navigator.platform.startsWith('Mac') && navigator.maxTouchPoints<2
+// Chromium already applies Windows wheel settings and precision touchpad
+// momentum. A non-passive listener here would block compositor scrolling.
+const windowsScrolling=!!window.gravilogWindows||navigator.platform.startsWith('Win');
+const macGravity=!windowsScrolling && navigator.platform.startsWith('Mac') && navigator.maxTouchPoints<2
   ? createMacGravity(doc) : null;
 function handleEditorWheel(e){
-  // Preserve native sideways scrolling for wide tables, formulas and code.
-  if(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
+  if(e.defaultPrevented||e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
   if(macGravity)return macGravity.wheel(e);
-  if(e.ctrlKey)return;
+  if(e.ctrlKey||e.metaKey||!e.deltaY)return;
+  if(windowsScrolling){
+    // Only forward gestures over the paper margins, outside the scrollport.
+    if(doc.contains(e.target))return;
+    const unit=e.deltaMode===1?16:e.deltaMode===2?doc.clientHeight:1;
+    doc.scrollBy({top:e.deltaY*unit,behavior:'instant'});
+    return;
+  }
   e.preventDefault();
   const abs=Math.min(1200,Math.abs(e.deltaY));
-  const sign=e.deltaY>=0?1:-1;
-  const normalized=abs/120;
-  const nonlinear=abs*.22+Math.pow(normalized,2.35)*115;
-  const impulse=clamp01(nonlinear/620);
-  if(impulse<=0)return;
-  gravityDir=sign;
-  gravityVelocity+=sign*nonlinear*.18;
-  gravityVelocity=Math.max(-170,Math.min(170,gravityVelocity));
-  gravityMotion=clamp01(gravityMotion+impulse*1.25);
-  setGravityVars();
-  if(!gravityLast)requestAnimationFrame(decayGravityMotion);
+  const nonlinear=abs*.22+Math.pow(abs/120,2.35)*115;
+  gravityVelocity=Math.max(-170,Math.min(170,gravityVelocity+Math.sign(e.deltaY)*nonlinear*.18));
   if(!gravityScrollRaf)gravityScrollRaf=requestAnimationFrame(runGravityScroll);
 }
-docWrap.addEventListener('wheel',handleEditorWheel,{passive:false});
-doc.addEventListener('scroll',queueGravityUI,{passive:true});
-window.addEventListener('resize',queueGravityUI);
+docWrap.addEventListener('wheel',handleEditorWheel,{passive:windowsScrolling});
 removeDateRailArtifacts();
-queueGravityUI();
 
 // ===== Undo / Redo =====
 // Snapshots retain shared blocks, never a second joined copy of the document.

@@ -1,6 +1,5 @@
 /* Keep the scrolling surface clear of fixed tools, even when the caret scrolls into view. */
 .doc-wrap {
-  --gravity-depth:0;--gravity-motion:0;--gravity-flow:0;--gravity-pulse:0;
   flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;position:relative;
   padding:66px clamp(20px,5vw,88px) 0;
   background:radial-gradient(circle,var(--paper-dot) .55px,transparent 1px) center top / 24px 24px var(--page);
