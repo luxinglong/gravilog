@@ -21,10 +21,16 @@ function decodeCanvasScene(value) {
   }
 }
 
+function diagramLabel(scene) {
+  if (scene?.type === 'mermaid') return 'Mermaid 图表';
+  if (scene?.type === 'svg') return 'SVG 图形';
+  return '';
+}
+
 let loadingCanvas = false;
 async function openCanvasEditor(img) {
   const scene = img && decodeCanvasScene(img.dataset.canvasScene);
-  if (scene?.type === 'mermaid') return openMermaidEditor(img, scene);
+  if (diagramLabel(scene)) return openMermaidEditor(img, scene);
   if (loadingCanvas) return;
   if (!window.GravilogExcalidraw?.open) {
     loadingCanvas = true;
@@ -78,7 +84,7 @@ function closeCanvasEditor() {
 }
 
 function canvasImageHTML(id, preview, scene) {
-  return '<img src="' + escAttr(preview) + '" class="canvas-image align-center" data-canvas-id="' + escAttr(id) + '" data-canvas-scene="' + escAttr(encodeCanvasScene(scene)) + '" alt="Excalidraw canvas">';
+  return '<img src="' + escAttr(preview) + '" class="canvas-image align-center" data-canvas-id="' + escAttr(id) + '" data-canvas-scene="' + escAttr(encodeCanvasScene(scene)) + '" alt="' + (diagramLabel(scene) || 'Excalidraw canvas') + '">';
 }
 
 function createCanvasImage(id, preview, scene) {
@@ -88,7 +94,7 @@ function createCanvasImage(id, preview, scene) {
   img.setAttribute('data-canvas-id', id);
   img.setAttribute('data-canvas-scene', encodeCanvasScene(scene));
   img.setAttribute('draggable', 'true');
-  img.alt = scene?.type === 'mermaid' ? 'Mermaid 图表' : 'Excalidraw canvas';
+  img.alt = diagramLabel(scene) || 'Excalidraw canvas';
   return img;
 }
 
@@ -96,7 +102,7 @@ function hydrateCanvasImage(img) {
   if (!img || !img.getAttribute || !img.getAttribute('data-canvas-id')) return img;
   img.classList.add('canvas-image');
   img.setAttribute('draggable', 'true');
-  if (!img.getAttribute('alt')) img.setAttribute('alt', 'Excalidraw canvas');
+  if (!img.getAttribute('alt')) img.setAttribute('alt', diagramLabel(decodeCanvasScene(img.dataset.canvasScene)) || 'Excalidraw canvas');
   return img;
 }
 
@@ -149,7 +155,7 @@ function canvasImageFromPayload(payload) {
   img.className = payload.className || 'canvas-image align-center';
   img.classList.add('canvas-image');
   if (payload.style) img.setAttribute('style', payload.style);
-  img.alt = payload.alt || 'Excalidraw canvas';
+  img.alt = payload.alt || img.alt;
   return hydrateCanvasImage(img);
 }
 
@@ -184,7 +190,7 @@ function handleCanvasCopy(e) {
   const json = JSON.stringify(payload);
   e.clipboardData.setData('application/x-gravilog-canvas', json);
   e.clipboardData.setData('text/html', img.outerHTML);
-  e.clipboardData.setData('text/plain', '[Gravilog Excalidraw Canvas]');
+  e.clipboardData.setData('text/plain', '[Gravilog ' + (diagramLabel(payload.scene) || 'Excalidraw Canvas') + ']');
 }
 
 function handleCanvasPaste(e) {
@@ -280,7 +286,7 @@ function saveCanvasResult(result) {
     activeCanvasImage.setAttribute('data-canvas-id', id);
     activeCanvasImage.setAttribute('data-canvas-scene', encodeCanvasScene(result.scene));
     activeCanvasImage.setAttribute('draggable', 'true');
-    activeCanvasImage.alt = result.scene.type === 'mermaid' ? 'Mermaid 图表' : 'Excalidraw canvas';
+    activeCanvasImage.alt = diagramLabel(result.scene) || 'Excalidraw canvas';
     activeCanvasImage.classList.add('canvas-image');
     selImg = activeCanvasImage;
     pushUndo();

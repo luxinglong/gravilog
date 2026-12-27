@@ -6,19 +6,62 @@ const openMermaidEditor = (() => {
     frame = get('Preview');
   const nodePanel = get('Node'),
     status = get('Status');
-  const sample = `flowchart LR
+  const samples = {
+    mermaid: `flowchart LR
     A[提出想法] --> B{是否可行？}
     B -->|是| C[开始实施]
     B -->|否| D[调整方案]
     D --> B
-    style C fill:#dcfce7,stroke:#22a765,color:#14532d`;
+    style C fill:#dcfce7,stroke:#22a765,color:#14532d`,
+    svg: `<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 480 280">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#a5c9ed"/>
+      <stop offset="1" stop-color="#ffead4"/>
+    </linearGradient>
+  </defs>
+  <rect width="480" height="280" fill="url(#sky)"/>
+  <circle cx="328" cy="98" r="48" fill="#fff5cf"/>
+  <path fill="#778eb4"
+        d="M0 170L120 74 248 174 380 114 480 170V280H0Z"/>
+  <path fill="#3e597d"
+        d="M0 130Q208 264 480 154V280H0Z"/>
+  <path fill="#1c3450"
+        d="M0 236Q140 168 480 244V280H0Z"/>
+</svg>`,
+  };
   let token = 0,
     timer,
+    loadTimer,
     ready,
     result,
     selected,
     original;
 
+  let format, drafts;
+  function showFormat(next) {
+    format = next;
+    selected = null;
+    nodePanel.hidden = true;
+    preset.hidden = format === 'svg';
+    get('Import').hidden = format !== 'svg';
+    for (const button of get('Formats').children) {
+      button.setAttribute('aria-pressed', String(button.dataset.format === format));
+    }
+    const name = format === 'svg' ? 'SVG' : 'Mermaid';
+    get('Label').textContent = name + ' 源码';
+    frame.title = name + ' 实时预览';
+    source.value = drafts[format];
+    source.scrollTop = 0;
+    schedule(0);
+  }
+  get('Formats').addEventListener('click', (event) => {
+    const next = event.target.closest('button')?.dataset.format;
+    if (!next || next === format) return;
+    drafts[format] = source.value;
+    showFormat(next);
+  });
   const palette = document.createElement('div');
   palette.className = 'mm-palette';
   palette.setAttribute('role', 'group');
@@ -70,6 +113,7 @@ const openMermaidEditor = (() => {
           frame.contentWindow.postMessage(
             {
               token,
+              format,
               source: source.value,
               size: Number(preset.value),
               selected,
@@ -80,6 +124,10 @@ const openMermaidEditor = (() => {
       );
   }
   function hint() {
+    if (format === 'svg') {
+      message('SVG · ' + result.width + ' × ' + result.height + ' px');
+      return;
+    }
     message(result.flow ? '点击或右键选择流程图节点，调整颜色和字号。' : '预览已更新');
   }
   function styleLine() {
@@ -91,6 +139,7 @@ const openMermaidEditor = (() => {
     if (!dialog.open || event.source !== frame.contentWindow) return;
     const data = event.data;
     if (data?.ready) {
+      clearTimeout(loadTimer);
       ready = true;
       schedule(0);
       return;
@@ -107,7 +156,7 @@ const openMermaidEditor = (() => {
       if (!selected) hint();
       return;
     }
-    if (!result || !('node' in data)) return;
+    if (format !== 'mermaid' || !result || !('node' in data)) return;
     selected = data.node;
     nodePanel.hidden = !selected;
     if (!selected) {
@@ -150,13 +199,37 @@ const openMermaidEditor = (() => {
     selected = null;
     schedule();
   };
+  get('Import').onclick = () => get('File').click();
+  get('File').onchange = async (event) => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file || format !== 'svg') return;
+    if (file.size > 2_000_000) return message('文件超过 2 MB，请先简化图形。', true);
+    const revision = ++token;
+    clearTimeout(timer);
+    enable(false);
+    message('正在读取 SVG…');
+    try {
+      const text = await file.text();
+      if (revision !== token || !dialog.open) return;
+      source.value = text;
+      source.scrollTop = 0;
+      schedule(0);
+    } catch {
+      if (revision === token) {
+        enable(!!result);
+        message('无法读取 SVG 文件，请重新选择。', true);
+      }
+    }
+  };
   preset.onchange = () => schedule(0);
   get('Close').onclick = () => dialog.close();
   dialog.onclose = () => {
     clearTimeout(timer);
+    clearTimeout(loadTimer);
     token++;
     frame.removeAttribute('src');
-    result = original = selected = null;
+    drafts = result = original = selected = null;
     editorHost().focus();
   };
   dialog.addEventListener('keydown', (e) => e.stopPropagation());
@@ -164,7 +237,7 @@ const openMermaidEditor = (() => {
   function download(url, ext) {
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'Mermaid.' + ext;
+    a.download = (format === 'svg' ? 'Gravilog.' : 'Mermaid.') + ext;
     a.click();
   }
   function svgUrl() {
@@ -190,15 +263,19 @@ const openMermaidEditor = (() => {
       canvas.width = Math.ceil(current.width * scale);
       canvas.height = Math.ceil(current.height * scale);
       const ctx = canvas.getContext('2d');
-      ctx.fillStyle = 'white';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (format === 'mermaid') {
+        ctx.fillStyle = 'white';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
       const preview = canvas.toDataURL('image/png');
       if (exporting) return download(preview, 'png');
       if (!editorHost().isContentEditable || (original && !doc.contains(original))) throw Error('原文已切换，请重新打开图表。');
       activeCanvasImage = original;
       dialog.close();
-      saveCanvasResult({ preview, scene: { type: 'mermaid', source: source.value, size: Number(preset.value) } });
+      const scene = { type: format, source: source.value };
+      if (format === 'mermaid') scene.size = Number(preset.value);
+      saveCanvasResult({ preview, scene });
     } catch (error) {
       message('生成图片失败。' + error.message, true);
     } finally {
@@ -221,13 +298,15 @@ const openMermaidEditor = (() => {
     original = img;
     selected = null;
     ready = false;
-    source.value = scene?.source ?? sample;
+    drafts = { ...samples };
+    const initial = scene?.type === 'svg' ? 'svg' : 'mermaid';
+    drafts[initial] = scene?.source ?? drafts[initial];
+    showFormat(initial);
     preset.value = String(scene?.size || 16);
     get('Save').textContent = img ? '保存修改' : '插入正文';
     dialog.showModal();
-    schedule();
     frame.src = './src/canvas/mermaid/preview.html';
-    timer = setTimeout(() => {
+    loadTimer = setTimeout(() => {
       if (!ready) message('预览加载失败，请关闭后重试。', true);
     }, 10000);
   };

@@ -59,3 +59,124 @@ test('rejects invalid source, exports a sequence diagram and cancels without ins
   await page.click('#mmClose');
   await expect(page.locator('#doc img[data-canvas-id]')).toHaveCount(0);
 });
+
+const drawing = '<svg viewBox="0 0 160 80"><circle cx="80" cy="40" r="25" fill="#ea5840"/></svg>';
+const format = (page, name) => page.locator('#mmFormats').getByRole('button', { name, exact: true });
+
+test('one toolbar entry switches formats, keeps drafts and saves the current format only', async ({ page }) => {
+  await expect(page.locator('#fbar [data-action="open-mermaid"]')).toHaveCount(1);
+  await page.fill('#mmSource', 'flowchart LR\n A-->B');
+  await page.selectOption('#mmPreset', '28');
+  await format(page, 'SVG').click();
+  await expect(page.locator('#mmPreset')).toBeHidden();
+  await expect(page.locator('#mmImport')).toBeVisible();
+  await page.fill('#mmSource', drawing);
+  await expect(page.locator('#mmSave')).toBeDisabled();
+  await expect(page.locator('#mmStatus')).toContainText('160 × 80');
+  await expect(page.frameLocator('#mmPreview').locator('main img')).toBeVisible();
+  await format(page, 'Mermaid').click();
+  await expect(page.locator('#mmSource')).toHaveValue('flowchart LR\n A-->B');
+  await expect(page.locator('#mmPreset')).toHaveValue('28');
+  await expect(page.locator('#mmImport')).toBeHidden();
+  await format(page, 'SVG').click();
+  await expect(page.locator('#mmSource')).toHaveValue(drawing);
+  await page.click('#mmSave');
+  const img = page.locator('#doc img[data-canvas-id]');
+  await expect(img).toHaveAttribute('alt', 'SVG 图形');
+  await expect(img).toHaveAttribute('src', /^data:image\/png/);
+  const id = await img.getAttribute('data-canvas-id');
+  await page.evaluate(() => {
+    const { blocks, assets } = snapshotToBlocksAndAssets(doc.innerHTML, Date.now());
+    doc.innerHTML = blocks.map((block) => blockToHTML(block, assets)).join('');
+  });
+  await img.dblclick();
+  await expect(format(page, 'SVG')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#mmSource')).toHaveValue(drawing);
+  await expect(page.locator('#mmSave')).toHaveText('保存修改');
+  await page.fill('#mmSource', drawing.replace('#ea5840', '#111111'));
+  await page.click('#mmSave');
+  await expect(page.locator('#mermaidEditor')).toBeHidden();
+  await expect(img).toHaveAttribute('data-canvas-id', id);
+  expect(await img.evaluate((el) => decodeCanvasScene(el.dataset.canvasScene))).toEqual({
+    type: 'svg',
+    source: drawing.replace('#ea5840', '#111111'),
+  });
+  await img.dblclick();
+  await format(page, 'Mermaid').click();
+  await page.click('#mmSave');
+  await expect(page.locator('#mermaidEditor')).toBeHidden();
+  await expect(img).toHaveAttribute('data-canvas-id', id);
+  await expect(img).toHaveAttribute('alt', 'Mermaid 图表');
+});
+
+test('imports a local SVG and exports a vector drawing and a transparent PNG', async ({ page }) => {
+  await format(page, 'SVG').click();
+  const content =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="144px" height="72"><defs><linearGradient id="sky"><stop stop-color="#123456"/></linearGradient></defs><rect x="30" y="20" width="84" height="32" fill="url(#sky)"/></svg>';
+  const chooser = page.waitForEvent('filechooser');
+  await page.click('#mmImport');
+  await (await chooser).setFiles({ name: 'test.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(content) });
+  await expect(page.locator('#mmStatus')).toContainText('144 × 72');
+  await expect(page.locator('#mmSource')).toHaveValue(content);
+  const svg = page.waitForEvent('download');
+  await page.click('#mmSvg');
+  expect(await fs.readFile(await (await svg).path(), 'utf8')).toContain('url(#sky)');
+  const png = page.waitForEvent('download');
+  await page.click('#mmPng');
+  const bytes = await fs.readFile(await (await png).path());
+  expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([3840, 1920]);
+  await page.click('#mmSave');
+  const pixels = await page.locator('#doc img[data-canvas-id]').evaluate(async (img) => {
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    return [ctx.getImageData(0, 0, 1, 1).data[3], ...ctx.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data];
+  });
+  expect(pixels).toEqual([0, 18, 52, 86, 255]);
+});
+
+test('invalid or active SVG cannot be inserted or exported and a correction recovers the preview', async ({ page }) => {
+  await format(page, 'SVG').click();
+  for (const source of [
+    '<svg><g></svg>',
+    '<html/>',
+    '<svg viewBox="0 0 0 12"/>',
+    '<svg onload="void 0"/>',
+    '<svg><script/></svg>',
+    '<svg><foreignObject/></svg>',
+    '<svg><use href="https://example.invalid/file.svg#id"/></svg>',
+    '<svg><style>@import "bad.css";</style></svg>',
+  ]) {
+    await page.fill('#mmSource', source);
+    await expect(page.locator('#mmStatus')).toHaveClass('error');
+    for (const id of ['Save', 'Svg', 'Png']) await expect(page.locator('#mm' + id)).toBeDisabled();
+    await expect(page.frameLocator('#mmPreview').locator('main > *')).toHaveCount(0);
+  }
+  await page.fill('#mmSource', drawing);
+  await expect(page.locator('#mmSave')).toBeEnabled();
+  await page.click('#mmClose');
+  await expect(page.locator('#doc img[data-canvas-id]')).toHaveCount(0);
+});
+
+test('narrow and unfolded layouts keep the selector, source and preview accessible', async ({ page }) => {
+  await page.evaluate(() => document.body.classList.add('android-app'));
+  await format(page, 'SVG').click();
+  await expect(page.locator('#mmSave')).toBeEnabled();
+  for (const width of [390, 760, 860]) {
+    await page.setViewportSize({ width, height: 780 });
+    const metrics = await page.locator('#mermaidEditor').evaluate((dialog) => {
+      const box = (id) => dialog.querySelector(id).getBoundingClientRect();
+      return [
+        dialog.scrollWidth <= dialog.clientWidth + 1,
+        box('#mmSource').height > 100,
+        box('#mmPreview').height > 100,
+        box('#mmSave').right <= dialog.getBoundingClientRect().right,
+        box('#mmFormats').right <= dialog.getBoundingClientRect().right,
+      ];
+    });
+    expect(metrics).toEqual([true, true, true, true, true]);
+  }
+});
