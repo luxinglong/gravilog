@@ -21,10 +21,16 @@ function decodeCanvasScene(value) {
   }
 }
 
+const diagramFormats = Object.freeze({
+  mermaid: { name: 'Mermaid', label: 'Mermaid 图表', accept: '.mmd,.mermaid' },
+  svg: { name: 'SVG', label: 'SVG 图形', accept: 'image/svg+xml,.svg' },
+  markmap: { name: 'Markmap', label: 'Markmap 思维导图', accept: '.md,.markdown,.txt' },
+  d2: { name: 'D2', label: 'D2 架构图', accept: '.d2,.txt' },
+  'vega-lite': { name: 'Vega-Lite', label: 'Vega-Lite 数据图', accept: '.json,.vl.json' },
+});
+
 function diagramLabel(scene) {
-  if (scene?.type === 'mermaid') return 'Mermaid 图表';
-  if (scene?.type === 'svg') return 'SVG 图形';
-  return '';
+  return Object.hasOwn(diagramFormats, scene?.type) ? diagramFormats[scene.type].label : '';
 }
 
 let loadingCanvas = false;

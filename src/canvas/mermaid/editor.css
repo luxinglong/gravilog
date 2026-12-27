@@ -44,7 +44,7 @@ body.dark #mermaidEditor {
   border-radius: 10px;
   margin-right: auto;
 }
-#mmFormats button {
+#mermaidEditor #mmFormats button {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -52,7 +52,7 @@ body.dark #mermaidEditor {
   border-color: transparent;
   font-weight: 600;
 }
-#mmFormats button[aria-pressed="true"] {
+#mermaidEditor #mmFormats button[aria-pressed="true"] {
   background: var(--accent);
   color: var(--on-accent);
 }
@@ -209,9 +209,20 @@ body.dark #mermaidEditor {
   font-weight: 700;
 }
 
-@media (max-width: 480px) {
+#mmFormats button { white-space: nowrap; }
+#mermaidEditor #mmPreset { height: 28px; padding-inline: 6px; }
+#mermaidEditor .mm-code { min-width: 0; }
+#mmSource { overflow-wrap: anywhere; }
+@media (max-width: 920px) {
+  #mmFormats svg { display: none; }
+  #mermaidEditor #mmFormats button { padding-inline: 8px; }
+  #mermaidEditor header { gap: 6px; justify-content: flex-end; }
+}
+@media (max-width: 740px) {
   #mmFormats { flex: 1 0 100%; }
-  #mmFormats button { flex: 1; justify-content: center; }
-  #mermaidEditor header { justify-content: flex-end; }
-  #mmPreset { margin-right: auto; }
+  #mermaidEditor #mmFormats button { flex: 1; justify-content: center; }
+}
+@media (max-width: 480px) {
+  #mmFormats { gap: 1px; padding: 2px; }
+  #mermaidEditor #mmFormats button { padding-inline: 2px; font-size: 12px; }
 }

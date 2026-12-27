@@ -3,7 +3,7 @@
   <meta charset="utf-8" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'"
+    content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data:; base-uri 'none'"
   />
   <style>
     body {
@@ -37,5 +37,6 @@
   </style>
   <main></main>
   <script src="mermaid.min.js"></script>
+  <script src="formats.js"></script>
   <script src="preview.js"></script>
 </html>

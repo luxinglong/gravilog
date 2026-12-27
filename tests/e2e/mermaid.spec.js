@@ -180,3 +180,83 @@ test('narrow and unfolded layouts keep the selector, source and preview accessib
     expect(metrics).toEqual([true, true, true, true, true]);
   }
 });
+
+for (const [type, name, label] of [
+  ['markmap', 'Markmap', '质检系统交付'],
+  ['d2', 'D2', '缺陷识别服务'],
+  ['vega-lite', 'Vega-Lite', '质检系统交付工期对比'],
+]) {
+  test(name + ' renders offline, exports and reopens the original source', async ({ page }) => {
+    await page.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (route) => route.abort());
+    await format(page, name).click();
+    await expect(page.locator('#mmSave')).toBeEnabled({ timeout: 10000 });
+    const source = await page.inputValue('#mmSource');
+    expect(source).toContain(label);
+    const svg = page.waitForEvent('download');
+    await page.click('#mmSvg');
+    const output = await fs.readFile(await (await svg).path(), 'utf8');
+    expect(output).toContain(label);
+    expect(output).not.toMatch(/<script|<foreignObject/i);
+    const png = page.waitForEvent('download');
+    await page.click('#mmPng');
+    const bytes = await fs.readFile(await (await png).path());
+    expect(Math.max(bytes.readUInt32BE(16), bytes.readUInt32BE(20))).toBe(3840);
+    await page.click('#mmSave');
+    const img = page.locator('#doc img[data-canvas-id]');
+    await expect(img).toHaveAttribute('src', /^data:image\/png/);
+    await page.evaluate(() => {
+      const { blocks, assets } = snapshotToBlocksAndAssets(doc.innerHTML, Date.now());
+      doc.innerHTML = blocks.map((block) => blockToHTML(block, assets)).join('');
+    });
+    await img.dblclick();
+    await expect(format(page, name)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#mmSource')).toHaveValue(source);
+    await page.fill('#mmSource', source.replaceAll(label, '测试项目'));
+    await format(page, 'Mermaid').click();
+    await format(page, name).click();
+    await page.click('#mmSave');
+    await expect(page.locator('#mermaidEditor')).toBeHidden();
+    expect(await img.evaluate((el) => decodeCanvasScene(el.dataset.canvasScene))).toMatchObject({
+      type,
+      source: source.replaceAll(label, '测试项目'),
+    });
+  });
+}
+
+test('Markdown outlines have collapsible branches and are rendered as plain text', async ({ page }) => {
+  await format(page, 'Markmap').click();
+  const frame = page.frameLocator('#mmPreview');
+  const branch = frame.getByRole('button', { name: '销售' });
+  const item = frame.getByText('确认产线范围');
+  await expect(item).toBeVisible();
+  await branch.locator('circle').click();
+  await expect(item).toHaveCount(0);
+  await expect(frame.getByText('验证漏检率')).toBeVisible();
+  await branch.press('Enter');
+  await expect(item).toBeVisible();
+  await page
+    .locator('#mmFile')
+    .setInputFiles({
+      name: 'test.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from('# 项目\n- **交付**\n- <script>alert(1)</script>'),
+    });
+  await expect(frame.getByText('交付', { exact: true })).toBeVisible();
+  await expect(frame.locator('main script')).toHaveCount(0);
+});
+
+test('invalid D2 and external Vega-Lite data cannot be saved and corrected drafts recover', async ({ page }) => {
+  for (const [name, input] of [
+    ['D2', '项目: {'],
+    ['Vega-Lite', '{"mark":"bar","data":{"url":"https://invalid.example/data.json"}}'],
+  ]) {
+    await format(page, name).click();
+    const source = await page.inputValue('#mmSource');
+    await page.fill('#mmSource', input);
+    await expect(page.locator('#mmStatus')).toHaveClass('error');
+    await expect(page.locator('#mmSave')).toBeDisabled();
+    await expect(page.locator('#mmSvg')).toBeDisabled();
+    await page.fill('#mmSource', source);
+    await expect(page.locator('#mmSave')).toBeEnabled();
+  }
+});

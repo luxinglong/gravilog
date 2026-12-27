@@ -30,6 +30,53 @@ const openMermaidEditor = (() => {
   <path fill="#1c3450"
         d="M0 236Q140 168 480 244V280H0Z"/>
 </svg>`,
+    markmap: `# 质检系统交付
+## 销售
+- 确认产线范围
+- 敲定交付日期
+## 行业
+- 定义缺陷类型
+- 制定验收标准
+## 产品
+- 设计复核界面
+- 确认报表字段
+## 算法
+- 标注缺陷样本
+- 验证漏检率
+## 技术支持
+- 接入现场相机
+- 培训质检人员`,
+    d2: `direction: down
+产线相机 -> 缺陷识别服务: 产品照片
+生产系统 -> 缺陷识别服务: 产品型号
+缺陷识别服务 -> 放行通道: 合格
+缺陷识别服务 -> 人工复核台: 可疑
+缺陷识别服务 -> 质检记录库: 全部结果
+质检记录库.shape: cylinder`,
+    'vega-lite': `{
+  "title": "质检系统交付工期对比",
+  "width": 340,
+  "height": 240,
+  "data": {
+    "values": [
+      {"环节":"需求确认", "计划":3, "实际":3},
+      {"环节":"样本标注", "计划":5, "实际":8},
+      {"环节":"模型验证", "计划":4, "实际":5},
+      {"环节":"现场部署", "计划":3, "实际":2},
+      {"环节":"客户验收", "计划":2, "实际":2}
+    ]
+  },
+  "transform": [
+    {"fold":["计划","实际"], "as":["类型","天数"]}
+  ],
+  "mark": "bar",
+  "encoding": {
+    "y": {"field":"环节", "type":"nominal", "sort":null},
+    "yOffset": {"field":"类型", "sort":["计划","实际"]},
+    "x": {"field":"天数", "type":"quantitative"},
+    "color": {"field":"类型", "sort":["计划","实际"]}
+  }
+}`,
   };
   let token = 0,
     timer,
@@ -44,13 +91,15 @@ const openMermaidEditor = (() => {
     format = next;
     selected = null;
     nodePanel.hidden = true;
-    preset.hidden = format === 'svg';
-    get('Import').hidden = format !== 'svg';
+    const { name, accept } = diagramFormats[format];
+    preset.hidden = format !== 'mermaid';
+    get('Import').hidden = format === 'mermaid';
+    get('Import').textContent = '打开 ' + (format === 'markmap' ? 'Markdown' : format === 'vega-lite' ? 'JSON' : name) + ' 文件';
+    get('File').accept = accept;
     for (const button of get('Formats').children) {
       button.setAttribute('aria-pressed', String(button.dataset.format === format));
     }
-    const name = format === 'svg' ? 'SVG' : 'Mermaid';
-    get('Label').textContent = name + ' 源码';
+    get('Label').textContent = format === 'markmap' ? 'Markdown 大纲' : name + (format === 'vega-lite' ? ' JSON' : ' 源码');
     frame.title = name + ' 实时预览';
     source.value = drafts[format];
     source.scrollTop = 0;
@@ -124,8 +173,9 @@ const openMermaidEditor = (() => {
       );
   }
   function hint() {
-    if (format === 'svg') {
-      message('SVG · ' + result.width + ' × ' + result.height + ' px');
+    if (format !== 'mermaid') {
+      const detail = format === 'markmap' ? '点击分支可折叠或展开' : format === 'vega-lite' ? '使用内嵌数据' : diagramFormats[format].label;
+      message(detail + ' · ' + result.width + ' × ' + result.height + ' px');
       return;
     }
     message(result.flow ? '点击或右键选择流程图节点，调整颜色和字号。' : '预览已更新');
@@ -203,12 +253,12 @@ const openMermaidEditor = (() => {
   get('File').onchange = async (event) => {
     const file = event.target.files[0];
     event.target.value = '';
-    if (!file || format !== 'svg') return;
+    if (!file || format === 'mermaid') return;
     if (file.size > 2_000_000) return message('文件超过 2 MB，请先简化图形。', true);
     const revision = ++token;
     clearTimeout(timer);
     enable(false);
-    message('正在读取 SVG…');
+    message('正在读取文件…');
     try {
       const text = await file.text();
       if (revision !== token || !dialog.open) return;
@@ -218,7 +268,7 @@ const openMermaidEditor = (() => {
     } catch {
       if (revision === token) {
         enable(!!result);
-        message('无法读取 SVG 文件，请重新选择。', true);
+        message('无法读取文件，请重新选择。', true);
       }
     }
   };
@@ -237,7 +287,7 @@ const openMermaidEditor = (() => {
   function download(url, ext) {
     const a = document.createElement('a');
     a.href = url;
-    a.download = (format === 'svg' ? 'Gravilog.' : 'Mermaid.') + ext;
+    a.download = (format === 'svg' ? 'Gravilog.' : diagramFormats[format].name + '.') + ext;
     a.click();
   }
   function svgUrl() {
@@ -263,7 +313,7 @@ const openMermaidEditor = (() => {
       canvas.width = Math.ceil(current.width * scale);
       canvas.height = Math.ceil(current.height * scale);
       const ctx = canvas.getContext('2d');
-      if (format === 'mermaid') {
+      if (format !== 'svg') {
         ctx.fillStyle = 'white';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
@@ -299,7 +349,7 @@ const openMermaidEditor = (() => {
     selected = null;
     ready = false;
     drafts = { ...samples };
-    const initial = scene?.type === 'svg' ? 'svg' : 'mermaid';
+    const initial = diagramLabel(scene) ? scene.type : 'mermaid';
     drafts[initial] = scene?.source ?? drafts[initial];
     showFormat(initial);
     preset.value = String(scene?.size || 16);

@@ -13,14 +13,20 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "package:mac": "node scripts/package-macos.mjs",
-    "package:android": "bash scripts/package-android.sh"
+    "package:android": "bash scripts/package-android.sh",
+    "build:diagrams": "node scripts/build-diagrams.mjs"
   },
   "devDependencies": {
+    "@d2lang/d2": "0.5.1",
     "@electron/packager": "20.3.1",
     "@highlightjs/cdn-assets": "11.9.0",
     "@playwright/test": "^1.44.0",
     "katex": "0.16.10",
+    "markmap-lib": "0.18.13",
     "prettier": "^3.3.0",
+    "vega": "6.4.5",
+    "vega-interpreter": "2.3.5",
+    "vega-lite": "6.5.0",
     "vitest": "^1.6.0"
   },
   "dependencies": {

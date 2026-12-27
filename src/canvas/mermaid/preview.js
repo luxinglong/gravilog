@@ -124,6 +124,14 @@ async function render({ source, size, token, selected, format }) {
   stage.replaceChildren();
   try {
     if (format === 'svg') return await previewSvg(source);
+    if (format !== 'mermaid') {
+      if (!source.trim()) throw Error('请输入图表源码。');
+      if (source.length > 2_000_000) throw Error('源码超过 2 MB，请先简化图表。');
+      if (format === 'markmap') return await renderMarkmap(source);
+      if (format === 'd2') return await previewSvg(await renderD2(source));
+      if (format === 'vega-lite') return await previewSvg(await renderVegaLite(source));
+      throw Error('不支持此图表格式。');
+    }
     if (!window.mermaid) throw Error('本地 Mermaid 组件加载失败。');
     if (!source.trim()) throw Error('请输入 Mermaid 源码。');
     mermaid.initialize({
