@@ -48,7 +48,11 @@ async function serveApp(request) {
   try {
     const response = await net.fetch(pathToFileURL(file).href);
     const headers = new Headers(response.headers);
-    headers.set('Content-Security-Policy', contentSecurityPolicy);
+    // Only the sandboxed preview needs WebAssembly for the bundled D2 worker.
+    const policy = pathname === '/src/canvas/mermaid/preview.html'
+      ? contentSecurityPolicy.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
+      : contentSecurityPolicy;
+    headers.set('Content-Security-Policy', policy);
     return new Response(response.body, { status: response.status, headers });
   } catch {
     return new Response(null, { status: 404 });

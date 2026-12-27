@@ -56,6 +56,9 @@ if [[ -n "$client_id" ]]; then
   unzip -p "$stage/aligned.apk" assets/web/index.html | grep 'onedrive-sync.js' >/dev/null
   unzip -tq "$stage/aligned.apk" assets/web/onedrive-picker.js assets/web/onedrive-sync.js
 fi
+for file in src/canvas/mermaid/*.{css,html,js} src/canvas/mermaid/engines/*.min.js; do
+  unzip -p "$stage/aligned.apk" "assets/web/$file" | cmp - "$file"
+done
 if [[ ${1:-} == --unsigned ]]; then
   mv "$stage/aligned.apk" "dist/Gravilog-$version-unsigned.apk"
   exit 0

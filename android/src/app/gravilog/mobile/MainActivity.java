@@ -106,8 +106,12 @@ public final class MainActivity extends Activity {
                     if (path.endsWith(".js")) mime = "text/javascript";
                     if (path.endsWith(".woff2")) mime = "font/woff2";
                     if (path.endsWith(".svg")) mime = "image/svg+xml";
+                    // Only the sandboxed preview needs WebAssembly for the bundled D2 worker.
+                    String policy = MERMAID_PREVIEW.equals(uri.toString())
+                            ? CSP.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
+                            : CSP;
                     return new WebResourceResponse(mime == null ? "application/octet-stream" : mime, "UTF-8",
-                            200, "OK", Map.of("Content-Security-Policy", CSP, "X-Content-Type-Options", "nosniff"),
+                            200, "OK", Map.of("Content-Security-Policy", policy, "X-Content-Type-Options", "nosniff"),
                             getAssets().open("web/" + path.substring("/app/".length())));
                 } catch (IOException error) {
                     return unavailable();

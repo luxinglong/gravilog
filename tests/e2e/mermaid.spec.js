@@ -234,13 +234,11 @@ test('Markdown outlines have collapsible branches and are rendered as plain text
   await expect(frame.getByText('验证漏检率')).toBeVisible();
   await branch.press('Enter');
   await expect(item).toBeVisible();
-  await page
-    .locator('#mmFile')
-    .setInputFiles({
-      name: 'test.md',
-      mimeType: 'text/markdown',
-      buffer: Buffer.from('# 项目\n- **交付**\n- <script>alert(1)</script>'),
-    });
+  await page.locator('#mmFile').setInputFiles({
+    name: 'test.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('# 项目\n- **交付**\n- <script>alert(1)</script>'),
+  });
   await expect(frame.getByText('交付', { exact: true })).toBeVisible();
   await expect(frame.locator('main script')).toHaveCount(0);
 });
@@ -259,4 +257,24 @@ test('invalid D2 and external Vega-Lite data cannot be saved and corrected draft
     await page.fill('#mmSource', source);
     await expect(page.locator('#mmSave')).toBeEnabled();
   }
+});
+
+test('D2 runs under the additional desktop and WebView preview policy', async ({ page }) => {
+  await page.click('#mmClose');
+  await page.route('**/src/canvas/mermaid/preview.html', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: {
+        ...response.headers(),
+        'content-security-policy':
+          "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'",
+      },
+    });
+  });
+  await page.click('[data-action="open-mermaid"]');
+  await format(page, 'D2').click();
+  await expect(page.locator('#mmSave')).toBeEnabled({ timeout: 10000 });
+  await expect(page.locator('#mmStatus')).toContainText('D2 架构图');
+  await expect(page.frameLocator('#mmPreview').locator('main img')).toBeVisible();
 });

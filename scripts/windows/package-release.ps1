@@ -23,3 +23,8 @@ if ((Get-Content "$app/package.json" -Raw | ConvertFrom-Json).version -ne $versi
 foreach ($file in 'src/editor/checklist.js','src/editor/editor-richtext.js','src/editor/math-editing.js','src/core/state-shell.js','src/storage/diary-encoder.js','src/storage/native-sync.js','src/storage/file-store.js','src/storage/storage-sync.js','src/storage/local-store.js','src/storage/schema.js','src/ui/events.js') {
   if ((Get-FileHash $file).Hash -ne (Get-FileHash "$app/web/$file").Hash) { throw $file }
 }
+
+foreach ($file in Get-ChildItem -LiteralPath 'src/canvas/mermaid' -Recurse -File) {
+  $relative = [IO.Path]::GetRelativePath((Get-Location).Path, $file.FullName)
+  if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash (Join-Path "$app/web" $relative)).Hash) { throw $relative }
+}
