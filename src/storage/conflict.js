@@ -4,14 +4,15 @@ function snapshotTime(snapshot){
 }
 
 function snapshotHasContent(snapshot){
-  return !!(snapshot&&(snapshot.doc||'').trim()||(snapshot&&snapshot.dates&&snapshot.dates.length)||Object.keys(normalizeTodos(snapshot&&snapshot.todos)).length);
+  return !!(snapshot && (normalizeProfile(snapshot.profile) || (snapshot.doc || '').trim() ||
+    snapshot.dates?.length || Object.keys(normalizeTodos(snapshot.todos)).length));
 }
 
 function snapshotsDiffer(a,b){
   if(!a&&!b)return false;
   if(!a||!b)return true;
   const left=normalizeSnapshot(a),right=normalizeSnapshot(b);
-  return left.doc!==right.doc||JSON.stringify(left.dates)!==JSON.stringify(right.dates)||JSON.stringify(left.stats)!==JSON.stringify(right.stats)||JSON.stringify(left.todos)!==JSON.stringify(right.todos);
+  return left.doc!==right.doc||JSON.stringify(left.profile)!==JSON.stringify(right.profile)||JSON.stringify(left.dates)!==JSON.stringify(right.dates)||JSON.stringify(left.stats)!==JSON.stringify(right.stats)||JSON.stringify(left.todos)!==JSON.stringify(right.todos);
 }
 
 function snapshotChangedSinceBaseline(snapshot,baseline){

@@ -229,7 +229,7 @@ test('uses one icon per color tool and keeps the selection when applying colors'
       return [style.width, style.height, style.strokeWidth];
     }));
   const toolButtons = toolbar.locator('button:visible');
-  await expect(toolButtons).toHaveCount(15);
+  await expect(toolButtons).toHaveCount(16);
   for (const button of await toolButtons.all()) await expect(button.locator('svg:visible')).toHaveCount(1);
   expect(styles.every(([width, height, stroke]) => width === '18px' && height === '18px' && stroke === styles[0][2])).toBe(true);
 
@@ -746,43 +746,44 @@ test('adjusts levels in older lists while preserving the order of later notes', 
   await expect(moved.locator('strong')).toHaveText('调整这条');
 });
 
-test('moves through table cells with tab and arrow keys', async ({ page }) => {
+test('edits within a cell and uses Tab in row order without cycling', async ({ page }) => {
   await page.goto('/index.html');
-  await page.waitForFunction(() => window.handleTableNavigation && window.placeCursorInTableCell && window.getCursorTd);
-
-  const result = await page.evaluate(() => {
-    const editor = document.getElementById('doc');
-    editor.setAttribute('contenteditable', 'true');
-    editor.innerHTML =
-      '<table><tbody><tr><td>A1</td><td>A2</td><td>A3</td></tr><tr><td>B1</td><td>B2</td><td>B3</td></tr></tbody></table>';
-    const press = (key, shiftKey = false) => {
-      editor.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
-      return window.getCursorTd().textContent;
-    };
-
-    window.placeCursorInTableCell(editor.querySelector('td'));
-    return {
-      start: window.getCursorTd().textContent,
-      tab: press('Tab'),
-      right: press('ArrowRight'),
-      down: press('ArrowDown'),
-      left: press('ArrowLeft'),
-      up: press('ArrowUp'),
-      shiftTab: press('Tab', true),
-      wrapBack: press('Tab', true),
-    };
+  await page.evaluate(() => {
+    unlockEditor();
+    doc.innerHTML = '<p>前文</p><table><thead><tr><th>第一列</th><th>第二列</th></tr></thead>' +
+      '<tbody><tr><td>正文内容</td><td><br></td></tr></tbody></table><p>后文</p>';
+    placeCursorInTableCell(doc.querySelector('td'));
   });
-
-  expect(result).toEqual({
-    start: 'A1',
-    tab: 'A2',
-    right: 'A3',
-    down: 'B3',
-    left: 'B2',
-    up: 'A2',
-    shiftTab: 'A1',
-    wrapBack: 'B3',
+  const position = () => page.evaluate(() => {
+    const sel = getSelection();
+    const block = rangeElement(sel.focusNode).closest('td,th,p');
+    return [block.textContent, sel.focusOffset, sel.toString()];
   });
+  await page.keyboard.press('ArrowRight');
+  expect(await position()).toEqual(['正文内容', 1, '']);
+  await page.keyboard.press('Shift+ArrowRight');
+  expect(await position()).toEqual(['正文内容', 2, '文']);
+  await page.keyboard.insertText('字');
+  await expect(page.locator('td').first()).toHaveText('正字内容');
+  await page.keyboard.press('Tab');
+  expect((await position())[0]).toBe('');
+  await page.keyboard.press('Tab');
+  expect((await position())[0]).toBe('后文');
+  await page.evaluate(() => placeCursorInTableCell(doc.querySelector('td')));
+  for (const label of ['第二列', '第一列', '前文']) {
+    await page.keyboard.press('Shift+Tab');
+    expect((await position())[0]).toBe(label);
+  }
+  await page.evaluate(() => {
+    doc.innerHTML = '<table><tr><td>首格</td><td>末格</td></tr></table>';
+    placeCursorInTableCell(doc.querySelector('td'));
+  });
+  await page.keyboard.press('Shift+Tab');
+  expect((await position())[0]).toBe('首格');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  expect((await position())[0]).toBe('末格');
+  await expect(page.locator('#doc')).toBeFocused();
 });
 
 test('offers table tools in the desktop menu and from the browser toolbar', async ({ page }) => {

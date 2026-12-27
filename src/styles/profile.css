@@ -32,8 +32,6 @@ body.dark {
   --writing-3:#81649c;
   --writing-4:#ad8cc8;
 }
-body.android-app { --profile-bottom:60px; }
-body.android-app.phone-reading { --profile-bottom:12px; }
 .profile-dock,.profile-settings { color:var(--profile-ink);font:14px/1.5 var(--editor-font-family); }
 .profile-dock { position:fixed;inset-inline-start:var(--profile-left);bottom:var(--profile-bottom);z-index:120; }
 .mounting .profile-dock { z-index:910; }

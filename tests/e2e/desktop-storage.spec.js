@@ -287,3 +287,29 @@ test('an unavailable background encoder falls back to a complete directory save'
   expect(await page.evaluate(() => writes.at(-1))).toContain('保留');
   expect(await page.evaluate(() => getLastSyncedSnapshot().fingerprint === snapshotSyncFingerprint(getLocalSnapshot()))).toBe(true);
 });
+
+test('profile-only changes survive a desktop write and refresh without editing diary text', async ({ page }) => {
+  await openDesktop(page);
+  await page.evaluate(() => openProfileSettings());
+  await page.locator('#profileUsername').fill('春天');
+  await page.locator('#profileNameForm button').click();
+  await page.waitForFunction(() => !fileWritePending && disk.profile?.username === '春天');
+  expect(await page.evaluate(() => [disk.stats.editDates, disk.blocks[0].html])).toEqual([[], '<p>start</p>']);
+  await page.locator('#profileAvatarFile').setInputFiles({
+    name:'avatar.png',mimeType:'image/png',
+    buffer: await page.locator('#profileSettings .profile-face').screenshot(),
+  });
+  await page.waitForFunction(() => !!disk.profile.avatar && !fileWritePending);
+  await page.locator('.profile-settings-close').click();
+  await page.evaluate(() => {
+    disk.profile.username = '夏天';
+    disk.profile.usernameAt++;
+    revision++;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(page.locator('#profileName')).toHaveText('夏天');
+  await page.evaluate(() => openProfileSettings());
+  await page.locator('#profileAvatarRemove').click();
+  await page.waitForFunction(() => !fileWritePending && disk.profile.avatar === '');
+  expect(await page.evaluate(() => [disk.profile.username, disk.blocks[0].html, mountConflict])).toEqual(['夏天','<p>start</p>',null]);
+});

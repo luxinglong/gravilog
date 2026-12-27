@@ -199,6 +199,7 @@ async function confirmMergedConflict(){
       dates:mergeDates(mountConflict.local,mountConflict.remote),
       stats:mergeStats(mountConflict.local,mountConflict.remote),
       todos,
+      profile:mergeProfiles(mountConflict.local.profile,mountConflict.remote.profile),
       savedAt:new Date().toISOString()
     };
     if(!await applyMountedSnapshot(snapshot,true))return false;
@@ -222,6 +223,7 @@ function displayMountedSnapshot(snapshot){
   pendingWritingChars.clear();
   try{localStorage.removeItem(CONFLICT_BACKUP_KEY)}catch(e){}
   snapshot=trySaveLocalSnapshot(snapshot);
+  diaryProfile.apply(snapshot.profile);
   loadDiaryDocument(snapshot.doc);
   resetWritingBaseline();
   renderAllContent();
@@ -606,9 +608,11 @@ async function restoreCalendarFromCloud(report){
       dates:mergeDates(getLocalSnapshot(),remote),
       stats:getStats(),
       todos:remoteTodos,
+      profile:mergeProfiles(diaryProfile.current(),remote.profile),
       savedAt:new Date().toISOString()
     };
     trySaveLocalSnapshot(snapshot);
+    diaryProfile.apply(snapshot.profile);
     latestFileSnapshot=snapshot;
     renderCal();
     queueFileWrite(snapshot);
@@ -832,7 +836,7 @@ async function writeToHandle(snapshot,{retrySave=true}={}){
     return false;
   }
 }
-function exportFile(){const d=snapshotToV2({doc:editorSnapshotHTML(),dates:getDates(),stats:getStats(),todos:getTodos(),savedAt:new Date().toISOString()});const b=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='diary_'+todayStr()+'.json';a.click();URL.revokeObjectURL(a.href)}
+function exportFile(){const d=snapshotToV2({doc:editorSnapshotHTML(),dates:getDates(),stats:getStats(),todos:getTodos(),profile:diaryProfile.current(),savedAt:new Date().toISOString()});const b=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='diary_'+todayStr()+'.json';a.click();URL.revokeObjectURL(a.href)}
 function importFile(){document.getElementById('importPicker').click()}
 function handleImport(e){
   const f=e.target.files[0];if(!f)return;
@@ -848,6 +852,7 @@ function handleImport(e){
       loadDiaryDocument(snapshot.doc);
       resetWritingBaseline();
       trySaveLocalSnapshot(snapshot);
+      diaryProfile.apply(snapshot.profile);
       renderAllContent();
       resetUndoHistory();
       renderCal();

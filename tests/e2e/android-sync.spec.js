@@ -4,7 +4,7 @@ const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 
-test.use({ viewport: { width: 360, height: 760 }, isMobile: true, hasTouch: true });
+test.use({ viewport: { width: 840, height: 900 }, isMobile: true, hasTouch: true });
 const origin = 'https://appassets.androidplatform.net/app/';
 let stage;
 test.beforeAll(() => {
@@ -321,4 +321,34 @@ test('a large OneDrive transfer assembles binary chunks and rejects an interrupt
     try { await desktopDiarySync.read(directoryHandle.id, 'diary.json'); }
     catch (error) { return [result.revision, Array.from(result.data), error.message]; }
   })).toEqual(['R', [0, 1, 255, 2, 3], 'OneDrive 文件读取中断，请重新打开。']);
+});
+
+test('OneDrive applies incoming desktop profile and preserves independent offline changes', async ({page}) => {
+  await page.evaluate(async () => {
+    const profile = {username:'电脑',usernameAt:10,avatar:'',avatarAt:11};
+    sessionStorage.cloud = btoa(unescape(encodeURIComponent(JSON.stringify({doc:'<p>甲</p><p>乙</p>',profile}))));
+    sessionStorage.rev = '2';
+    await gravilogCheckFolder(true);
+  });
+  await expect(page.locator('#profileName')).toHaveText('电脑');
+  await page.evaluate(() => {
+    sessionStorage.offline = '1';
+    openProfileSettings();
+  });
+  await page.locator('#profileUsername').fill('手机');
+  await page.locator('#profileNameForm button').click();
+  await expect(page.locator('#phoneSave')).toContainText('待同步');
+  await page.reload();
+  await expect(page.locator('#profileName')).toHaveText('手机');
+  await page.evaluate(() => {
+    const profile = {username:'电脑',usernameAt:10,avatar:'data:image/png;base64,AAAA',avatarAt:13};
+    sessionStorage.cloud = btoa(unescape(encodeURIComponent(JSON.stringify({doc:'<p>甲</p><p>乙</p>',profile}))));
+    sessionStorage.rev = '3';
+    sessionStorage.removeItem('offline');
+    dispatchEvent(new Event('online'));
+  });
+  await page.waitForFunction(() => localFile('draft.json')?.profile?.avatarAt === 13);
+  await page.evaluate(() => gravilogCheckFolder(true));
+  await expect(page.locator('#phoneSave')).toContainText('已同步');
+  expect(await page.evaluate(() => localFile('cloud').profile)).toMatchObject({ username:'手机',avatarAt:13 });
 });

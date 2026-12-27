@@ -152,7 +152,8 @@
     if (next?.matches('button')) next.focus({ preventScroll: true });
   });
 
-  const menuItems = () => Array.from(menu.querySelectorAll(':scope > button:not(:disabled)'));
+  const menuItems = () => Array.from(menu.querySelectorAll(':scope > button:not(:disabled)'))
+    .filter(button => button.getClientRects().length);
 
   trigger.addEventListener('mousedown', event => {
     if (event.button === 0 && document.activeElement === editorHost()) event.preventDefault();
@@ -194,23 +195,96 @@
   });
   settings.querySelector('.profile-settings-close').addEventListener('click', () => settings.close());
 
-  try {
-    username = (localStorage.getItem(nameKey) ?? localStorage.getItem(legacyNameKey))?.trim() || defaultName;
-    renderAvatar(localStorage.getItem(avatarKey) ?? localStorage.getItem(legacyAvatarKey));
-  } catch {
-    renderAvatar(null);
+  function legacyProfile() {
+    return normalizeProfile({
+      username: localStorage.getItem(nameKey) ?? localStorage.getItem(legacyNameKey),
+      avatar: localStorage.getItem(avatarKey) ?? localStorage.getItem(legacyAvatarKey),
+    });
   }
-  renderUsername();
+
+  let profile;
+  function applyProfile(value) {
+    profile = normalizeProfile(value);
+    username = profile?.username || defaultName;
+    renderUsername();
+    renderAvatar(profile?.avatar);
+    avatarMessage.textContent = '';
+    find('profileNameMessage').textContent = '';
+  }
+  let fallback;
+  try { fallback = legacyProfile(); } catch { /* Local settings may be unavailable. */ }
+  applyProfile(getLocalSnapshot().profile || fallback);
+  window.diaryProfile = {
+    current: () => profile,
+    apply: value => applyProfile(value ?? fallback),
+  };
+
+  // Only adopt a new native revision here if *all* diary data except the
+  // profile is unchanged. Never grant a stale editor permission to overwrite it.
+  let refreshing = false;
+  async function refreshProfile() {
+    const handle = directoryHandle;
+    const version = editVersion;
+    const revision = handle?.revision;
+    const clean = () => handle === directoryHandle && revision === handle?.revision && version === editVersion && syncReady &&
+      !composingStats && !fileWritePending && !hasPendingSync() && !settings.open && !mountConflict;
+    if (refreshing || android || !handle?.nativeSync || !clean()) return;
+    refreshing = true;
+    try {
+      const candidate = nativeSyncDirectory(handle);
+      const file = await candidate.getFileHandle('diary.json');
+      if (candidate.revision === handle.revision || !clean()) return;
+      const raw = JSON.parse(await (await file.getFile()).text());
+      if (!normalizeProfile(raw?.profile) ||
+          !(raw.version === SNAPSHOT_VERSION_V2 ? Array.isArray(raw.blocks) : typeof raw.doc === 'string')) return;
+      const hydrated = await hydrateDirectorySnapshotAssets(raw, candidate, true);
+      const remote = migrateSnapshot(hydrated, { sanitizeHTML: normalizeEditorHTML });
+      if (!clean()) return;
+      const local = getLocalSnapshot();
+      if (snapshotsDiffer(local, { ...remote, profile: local.profile })) return;
+      directoryHandle = candidate;
+      trySaveLocalSnapshot(remote);
+      rememberSyncedSnapshot(remote);
+      applyProfile(remote.profile);
+    } catch (error) {
+      console.warn('暂时无法刷新个人资料', error);
+    } finally {
+      refreshing = false;
+    }
+  }
+  if (desktopDirectoryAPI && !android) window.addEventListener('focus', refreshProfile);
+
+  function updateProfile(field, value) {
+    const stamp = field + 'At';
+    const next = normalizeProfile({ ...profile, [field]: value,
+      [stamp]: Math.max(Date.now(), (profile?.[stamp] || 0) + 1) });
+    if (!syncReady) {
+      if (mountConflict || directoryHandle || fileHandle) throw new Error('日记尚未就绪');
+      // The settings dialog is also available before the first diary is connected.
+      localStorage.setItem(field === 'avatar' ? avatarKey : nameKey, value);
+      fallback = next;
+    } else {
+      // Preserve the exact saved body, writing dates and counters on profile-only edits.
+      flushEditorDraft();
+      const snapshot = { ...getLocalSnapshot(), profile: next, savedAt: new Date().toISOString() };
+      editVersion++;
+      trySaveLocalSnapshot(snapshot);
+      setPendingSync(true);
+      queueFileWrite(snapshot);
+    }
+    profile = next;
+    username = next.username || defaultName;
+    if (field === 'avatar') renderAvatar(next.avatar);
+    else renderUsername();
+  }
 
   find('profileNameForm').addEventListener('submit', event => {
     event.preventDefault();
     const message = find('profileNameMessage');
     try {
       const next = usernameInput.value.trim().slice(0, 24);
-      localStorage.setItem(nameKey, next);
-      username = next || defaultName;
-      renderUsername();
-      message.textContent = '用户名已保存。';
+      updateProfile('username', next);
+      message.textContent = syncReady ? '用户名已更新。' : '用户名已保存在本机。';
     } catch {
       message.textContent = '用户名无法保存，请重试。';
     }
@@ -219,16 +293,15 @@
   avatarChoose.addEventListener('click', () => avatarFile.click());
   avatarRemove.addEventListener('click', () => {
     try {
-      localStorage.removeItem(legacyAvatarKey);
-      localStorage.removeItem(avatarKey);
-      renderAvatar(null);
+      updateProfile('avatar', '');
       avatarChoose.focus();
       avatarMessage.textContent = '已移除头像。';
     } catch {
-      avatarMessage.textContent = '无法移除本机头像，请重试。';
+      avatarMessage.textContent = '无法移除头像，请重试。';
     }
   });
   avatarFile.addEventListener('change', async () => {
+    const link = directoryHandle || fileHandle;
     const file = avatarFile.files[0];
     avatarFile.value = '';
     if (!file) return;
@@ -249,9 +322,9 @@
         image.close();
       }
       const data = canvas.toDataURL('image/png');
-      localStorage.setItem(avatarKey, data);
-      renderAvatar(data);
-      avatarMessage.textContent = '头像已保存在本机。';
+      if (link !== (directoryHandle || fileHandle)) throw new Error('日记已切换');
+      updateProfile('avatar', data);
+      avatarMessage.textContent = syncReady ? '头像已更新。' : '头像已保存在本机。';
     } catch (error) {
       console.error('Unable to save avatar', error);
       avatarMessage.textContent = '图片无法打开或保存，请换一张重试。';

@@ -33,7 +33,8 @@ await cp(path.join(root, 'node_modules/@excalidraw/excalidraw/dist/prod/fonts'),
 await cp(path.join(root, 'android/EXCALIDRAW-LICENSE'), path.join(destination, 'vendor/excalidraw/LICENSE'));
 
 const header = `<header class="phone-header">
-  <div class="phone-heading">重力日记<span class="phone-save" id="phoneSave" role="status">正在打开日记</span></div>
+  <div class="phone-heading"><strong>Gravilog</strong><span class="phone-feed">只读</span><span class="phone-save" id="phoneSave" role="status">正在打开日记</span></div>
+  <button type="button" id="phoneCalendar" data-action="toggle-calendar" aria-label="日历" aria-controls="calendarPanel" aria-expanded="false"><svg aria-hidden="true"><use href="#i-calendar"></use></svg></button>
   <button type="button" id="phoneReadingMode" aria-controls="doc">仅阅览</button>
 </header>`;
 html = html

@@ -33,6 +33,7 @@
 </head>
 <body>
 <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.4"/><path d="m15.4 15.4 4.5 4.5"/></symbol>
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="m8.25 5.75-3.5 3.5 3.5 3.5m-3-3.5h8.5a4.5 4.5 0 0 1 0 9h-4"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15.75 5.75 3.5 3.5-3.5 3.5m3-3.5h-8.5a4.5 4.5 0 0 0 0 9h4"/></symbol>
   <symbol id="i-bold" viewBox="0 0 24 24"><path stroke-width="2.2" d="M8 4.7h4.4a3.5 3.5 0 0 1 0 7H8m0-7v14.6h4.9a3.8 3.8 0 0 0 0-7.6"/></symbol>
@@ -136,6 +137,7 @@
   </header>
   <section aria-labelledby="profileDetailsTitle">
     <h3 id="profileDetailsTitle">个人资料</h3>
+    <p>连接日记后，头像和用户名会随日记同步，也会包含在导出的备份中。</p>
     <div class="profile-setting-row">
       <span class="profile-face" aria-hidden="true"><img alt="" hidden><span>G</span></span>
       <div class="profile-setting-actions">
@@ -321,12 +323,22 @@
     <button type="button" data-action="open-canvas" aria-label="Excalidraw" data-help="打开画布，绘图后插入日记。"><svg aria-hidden="true"><use href="#i-canvas"></use></svg></button>
   </div>
   <div class="fbar-group" role="group" aria-label="显示">
+    <button type="button" id="diarySearchButton" aria-label="搜索日记" aria-keyshortcuts="Control+f Meta+f" aria-haspopup="dialog" data-help="搜索历史正文，按 Ctrl 或 ⌘ + F 打开。"><svg aria-hidden="true"><use href="#i-search"></use></svg></button>
     <button type="button" data-action="present-selection" aria-label="全屏展示选中内容" data-help="以全屏方式查看选中的文字和图片。" id="presentBtn" disabled><svg aria-hidden="true"><use href="#i-present"></use></svg></button>
   </div>
 </div>
 
 <div class="toolbar-tooltip" id="toolbarTooltip" role="tooltip" hidden><div class="toolbar-tooltip-name"></div><div class="toolbar-tooltip-help"></div></div>
 
+<dialog id="diarySearch" aria-label="搜索日记">
+  <header>
+    <svg aria-hidden="true"><use href="#i-search"></use></svg>
+    <input type="search" aria-label="搜索日记正文" placeholder="搜索日记正文" maxlength="128" autocomplete="off" autofocus>
+    <button type="button" aria-label="关闭搜索">×</button>
+  </header>
+  <p role="status"></p>
+  <div class="search-results"></div>
+</dialog>
 <dialog id="checklistDialog" aria-labelledby="checklistHeading">
   <header><h2 id="checklistHeading">进度清单</h2><button type="button" data-cl="close" aria-label="关闭清单窗口">×</button></header>
   <section id="checklistPicker">
@@ -488,6 +500,7 @@
 <script src="./src/ui/desktop-update.js?v=profile"></script>
 <script src="./src/ui/app-update.js?v=1"></script>
 <script src="./src/ui/profile.js?v=updates"></script>
+<script src="./src/ui/diary-search.js"></script>
 <script src="./src/core/boot.js?v=20260524-calendar-room"></script>
 </body>
 </html>

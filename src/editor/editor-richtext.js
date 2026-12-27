@@ -465,7 +465,7 @@ doc.addEventListener('input',e=>{
 doc.addEventListener('click',e=>{
   if(editorReadOnly)return;
   const folded=e.target&&e.target.closest&&e.target.closest('.folded-block');
-  if(folded&&doc.contains(folded)){
+  if(folded&&doc.contains(folded)&&!getDocSelectionRange()){
     e.preventDefault();
     setBlocksFolded([folded],false);
   }
@@ -480,8 +480,8 @@ doc.addEventListener('keydown',function(e){
   }
   if(handleChecklistKey(e))return;
   if(handleTexKeydown(e))return;
-  if(e.key==='Tab'&&finishTexWithTab(e))return;
   if(handleTableNavigation(e))return;
+  if(e.key==='Tab'&&finishTexWithTab(e))return;
   if(e.key==='Enter'&&handleCodeEnter(e))return;
   if((e.key==='Backspace'||e.key==='Delete')&&handleEmptyCodeBlockExit(e))return;
   if((e.key==='#'||e.key==='Backspace'||e.key==='Delete')&&handleHeadingMarkerKey(e))return;
@@ -578,7 +578,7 @@ function saveLocalDraft(pending,options={}){
     else if(usesDesktopDrafts())history=captureSnapshot(undoStack.at(-1),{assignIds:false});
   }
   if(!history)refreshTaskSources();
-  const snapshot={doc:history?snapshotHTML(history):editorSnapshotHTML(),dates:getDates(),stats:getStats(),todos:getTodos(),savedAt:new Date().toISOString()};
+  const snapshot={doc:history?snapshotHTML(history):editorSnapshotHTML(),dates:getDates(),stats:getStats(),todos:getTodos(),profile:diaryProfile.current(),savedAt:new Date().toISOString()};
   if(history)rememberSnapshotBlocks(snapshot,history);
   const cacheFailedBefore=cacheWriteFailed;
   trySaveLocalSnapshot(snapshot);
@@ -1316,6 +1316,12 @@ function handleTab(e){
     return;
   }
   changeListLevel(e);
+  // Keep a text Tab inside the editor, without overwriting a selection.
+  if(e.defaultPrevented||(e.target!==doc&&!e.target.matches('.diary-edit-window')))return;
+  const selection=window.getSelection();
+  if(!doc.contains(selection.focusNode))return;
+  e.preventDefault();
+  if(!e.shiftKey&&selection.isCollapsed)document.execCommand('insertText',false,'  ');
 }
 
 function changeListLevel(event) {
@@ -1394,56 +1400,38 @@ function placeCursorInTableCell(cell){
   if(!cell)return;
   activeTableCell=cell;
   const pos=getCellTextStart(cell);
-  const range=document.createRange();
-  range.setStart(pos.node,pos.offset);
-  range.collapse(true);
-  const sel=window.getSelection();
-  sel.removeAllRanges();
-  sel.addRange(range);
-  doc.focus();
-}
-
-function tableCellGrid(table){
-  return Array.from(table.rows).map(row=>Array.from(row.cells));
-}
-
-function flatTableCells(table){
-  return tableCellGrid(table).flat();
-}
-
-function moveToTableCell(cell,dr,dc){
-  const table=cell&&cell.closest('table');
-  if(!table)return false;
-  const grid=tableCellGrid(table);
-  const rowIndex=grid.findIndex(row=>row.includes(cell));
-  if(rowIndex<0)return false;
-  const colIndex=grid[rowIndex].indexOf(cell);
-  const nextRow=grid[rowIndex+dr];
-  if(!nextRow)return true;
-  const next=nextRow[Math.max(0,Math.min(colIndex+dc,nextRow.length-1))];
-  if(next)placeCursorInTableCell(next);
-  return true;
+  doc.focus({preventScroll:true});
+  window.getSelection().collapse(pos.node,pos.offset);
+  rememberEditorSelection();
+  cell.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
 }
 
 function handleTableNavigation(e){
-  if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||!editorHost().isContentEditable)return false;
-  const cell=getCursorTd({allowInactive:false});
-  if(!cell)return false;
-  if(e.key==='Tab'){
-    const cells=flatTableCells(cell.closest('table'));
-    const index=cells.indexOf(cell);
-    if(index<0)return false;
-    const step=e.shiftKey?-1:1;
-    const next=cells[(index+step+cells.length)%cells.length];
-    e.preventDefault();
-    placeCursorInTableCell(next);
-    return true;
-  }
-  const arrows={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};
-  const delta=arrows[e.key];
-  if(!delta||e.shiftKey)return false;
+  // Let the editing engine handle text, wrapped lines, Shift and IME selection.
+  if(e.key!=='Tab'||e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||!doc.isContentEditable)return false;
+  const cell=rangeElement(window.getSelection().focusNode)?.closest('td,th');
+  if(!cell||!doc.contains(cell)||getCursorCode())return false;
+  const table=cell.closest('table');
+  const cells=Array.from(table.rows).flatMap(row=>Array.from(row.cells));
+  const index=cells.indexOf(cell);
+  if(index<0)return false;
   e.preventDefault();
-  return moveToTableCell(cell,delta[0],delta[1]);
+  const next=cells[index+(e.shiftKey?-1:1)];
+  if(next)placeCursorInTableCell(next);
+  else{
+    // Exit into adjacent text if present, never wrap to the other end.
+    const sibling=e.shiftKey?table.previousElementSibling:table.nextElementSibling;
+    if(sibling?.matches('p,h1,h2,h3,h4,h5,h6,blockquote,div')&&sibling.isContentEditable){
+      const range=document.createRange();
+      range.selectNodeContents(sibling);
+      range.collapse(!e.shiftKey);
+      window.getSelection().collapse(range.startContainer,range.startOffset);
+      activeTableCell=null;
+      rememberEditorSelection();
+      sibling.scrollIntoView({block:'nearest'});
+    }
+  }
+  return true;
 }
 
 function handleCodeEnter(e){
@@ -1536,6 +1524,11 @@ doc.addEventListener('click',function(e){
     return;
   }
 
+  // A drag ending over a link or formula must not activate it and lose the selection.
+  if(getDocSelectionRange()&&e.target.closest('a[href],.tex,.tex-display')){
+    e.preventDefault();
+    return;
+  }
   const formula=e.target.closest(EDITOR_TEX_SELECTOR);
   if(formula&&beginTexEdit(formula)){
     e.preventDefault();
@@ -1776,7 +1769,39 @@ document.addEventListener('pointerdown',event=>{
 document.addEventListener('keydown',event=>{
   if(event.key==='Escape'){hideCtxBars();closeImagePreview();selImg=null}
 });
+// Chromium autoscrolls even on horizontal drags within the first or last
+// visible line. Release the guard as soon as the user drags out to scroll.
+function guardEdgeDrag(event){
+  const {top,bottom}=doc.getBoundingClientRect();
+  const y=event.clientY;
+  if(y-top>24&&bottom-y>24)return;
+  doc.classList.add('selecting-edge');
+  const gesture=new AbortController();
+  const options={capture:true,signal:gesture.signal};
+  function release(){
+    doc.classList.remove('selecting-edge');
+    gesture.abort();
+  }
+  window.addEventListener('pointermove',move=>{
+    if(move.clientY<top||move.clientY>bottom||Math.abs(move.clientY-y)>16)release();
+  },options);
+  for(const type of ['pointerup','pointercancel','wheel','dragstart']){
+    window.addEventListener(type,release,{...options,passive:true});
+  }
+  window.addEventListener('blur',release,{signal:gesture.signal});
+}
 doc.addEventListener('mousedown',event=>{
+  if(event.button===0&&!event.sourceCapabilities?.firesTouchEvents&&
+      !event.target.closest('input,button,select,img,.todo-hit'))guardEdgeDrag(event);
+  // Chromium otherwise drags the previous selection when a new drag starts inside it.
+  if(event.button===0&&event.detail===1&&!event.sourceCapabilities?.firesTouchEvents&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&
+     !event.target.closest('img,button,input,select,[contenteditable=false]:not(#doc)')){
+    const selected=getDocSelectionRange();
+    if(selected&&Array.from(selected.getClientRects()).some(rect=>
+      event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom)){
+      window.getSelection().removeAllRanges();
+    }
+  }
   if(event.target.closest('.todo-hit,.todo-item input[type=checkbox]')){
     event.preventDefault();
     if(!pressedTodo&&!editorReadOnly)pushUndo();

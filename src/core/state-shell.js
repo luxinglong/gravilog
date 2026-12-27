@@ -182,6 +182,15 @@ function handleEditorWheel(e){
   if(!gravityScrollRaf)gravityScrollRaf=requestAnimationFrame(runGravityScroll);
 }
 docWrap.addEventListener('wheel',handleEditorWheel,{passive:windowsScrolling});
+function stopEditorMomentum(){
+  macGravity?.stop();
+  cancelAnimationFrame(gravityScrollRaf);
+  gravityScrollRaf=gravityScrollLast=gravityVelocity=0;
+}
+if(!windowsScrolling&&!macGravity){
+  window.addEventListener('pointerdown',stopEditorMomentum,true);
+  window.addEventListener('keydown',stopEditorMomentum,true);
+}
 removeDateRailArtifacts();
 
 // ===== Undo / Redo =====

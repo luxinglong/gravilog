@@ -55,8 +55,9 @@ test('native select all, replacement and undo span the full diary', async ({ pag
 test('clicking distant text and crossing the editing boundary preserve the caret', async ({ page }) => {
   await openLongDiary(page);
   await page.locator('[data-block-id=p540]').click();
-  await page.waitForFunction(() => editWindow?.contains(doc.querySelector('[data-block-id=p540]')));
+  expect(await page.evaluate(() => !editWindow && doc.querySelector('[data-block-id=p540]').contains(getSelection().focusNode))).toBe(true);
   await page.keyboard.insertText('新');
+  await page.waitForFunction(() => editWindow?.contains(doc.querySelector('[data-block-id=p540]')));
   await expect(page.locator('[data-block-id=p540]')).toContainText('新');
   await page.evaluate(() => getSelection().collapse(editWindow.firstChild.firstChild, 0));
   await page.keyboard.press('ArrowLeft');

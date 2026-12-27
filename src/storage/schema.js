@@ -65,6 +65,31 @@ function normalizeDateList(raw){
   return Array.isArray(raw)?raw.filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)):[];
 }
 
+// Optional in both legacy drafts and v2 files. Empty values with a timestamp
+// are explicit removals, not an invitation to restore an older local avatar.
+function normalizeProfile(raw){
+  if(!raw||typeof raw!=='object')return undefined;
+  const username=typeof raw.username==='string'?raw.username.trim().slice(0,24):'';
+  const avatar=typeof raw.avatar==='string'&&raw.avatar.length<=128*1024&&
+    /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(raw.avatar)?raw.avatar:'';
+  const stamp=value=>Number.isSafeInteger(value)&&value>0&&value<8640000000000000?value:0;
+  const usernameAt=stamp(raw.usernameAt),avatarAt=stamp(raw.avatarAt);
+  return username||avatar||usernameAt||avatarAt?{username,avatar,usernameAt,avatarAt}:undefined;
+}
+
+function mergeProfiles(left,right){
+  const a=normalizeProfile(left),b=normalizeProfile(right);
+  if(!a||!b)return a||b;
+  const merged={};
+  for(const key of ['username','avatar']){
+    const at=key+'At';
+    const source=a[at]>b[at]||(a[at]===b[at]&&a[key]>b[key])?a:b;
+    merged[key]=source[key];
+    merged[at]=source[at];
+  }
+  return merged;
+}
+
 function normalizeSnapshot(raw,options={}){
   const source=raw&&typeof raw==='object'?raw:{};
   const sanitizeHTML=options.sanitizeHTML||((html)=>String(html||''));
@@ -73,6 +98,7 @@ function normalizeSnapshot(raw,options={}){
     dates:normalizeDateList(source.dates),
     stats:normalizeStats(source.stats),
     todos:normalizeTodos(source.todos),
+    profile:normalizeProfile(source.profile),
     savedAt:source.savedAt||source.meta&&source.meta.savedAt||''
   };
 }
@@ -83,7 +109,8 @@ function snapshotSyncPayload(snapshot){
     doc:normalized.doc,
     dates:normalized.dates,
     stats:normalized.stats,
-    todos:normalized.todos
+    todos:normalized.todos,
+    profile:normalized.profile
   });
 }
 
@@ -313,6 +340,7 @@ function snapshotToV2(snapshot){
       version:SNAPSHOT_VERSION_V2,
       blocks:Array.isArray(snapshot.blocks)?snapshot.blocks:[],
       assets:snapshot.assets&&typeof snapshot.assets==='object'?snapshot.assets:{},
+      profile:normalizeProfile(snapshot.profile),
       calendar:{todos:normalizeTodos(snapshot.calendar&&snapshot.calendar.todos)},
       stats:{
         dailyChars:normalizeStats(snapshot.stats&&snapshot.stats.dailyChars),
@@ -332,6 +360,7 @@ function snapshotToV2(snapshot){
     version:SNAPSHOT_VERSION_V2,
     blocks:structured.blocks,
     assets:structured.assets,
+    profile:v1.profile,
     calendar:{todos:v1.todos},
     stats:{dailyChars:v1.stats,editDates:v1.dates},
     meta:{savedAt,schemaVersion:SNAPSHOT_VERSION_V2}
@@ -344,6 +373,7 @@ function migrateSnapshot(raw,options={}){
     const html=blocks.map(block=>blockToHTML(block,raw.assets||{})).join('');
     return normalizeSnapshot({
       doc:html,
+      profile:raw.profile,
       dates:raw.stats&&raw.stats.editDates||[],
       stats:raw.stats&&raw.stats.dailyChars||{},
       todos:raw.calendar&&raw.calendar.todos||{},

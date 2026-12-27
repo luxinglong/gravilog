@@ -1,7 +1,7 @@
 /* The masthead and clock belong to the margin, outside the saved page. */
 .journal-brand,.journal-clock {display:none}
 @media (min-width:940px) and (min-height:380px) {
-  body:not(.mounting,.android-app,.windows-client) .journal-brand {
+  body:not(.mounting,.android-app,.windows-client,.macos-client) .journal-brand {
     position:absolute;top:12px;left:28px;display:flex;align-items:center;height:44px;
     pointer-events:none;user-select:none;
   }

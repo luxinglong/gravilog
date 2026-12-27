@@ -6,7 +6,7 @@
 }
 .doc {
   flex:1;min-height:0;width:min(100%,var(--column));margin:0 auto;
-  padding:clamp(14px,3vh,34px) 2px 96px;overflow:auto;scroll-padding-block:16px 68px;
+  padding:clamp(14px,3vh,34px) 2px 96px;overflow:auto;scroll-padding:0;
   font:var(--editor-font-size)/var(--writing-line-height) var(--writing-font-family);color:var(--ink);
   outline:none;word-break:break-word;position:relative;z-index:3;caret-color:var(--accent);
 }
@@ -100,7 +100,7 @@
   font:700 2.9em/1 Georgia,serif;color:var(--print-mark);
 }
 :is(.doc,.presenter-content) a {
-  color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:.24em;
+  color:var(--accent);cursor:pointer;-webkit-user-drag:none;text-decoration:underline;text-underline-offset:.24em;
   text-decoration-color:color-mix(in srgb,currentColor 45%,transparent);
 }
 :is(.doc,.presenter-content) a:hover {text-decoration-color:currentColor}
@@ -153,7 +153,8 @@ body.dark .doc ::highlight(diary-writing-day){background-color:#433c2c}
 }
 body.dark .writing-date-tooltip{color:#999}
 
-.doc{scrollbar-width:thin;scrollbar-color:transparent transparent}
+.doc.selecting-edge {overflow-y:hidden}
+.doc{scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:transparent transparent}
 .doc::-webkit-scrollbar{width:3px}
 .doc::-webkit-scrollbar-thumb{background:transparent;border-radius:3px}
 .doc:hover::-webkit-scrollbar-thumb{background:rgba(148,163,184,.22)}

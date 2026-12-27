@@ -50,7 +50,7 @@ function restoreEditorSelection(){
     sel.removeAllRanges();
     sel.addRange(editorSavedRange.cloneRange());
   }
-  doc.focus();
+  doc.focus({preventScroll:true});
 }
 function getDocSelectionRange(){
   const sel=window.getSelection();

@@ -22,3 +22,14 @@ test('keeps the editor toolbar and calendar clear of the desktop title bar on a 
   await expect(panel).toBeVisible();
   expect((await panel.boundingBox()).y).toBeGreaterThanOrEqual(title.y + title.height);
 });
+
+test('macOS has no title bar or writing margin logo', async ({ page }) => {
+  await page.addInitScript(() => { window.gravilogSettings = { platform: 'darwin' }; });
+  await page.goto('/index.html');
+  await page.addStyleTag({ url: '/desktop/settings.css' });
+  await page.addScriptTag({ url: '/desktop/settings.js' });
+  await page.evaluate(() => unlockEditor());
+  await expect(page.locator('.desktop-titlebar')).toBeVisible();
+  await expect(page.locator('.desktop-titlebar img')).toHaveCount(0);
+  await expect(page.locator('.journal-brand')).toBeHidden();
+});

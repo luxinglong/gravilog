@@ -96,13 +96,14 @@ function narrowEditor() {
 
 function bindEditWindow() {
   let pointerDown = false;
+  let selecting = false;
   let pending = 0;
   function schedule() {
-    if (pending || pointerDown || movingEditorFocus || composingStats || document.activeElement !== editorHost()) return;
+    if (pending || selecting || pointerDown || movingEditorFocus || composingStats || document.activeElement !== editorHost()) return;
     if (editWindow && editWindow.childElementCount < 150) return;
     pending = requestAnimationFrame(() => {
       pending = 0;
-      if (pointerDown || composingStats || document.activeElement !== editorHost() || !getSelection().isCollapsed) return;
+      if (selecting || pointerDown || composingStats || CSS.highlights?.has('diary-search') || document.activeElement !== editorHost() || !getSelection().isCollapsed) return;
       if (editWindow) expandEditor();
       narrowEditor();
     });
@@ -145,8 +146,15 @@ function bindEditWindow() {
   window.addEventListener('pointerdown', event => {
     if(event.target.closest?.('.todo-hit,.todo-item input[type=checkbox]'))return;
     pointerDown = true;
+    // Never replace the editing host between successive clicks or during a
+    // native selection gesture. Re-enable windowing when typing resumes.
+    if (doc.contains(event.target)) selecting = true;
     if (!composingStats) expandEditor();
   }, true);
+  doc.addEventListener('input', () => {
+    selecting = false;
+    schedule();
+  });
   function release() { pointerDown = false; schedule(); }
   window.addEventListener('pointerup', release, true);
   window.addEventListener('pointercancel', release, true);

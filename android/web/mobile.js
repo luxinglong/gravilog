@@ -7,7 +7,15 @@
   const cloudStatus = document.getElementById('cloudStatus');
   const toolbar = document.getElementById('fbar');
   const content = document.querySelector('.main');
-  const previousVisibility = { narrow: false, wide: true };
+  const header = document.querySelector('.phone-header');
+  const profileTrigger = document.getElementById('profileTrigger');
+  header.prepend(document.getElementById('profileDock'));
+  header.querySelector('.phone-heading').after(document.getElementById('diarySearchButton'));
+  const search = document.getElementById('diarySearch');
+  const readingModeKey = 'diary_phone_reading';
+  const foldable = window.GravilogDevice.isFoldable?.() ?? true;
+  let expanded;
+  let showCalendar = true;
   const reloadButton = document.getElementById('phoneReloadFolder');
   const connectButton = document.getElementById('phoneLinkOneDrive');
   const disconnectButton = document.getElementById('phoneDisconnectOneDrive');
@@ -22,31 +30,29 @@
   doc.addEventListener('compositionend', () => { composing = false; });
   const cloudLinked = () => directoryHandle?.id.startsWith('onedrive-') === true;
   const linked = () => cloudLinked() || directoryHandle?.id.startsWith('folder-') === true;
-  const key = () => wide.matches ? 'wide' : 'narrow';
-  const readingModeKey = 'diary_phone_reading';
-
   function updateReadingMode() {
+    editorReadOnly = (foldable && !expanded) || localStorage.getItem(readingModeKey) === '1';
+    if (editorReadOnly) {
+      if (doc.contains(document.activeElement)) document.activeElement.blur();
+      hideCtxBars();
+      closeToolbarPicker();
+      hideTableDlg();
+      finishTexEdit();
+      flushEditorDraft();
+      window.GravilogDevice.hideKeyboard?.();
+    }
     updateEditorEditability();
+    doc.setAttribute('aria-readonly', String(editorReadOnly));
     document.body.classList.toggle('phone-reading', editorReadOnly);
     readingButton.textContent = editorReadOnly ? '继续编辑' : '仅阅览';
     notifyTaskChange();
   }
 
-  editorReadOnly = localStorage.getItem(readingModeKey) === '1';
-  updateReadingMode();
   readingButton.addEventListener('click', event => {
     event.stopPropagation();
-    editorReadOnly = !editorReadOnly;
-    localStorage.setItem(readingModeKey, editorReadOnly ? '1' : '0');
-    if (editorReadOnly && doc.contains(document.activeElement)) document.activeElement.blur();
+    if (foldable && !expanded) return;
+    localStorage.setItem(readingModeKey, editorReadOnly ? '0' : '1');
     updateReadingMode();
-    if (!editorReadOnly) return;
-    hideCtxBars();
-    closeToolbarPicker();
-    hideTableDlg();
-    finishTexEdit();
-    flushEditorDraft();
-    window.GravilogDevice.hideKeyboard?.();
   });
 
   // Copy and scrolling still work. Stop custom mutation handlers for the read-only document.
@@ -66,19 +72,37 @@
     event.stopImmediatePropagation();
   }, true);
 
-  function adaptCalendar() {
-    if (previousVisibility[key()]) openCalendar(false);
-    else if (!calendar.hidden) closeCalendar(false);
+  // A landscape cover screen can be wide. The physical screen's short side
+  // remains stable when the keyboard shrinks the WebView on the inner display.
+  function adaptLayout() {
+    const next = wide.matches && Math.min(screen.width, screen.height) >= 600;
+    if (next === expanded) return;
+    if (expanded) showCalendar = !calendar.hidden;
+    expanded = next;
+    const cover = foldable && !expanded;
+    document.body.classList.toggle('phone-cover', cover);
+    document.body.classList.toggle('phone-compact', !expanded && !cover);
+    profileTrigger.disabled = cover;
+    if (!expanded && !calendar.hidden) closeCalendar(false);
+    if (cover) {
+      closeProfileMenu();
+      if (taskCenter.open) closeTaskCenter();
+      for (const dialog of document.querySelectorAll('dialog[open]')) {
+        if (dialog !== search && dialog.id !== 'oneDrivePicker' && !dialog.hasAttribute('data-installing')) dialog.close();
+      }
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    } else if (expanded && showCalendar) openCalendar(false);
+    updateReadingMode();
+  }
+  window.addEventListener('resize', adaptLayout);
+  wide.addEventListener('change', adaptLayout);
+  // Keep both columns stable when tapping the editor or its formatting tools.
+  for (const area of [content, toolbar, header]) {
+    area.addEventListener('click', event => {
+      if (expanded) event.stopPropagation();
+    });
   }
 
-  new MutationObserver(() => {
-    previousVisibility[key()] = !calendar.hidden;
-  }).observe(calendar, { attributes: true, attributeFilter: ['hidden'] });
-  wide.addEventListener('change', adaptCalendar);
-  // A wide pane stays available while the user writes, without changing the desktop pin preference.
-  content.addEventListener('click', event => {
-    if (wide.matches) event.stopPropagation();
-  });
   function updateStatus() {
     reloadButton.hidden = !linked();
     disconnectButton.hidden = !cloudLinked();
@@ -278,11 +302,13 @@
       ? await desktopDirectoryAPI.readDraft(directoryHandle.id).catch(() => null)
       : null;
     const snapshot = snapshotToV2(draft || (!syncReady && cloudLinked() ? getLocalSnapshot() : {
-      doc: editorSnapshotHTML(), dates: getDates(), stats: getStats(), todos: getTodos(), savedAt: new Date().toISOString(),
+      doc: editorSnapshotHTML(), dates: getDates(), stats: getStats(), todos: getTodos(), profile: diaryProfile.current(), savedAt: new Date().toISOString(),
     }));
     window.GravilogDevice.exportBackup('diary_' + todayStr() + '.json', JSON.stringify(snapshot, null, 2));
   };
   window.gravilogBack = () => {
+    if (search.open) { search.close(); return true; }
+    if (document.getElementById('imgModal').classList.contains('show')) { closeImagePreview(); return true; }
     const picker = document.getElementById('oneDrivePicker');
     if (picker?.open) { picker.close(); return true; }
     if (tableDialog.open) { hideTableDlg(); return true; }
@@ -293,5 +319,5 @@
     if (!calendar.hidden) { closeCalendar(false); return true; }
     return false;
   };
-  adaptCalendar();
+  adaptLayout();
 })();

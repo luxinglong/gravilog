@@ -1,54 +1,78 @@
 body.android-app {
   height:100dvh;overflow:hidden;
-  --phone-bg:#fff;--phone-ink:#24232a;--phone-line:#e5e3e9;
+  --phone-gutter:clamp(20px,4vw,46px);
+  --phone-bg:var(--page);--phone-ink:var(--ink);--phone-line:var(--line);
 }
-body.android-app.dark { --phone-bg:#121212;--phone-ink:#eeeaf2;--phone-line:#393640; }
 .android-app .phone-header {
-  display:flex;align-items:center;gap:8px;padding:6px 12px;min-height:56px;
-  border-bottom:1px solid var(--phone-line);color:var(--phone-ink);background:var(--phone-bg);z-index:140;
+  display:flex;align-items:center;gap:8px;flex:none;min-height:66px;
+  padding:8px calc(var(--phone-gutter) - 8px);
+  border-bottom:1px solid var(--line);background:var(--page);z-index:140;
 }
-.phone-heading { flex:1;min-width:0;font-weight:650;font-size:16px; }
-.phone-save { display:block;font-size:11px;font-weight:400;opacity:.78;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
-.phone-header button {
-  min-height:44px;padding:0 12px;border:1px solid var(--phone-line);border-radius:9px;
-  color:inherit;background:var(--phone-bg);font:inherit;font-size:14px;white-space:nowrap;
+.android-app.mounting .phone-header {z-index:910}
+.phone-heading {flex:1;min-width:0;font-size:17px;line-height:1.35}
+.phone-heading strong {font-weight:650;letter-spacing:-.025em}
+.phone-save {
+  display:block;font-size:12px;color:var(--muted);line-height:1.5;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-.android-app :is(.stor,#calPin) { display:none; }
-.android-app .main { position:relative;min-height:0; }
-.android-app .doc-wrap { padding:0 clamp(16px,4vw,32px); }
-.android-app .doc {
-  min-height:0;padding:20px 0 68px;overscroll-behavior:contain;
+.android-app .profile-dock {position:relative;inset:auto;flex:none}
+.android-app .profile-menu {
+  inset:calc(100% + 6px) auto auto 0;max-height:calc(100dvh - 78px);
+  width:min(236px,calc(100vw - 32px));font-size:14px;
 }
+.phone-header > button {
+  display:grid;place-items:center;flex:none;min-width:44px;height:44px;
+  border:none;border-radius:12px;color:var(--ink);background:none;font:inherit;font-size:14px;
+}
+.phone-header > button svg {width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.phone-header > button[aria-expanded=true],.phone-header > button:active {background:var(--accent-soft);color:var(--accent)}
+#phoneReadingMode {padding:0 14px;background:var(--subtle);font-weight:500}
+.android-app .phone-feed,.android-app :is(.stor,#calPin,#calTrigger,#writingDateTooltip) {display:none}
+.phone-cover :is(#phoneReadingMode,#phoneCalendar,#calendarPanel,#profileMenu,#taskSelectionAction,#canvasOverlay,#presenter) {display:none}
+.android-app.phone-cover .phone-feed {display:inline-block;margin-left:9px;color:var(--muted);font-size:12px}
+.phone-cover .profile-trigger {cursor:default}
+.android-app .main {position:relative;min-height:0}
+.android-app .doc-wrap {padding:0 var(--phone-gutter)}
+.android-app .doc {min-height:0;padding:24px 0 56px;overscroll-behavior:contain}
 .android-app .fbar {
-  position:relative;inset:auto;transform:none;flex-shrink:0;justify-content:flex-start;
-  width:100%;max-width:none;margin:0;overflow-x:auto;overflow-y:hidden;border:0;border-top:1px solid var(--phone-line);
-  border-radius:0;background:var(--phone-bg);box-shadow:none;padding:2px 8px;scrollbar-width:none;
+  position:relative;inset:auto;transform:none;flex:none;justify-content:safe center;
+  width:100%;max-width:none;margin:0;overflow-x:auto;overflow-y:hidden;border:0;border-top:1px solid var(--line);
+  border-radius:0;background:var(--page);box-shadow:none;padding:5px 10px;scrollbar-width:none;
 }
-.android-app .fbar button { width:44px;height:44px; }
-.android-app .color-grid button { width:34px;height:34px; }
-.android-app.phone-reading .fbar { display:none; }
-.android-app.phone-reading .doc { padding-bottom:64px; }
-.android-app.phone-reading .doc [contenteditable] { -webkit-user-modify:read-only; }
-.android-app.phone-reading .doc :is(.todo-item input,.code-lang) { pointer-events:none; }
-.android-app.phone-reading .doc .folded-block { padding:0;border:0;background:none;color:inherit;cursor:inherit;user-select:text; }
-.android-app.phone-reading .doc .folded-block::before,.android-app.phone-reading .doc .folded-block::after { display:none; }
-.android-app.phone-reading .doc .folded-block>.fold-content { display:block; }
+.android-app .fbar button {width:44px;height:44px}
+.android-app .color-grid button {width:34px;height:34px}
+.android-app.phone-reading .fbar {display:none}
+.android-app.phone-reading .doc [contenteditable] {-webkit-user-modify:read-only}
+.android-app.phone-reading .doc :is(.todo-item input,.code-lang) {pointer-events:none}
+.android-app.phone-reading .doc :is(.doc-checklist button,.cl-remove) {display:none}
+.android-app.phone-reading .doc .folded-block {padding:0;border:0;background:none;color:inherit;cursor:inherit;user-select:text}
+.android-app.phone-reading .doc .folded-block::before,.android-app.phone-reading .doc .folded-block::after {display:none}
+.android-app.phone-reading .doc .folded-block>.fold-content {display:block}
 .android-app .sidebar {
-  inset:8px 10px auto;position:absolute;max-height:calc(100% - 16px);width:auto;
+  position:static;align-self:stretch;flex:0 0 clamp(272px,36vw,354px);min-width:0;
+  margin:18px var(--phone-gutter) 18px 0;padding:14px 12px;max-height:none;box-shadow:none;
 }
-.android-app .cal-views button,.android-app .cal-nav button,.android-app .cal-cell { min-height:44px; }
-.android-app .mount-panel { width:min(100%,680px); }
-.android-app .mount-gate { overflow:auto;padding:12px; }
-.android-app .mount-actions button { min-height:44px; }
-.android-app .td-dlg-in { max-width:calc(100vw - 24px); }
-@media (min-width:600px) {
-  .android-app .sidebar {
-    position:static;align-self:stretch;flex:0 0 clamp(254px,48vw,380px);
-    margin:8px 12px 8px 0;max-height:none;box-shadow:none;
-  }
-  .android-app .cal-body { flex:1; }
-  .android-app .doc-wrap { min-width:0; }
+.phone-compact .phone-header {gap:2px;padding-inline:8px}
+.phone-compact #phoneReadingMode {padding-inline:8px}
+.phone-compact.calendar-open :is(.doc-wrap,.fbar) {display:none}
+.phone-compact .sidebar {flex:1;margin:10px 14px}
+.android-app .cal-title {font-size:17px}
+.android-app .cal-nav {gap:1px}
+.android-app .cal-views {margin:8px 0 12px}
+.android-app .cal-views button,.android-app .cal-nav button,.android-app .cal-cell {min-height:44px}
+.android-app #calendarBooks {max-height:80px;overflow:auto}
+.android-app .cal-details {margin-top:auto;flex-wrap:wrap}
+.android-app .cal-body {padding-bottom:12px}
+@media(max-height:540px) {
+  .android-app .sidebar {overflow:auto;margin-block:8px}
+  .android-app .sidebar > * {flex:none}
+  .android-app .phone-header {min-height:52px;padding-block:4px}
+  .android-app .doc {padding-top:14px}
 }
+.android-app .mount-panel {width:min(100%,680px)}
+.android-app .mount-gate {overflow:auto;padding:12px;top:66px}
+.android-app .mount-actions button {min-height:44px}
+.android-app .td-dlg-in {max-width:calc(100vw - 24px)}
 
 .android-app .mount-gate:has(.merge-mode) { align-items:safe center; }
 .android-app .mount-panel.merge-mode { overflow:visible; padding:14px; }

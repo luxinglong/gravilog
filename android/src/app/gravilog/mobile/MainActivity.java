@@ -197,6 +197,13 @@ public final class MainActivity extends Activity {
 
     public final class DeviceUi {
         @JavascriptInterface
+        public boolean isFoldable() {
+            // Also recognize Galaxy Z Fold models when the hinge sensor is not exposed.
+            return getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_SENSOR_HINGE_ANGLE)
+                    || android.os.Build.MODEL.startsWith("SM-F9");
+        }
+
+        @JavascriptInterface
         public void selectFolder() {
             runOnUiThread(() -> {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)

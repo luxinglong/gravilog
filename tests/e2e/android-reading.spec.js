@@ -6,7 +6,7 @@ const { test, expect } = require('@playwright/test');
 
 test.use({ viewport: { width: 360, height: 760 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Shanghai' });
 
-test('keeps Android diary content read-only across a reopen and restores editing on demand', async ({ page }) => {
+test('keeps the cover display read-only and restores the inner screen layout and reading preference', async ({ page }) => {
   const stage = mkdtempSync(path.join(tmpdir(), 'gravilog-reader-test-'));
   try {
     execFileSync(process.execPath, [path.resolve(__dirname, '../../scripts/stage-android-web.mjs'), stage]);
@@ -20,6 +20,7 @@ test('keeps Android diary content read-only across a reopen and restores editing
     const encoded = Buffer.from(JSON.stringify({ doc: html })).toString('base64');
     await page.addInitScript(data => {
       window.GravilogDevice = {
+        isFoldable: () => !sessionStorage.ordinaryPhone,
         setDarkMode() {},
         hideKeyboard() {},
         selectFolder() { window.folderPickerCalled = true; window.gravilogFolderSelected('null'); },
@@ -30,8 +31,14 @@ test('keeps Android diary content read-only across a reopen and restores editing
       window.GravilogDiary = {
         restoreFolder: () => 'null',
         initialize: () => '',
-        readFile: (_id, file) => JSON.stringify({ data: file === 'diary.json' ? data : null, revision: '1' }),
-        clearDraft() {},
+        readFile: (_id, file) => JSON.stringify({
+          data: sessionStorage[file] ?? (file === 'diary.json' ? data : null), revision: '1',
+        }),
+        writeFile(_id, file, bytes) {
+          sessionStorage[file] = bytes;
+          return JSON.stringify({ revision: '1' });
+        },
+        clearDraft() { sessionStorage.removeItem('draft.json'); },
       };
     }, encoded);
     await page.clock.setFixedTime(new Date('2026-12-12T12:00:00+08:00'));
@@ -39,13 +46,50 @@ test('keeps Android diary content read-only across a reopen and restores editing
 
     const editor = page.locator('#doc');
     const code = editor.locator('pre > code').first();
+    const profile = page.getByRole('button', { name: '个人菜单' });
+    const calendar = page.getByRole('region', { name: '写作日历' });
+    const checkCover = async () => {
+      await expect(editor).toHaveAttribute('contenteditable', 'false');
+      await expect(page.locator('#phoneReadingMode')).toBeHidden();
+      await expect(page.locator('#fbar')).toBeHidden();
+      await expect(page.locator('#phoneCalendar')).toBeHidden();
+      await expect(page.locator('#calendarPanel')).toBeHidden();
+      await expect(profile).toBeDisabled();
+      await expect(page.locator('.phone-feed')).toBeVisible();
+      const rect = await editor.boundingBox();
+      expect(rect.x).toBeGreaterThanOrEqual(20);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(page.viewportSize().width - 20);
+    };
+    await expect(page.locator('#mountGate')).toBeHidden();
+    await checkCover();
+    await editor.locator('p').tap();
+    await page.keyboard.insertText('不能编辑');
+    await expect(editor.locator('p')).toHaveText('正文');
+    await page.locator('#diarySearchButton').tap();
+    await page.locator('#diarySearch input').fill('正文');
+    await page.locator('.search-results button').first().tap();
+    await checkCover();
+    await page.setViewportSize({ width: 760, height: 360 });
+    await checkCover();
+    await page.setViewportSize({ width: 840, height: 900 });
+    await expect(calendar).toBeVisible();
+    const rect = await editor.boundingBox();
+    expect(rect.x).toBeGreaterThanOrEqual(28);
+    expect(rect.x + rect.width + 28).toBeLessThanOrEqual((await calendar.boundingBox()).x);
+    for (const id of ['#phoneSave', '#profileTrigger', '#phoneCalendar']) {
+      const header = await page.locator(id).boundingBox();
+      expect(header.y + header.height).toBeLessThanOrEqual(rect.y);
+    }
+    await page.setViewportSize({ width: 360, height: 760 });
+    await checkCover();
+    await page.setViewportSize({ width: 840, height: 900 });
+    await expect(calendar).toBeVisible();
     await expect(editor).toHaveAttribute('contenteditable', 'true');
     await expect(editor.locator('p')).toHaveCSS('font-size', '16px');
     await expect(editor.locator('p')).toHaveCSS('line-height', '28.8px');
     await page.getByRole('button', { name: '仅阅览' }).tap();
     await expect(editor).toHaveAttribute('contenteditable', 'false');
     await expect(page.locator('#fbar')).toBeHidden();
-    const profile = page.getByRole('button', { name: '个人菜单' });
     await profile.tap();
     const heatmapDay = await page.locator('#profileWritingGrid button').first().boundingBox();
     expect(heatmapDay.width).toBe(heatmapDay.height);
@@ -61,9 +105,7 @@ test('keeps Android diary content read-only across a reopen and restores editing
     await storage.getByRole('button', { name: '选择手机文件夹…' }).tap();
     await expect.poll(() => page.evaluate(() => window.folderPickerCalled)).toBe(true);
     await expect(storage).toBeHidden();
-    await profile.tap();
-    await page.getByRole('button', { name: '日历', exact: true }).tap();
-    const calendar = page.getByRole('region', { name: '写作日历' });
+    if (!await calendar.isVisible()) await page.locator('#phoneCalendar').tap();
     await calendar.locator('[data-cal-date="2026-12-12"]').tap();
     const highlight = () => page.evaluate(() => CSS.highlights.has('diary-writing-day'));
     await expect.poll(highlight).toBe(true);
@@ -96,7 +138,7 @@ test('keeps Android diary content read-only across a reopen and restores editing
     const menuBox = await settings.boundingBox();
     const profileBox = await profile.boundingBox();
     const toolbarBox = await page.locator('#fbar').boundingBox();
-    expect(menuBox.y + menuBox.height).toBeLessThan(profileBox.y);
+    expect(menuBox.y).toBeGreaterThan(profileBox.y + profileBox.height);
     expect(profileBox.y + profileBox.height).toBeLessThan(toolbarBox.y);
     await profile.tap();
     await editor.locator('p').tap();
@@ -113,7 +155,23 @@ test('keeps Android diary content read-only across a reopen and restores editing
     expect(markerBox.height).toBe(44);
     expect(paletteBox.y + paletteBox.height).toBeLessThan(markerBox.y);
     expect(paletteBox.x).toBeGreaterThanOrEqual(0);
-    expect(paletteBox.x + paletteBox.width).toBeLessThanOrEqual(360);
+    expect(paletteBox.x + paletteBox.width).toBeLessThanOrEqual(840);
+
+    await page.setViewportSize({ width: 360, height: 760 });
+    await checkCover();
+    await page.waitForFunction(() => sessionStorage['diary.json'] && !fileWritePending);
+    await page.reload();
+    await checkCover();
+    await expect(editor.locator('p')).toContainText('恢复编辑');
+    await page.evaluate(() => { sessionStorage.ordinaryPhone = 'yes'; });
+    await page.reload();
+    await expect(editor).toHaveAttribute('contenteditable', 'true');
+    await expect(profile).toBeEnabled();
+    await page.locator('#phoneCalendar').tap();
+    await expect(calendar).toBeVisible();
+    await expect(editor).toBeHidden();
+    await page.locator('#phoneCalendar').tap();
+    await expect(editor).toBeVisible();
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }

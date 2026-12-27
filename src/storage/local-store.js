@@ -23,7 +23,7 @@ function saveLocalSnapshot(snapshot){
     [DATES_KEY,JSON.stringify(normalized.dates)],
     [STATS_KEY,JSON.stringify(normalized.stats)],
     [TODOS_KEY,JSON.stringify(normalized.todos)],
-    [META_KEY,JSON.stringify({savedAt:normalized.savedAt||new Date().toISOString(),schemaVersion:SNAPSHOT_VERSION_V1})]
+    [META_KEY,JSON.stringify({profile:normalized.profile,savedAt:normalized.savedAt||new Date().toISOString(),schemaVersion:SNAPSHOT_VERSION_V1})]
   ];
   const previous=values.map(([key])=>localStorage.getItem(key));
   let written=0;
@@ -70,6 +70,7 @@ function getLocalSnapshot(){
     dates:getDates(),
     stats:getStats(),
     todos:getTodos(),
+    profile:meta.profile,
     savedAt:meta.savedAt||''
   });
 }

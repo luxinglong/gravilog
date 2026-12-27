@@ -150,3 +150,14 @@ test('excalidraw canvas images keep preview and editable scene data in v2 assets
   expect(snapshot.doc).toMatch(/data-canvas-scene="/);
   expect(snapshot.doc).toMatch(/data:image\/png;base64,preview/);
 });
+
+test('profile fields merge separately, preserve removal and reject external avatar URLs', () => {
+  const desktop = { username: '电脑', usernameAt: 10, avatar:'data:image/png;base64,AAAA', avatarAt: 5 };
+  const phone = { username: '手机', usernameAt: 8, avatar:'', avatarAt: 11 };
+  const profile = context.mergeProfiles(desktop,phone);
+  expect(plain(profile)).toEqual({username:'电脑',usernameAt:10,avatar:'',avatarAt:11});
+  expect(plain(context.migrateSnapshot(context.snapshotToV2({doc:'',profile})).profile)).toEqual(plain(profile));
+  expect(context.snapshotSyncFingerprint({profile})).not.toBe(context.snapshotSyncFingerprint({}));
+  expect(context.normalizeProfile({...desktop,avatar:'https://example.org/test.png'}).avatar).toBe('');
+  expect(context.normalizeProfile({...desktop,avatar:'data:image/png;base64,'+'a'.repeat(131072)}).avatar).toBe('');
+});

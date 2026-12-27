@@ -1,0 +1,24 @@
+#diarySearch {
+  width:min(570px,calc(100vw - 28px));max-height:75dvh;margin:clamp(14px,10dvh,100px) auto auto;
+  padding:0;color:var(--ink);background:var(--page);border:1px solid var(--line);
+  border-radius:17px;box-shadow:var(--float-shadow);font:15px/1.6 var(--editor-font-family);
+}
+#diarySearch[open] {display:flex;flex-direction:column}
+#diarySearch::backdrop {background:var(--dialog-shade)}
+#diarySearch header {display:flex;align-items:center;gap:12px;padding:7px 10px 7px 18px;border-bottom:1px solid var(--line)}
+#diarySearch svg {width:21px;height:21px;stroke:var(--muted);fill:none;stroke-width:1.8}
+#diarySearch input {min-width:0;flex:1;border:none;outline:none;font:inherit;font-size:16px;color:inherit;background:transparent}
+#diarySearch button {background:none;border:none;font:inherit;color:inherit;cursor:pointer;border-radius:10px}
+#diarySearch header button {width:44px;height:44px;font-size:23px;color:var(--muted)}
+#diarySearch p {padding:12px 18px;font-size:13px;color:var(--muted)}
+.search-results {min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 8px 8px}
+.search-results:empty {display:none}
+#diarySearch .search-results button {display:block;padding:10px 12px;width:100%;text-align:left;overflow-wrap:anywhere}
+#diarySearch button:is(:hover,:focus-visible),
+#diarySearch:has(input:focus) .current {background:var(--accent-soft)}
+.search-results small {display:block;color:var(--accent);font-size:12px;margin-bottom:3px}
+.search-results mark {color:inherit;background-color:#f6cf72aa}
+.doc ::highlight(diary-search) {background-color:#f6cf72aa}
+.dark .search-results mark,.dark .doc ::highlight(diary-search) {background-color:#966311}
+.doc.search-preview .folded-block:focus > .fold-content {display:block}
+.doc.search-preview .folded-block:focus::before,.doc.search-preview .folded-block:focus::after {display:none}

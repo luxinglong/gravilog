@@ -161,7 +161,7 @@ const oneDriveSync = (() => {
     const doc = mergeBody(original.doc, local.doc, remote.doc);
     const todos = mergeCalendar(original.todos, local.todos, remote.todos);
     if (doc === null || !todos) return null;
-    return { doc, todos, dates: mergeDates(local, remote), stats: mergeStats(local, remote), savedAt: new Date().toISOString() };
+    return { doc, todos, profile: mergeProfiles(local.profile, remote.profile), dates: mergeDates(local, remote), stats: mergeStats(local, remote), savedAt: new Date().toISOString() };
   }
 
   async function reconcile(handle, local) {
