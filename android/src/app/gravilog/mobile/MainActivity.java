@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.ActionMode;
@@ -48,6 +49,11 @@ public final class MainActivity extends Activity {
     public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setDecorFitsSystemWindows(false);
+        // The root draws behind the system bars, including three-button navigation.
+        getWindow().setNavigationBarContrastEnforced(false);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarDividerColor(Color.TRANSPARENT);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
         root = new FrameLayout(this);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -198,7 +204,10 @@ public final class MainActivity extends Activity {
     }
 
     private void setDark(boolean dark) {
-        root.setBackgroundColor(dark ? 0xff121212 : Color.WHITE);
+        int paper = dark ? 0xff191918 : 0xfffdfcf8;
+        getWindow().setBackgroundDrawable(new ColorDrawable(paper));
+        root.setBackgroundColor(paper);
+        web.setBackgroundColor(paper);
         WindowInsetsController controller = getWindow().getInsetsController();
         if (controller != null) {
             int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;

@@ -103,6 +103,8 @@ test('the four-line opening survives folding and system theme changes without re
   await expect(page.locator('#doc')).toHaveAttribute('contenteditable', 'true');
   await expect(page.locator('#doc')).not.toBeFocused();
 
+  await page.locator('#profileTrigger').tap();
+  await expect(page.locator('#profileMenu')).toBeVisible();
   await page.evaluate(() => {
     remote('<p>来自电脑</p>', '2');
     window.refresh = gravilogCheckFolder(false);
@@ -110,6 +112,8 @@ test('the four-line opening survives folding and system theme changes without re
   await expect(page.locator('#doc')).toHaveText('来自电脑');
   await expect(opening).toHaveCount(0);
   await page.evaluate(() => window.refresh);
+  await expect(page.locator('#profileMenu')).toBeVisible();
+  await expect(page.locator('#doc')).not.toBeFocused();
 });
 
 test('offline restart keeps a durable draft and reconnect pushes it with its original revision', async ({ page }) => {

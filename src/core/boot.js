@@ -1,5 +1,5 @@
 resetWritingBaseline();
-initStartupMount();
+initStartupMount().then(() => window.dispatchEvent(new Event('gravilog-started')));
 bindEditWindow();
 // Skip drawing the welcome cover when the previous journal opens automatically.
 const mountCover=new IntersectionObserver(entries=>{

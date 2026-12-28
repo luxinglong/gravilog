@@ -33,10 +33,18 @@ await cp(path.join(root, 'node_modules/@excalidraw/excalidraw/dist/prod/fonts'),
 await cp(path.join(root, 'android/EXCALIDRAW-LICENSE'), path.join(destination, 'vendor/excalidraw/LICENSE'));
 
 const header = `<header class="phone-header">
-  <div class="phone-heading"><strong>Gravilog</strong><span class="phone-feed">只读</span><span class="phone-save" id="phoneSave" role="status">正在打开日记</span></div>
+  <div class="phone-heading"><strong>Gravilog</strong><span class="phone-save" id="phoneSave" role="status">正在打开日记</span></div>
+  <span class="phone-feed">只读</span>
   <button type="button" id="phoneCalendar" data-action="toggle-calendar" aria-label="日历" aria-controls="calendarPanel" aria-expanded="false"><svg aria-hidden="true"><use href="#i-calendar"></use></svg></button>
-  <button type="button" id="phoneReadingMode" aria-controls="doc">仅阅览</button>
-</header>`;
+  <button type="button" id="phoneReadingMode" aria-controls="doc" aria-label="仅阅览">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path/></svg>
+    <span>仅阅览</span>
+  </button>
+</header>
+<dialog id="phoneUpdate" aria-labelledby="profileUpdateMessage" aria-describedby="profileUpdateDetail">
+  <div class="phone-update-brand"><span aria-hidden="true"></span>Gravilog</div>
+  <button type="button" id="phoneUpdateLater" autofocus>稍后提醒</button>
+</dialog>`;
 html = html
   .replace('</head>', '<link rel="stylesheet" href="./mobile.css"><script src="./device.js"></script></head>')
   .replace('<body>', '<body class="android-app">\n' + header)

@@ -10,6 +10,12 @@ function setupAppUpdates(settings, windows, android) {
   const percent = find('profileUpdatePercent');
   const detail = find('profileUpdateDetail');
   const trigger = find('profileTrigger');
+  const prompt = android && find('phoneUpdate');
+  const later = find('phoneUpdateLater');
+  const panelHome = panel.parentElement;
+  const recheckInterval = 4 * 60 * 60 * 1000;
+  const updateOpen = () => settings.open || prompt?.open;
+  let startupFinished = false, automatic = false, lastCheck = 0;
   let version, size, next, autoInstall = false, locked = false;
   const mb = bytes => (bytes / 1048576).toFixed(1);
   const failures = {
@@ -34,11 +40,16 @@ function setupAppUpdates(settings, windows, android) {
     if (action) button.textContent = label;
     if (settings.open && (locked || action)) panel.scrollIntoView({ block: 'nearest' });
     check.disabled = !action && !progress.hidden;
+    if (prompt?.open) later.textContent = '关闭';
   }
 
   function lock(active) {
     locked = active;
     settings.toggleAttribute('data-installing', active);
+    if (prompt) {
+      prompt.toggleAttribute('data-installing', active);
+      later.hidden = active;
+    }
     for (const section of settings.querySelectorAll('header,section:not(#profileVersionSection)')) {
       section.inert = active;
     }
@@ -50,12 +61,12 @@ function setupAppUpdates(settings, windows, android) {
   }
 
   function canInstall() {
-    return settings.open && !document.hidden && syncReady && !mountConflict && !committingSelection &&
+    return updateOpen() && !document.hidden && syncReady && !mountConflict && !committingSelection &&
       !composingStats && !document.body.classList.contains('canvas-open') && !window.gravilogFolderBusy?.();
   }
 
   async function install() {
-    if (locked || !settings.open) return;
+    if (locked || !updateOpen()) return;
     lock(true);
     show('正在保存日记', '等待本地保存和同步写入完成…', null);
     try {
@@ -88,7 +99,20 @@ function setupAppUpdates(settings, windows, android) {
     } catch { receive('downloadFailed'); }
   }
 
-  async function lookup() {
+  function offerUpdate() {
+    if (!prompt || !automatic || !startupFinished || next !== download || document.hidden) return;
+    automatic = false;
+    // Never interrupt a conflict, an active edit or a dialog the user already opened.
+    if (!syncReady || mountConflict || composingStats || document.activeElement?.isContentEditable ||
+        document.querySelector('dialog[open], .canvas-overlay.show, .presenter.show, #profileMenu:not([hidden])')) return;
+    later.before(panel);
+    later.textContent = '稍后提醒';
+    prompt.showModal();
+  }
+
+  async function lookup(background = false) {
+    automatic = background;
+    lastCheck = Date.now();
     show('正在检查更新…', '', null);
     trigger.classList.remove('has-update');
     trigger.removeAttribute('title');
@@ -111,6 +135,7 @@ function setupAppUpdates(settings, windows, android) {
         show('发现新版本 v' + version, mb(size) + ' MB · ' + (android
           ? '安装时可能需要系统确认，更新后请重新打开应用。'
           : '安装前将保存日记，完成后自动重启应用。'), undefined, download, '下载并安装');
+        offerUpdate();
         break;
       case 'latest':
         show('已是最新版本');
@@ -125,7 +150,7 @@ function setupAppUpdates(settings, windows, android) {
         show('正在校验安装包', '核对更新文件的完整性…', null);
         break;
       case 'ready':
-        if (autoInstall && settings.open && !document.hidden) void install();
+        if (autoInstall && updateOpen() && !document.hidden) void install();
         else ready();
         break;
       case 'installing':
@@ -150,10 +175,29 @@ function setupAppUpdates(settings, windows, android) {
   if (android) {
     find('profileVersion').textContent = 'Gravilog v' + android.version();
     window.gravilogUpdateEvent = receive;
+    if (prompt) {
+      window.addEventListener('gravilog-started', () => {
+        startupFinished = true;
+        offerUpdate();
+      }, { once: true });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden || !startupFinished || updateOpen() || locked) return;
+        if (automatic && next === download) offerUpdate();
+        else if (!check.disabled && (!next || next === download) && Date.now() - lastCheck >= recheckInterval) {
+          void lookup(true);
+        }
+      });
+      later.addEventListener('click', () => prompt.close());
+      prompt.addEventListener('cancel', event => { if (locked) event.preventDefault(); });
+      prompt.addEventListener('close', () => {
+        autoInstall = false;
+        panelHome.append(panel);
+      });
+    }
   } else windows.onUpdate(({ phase, bytes }) => receive(phase, bytes));
   settings.addEventListener('cancel', event => { if (locked) event.preventDefault(); });
   settings.addEventListener('close', () => { autoInstall = false; });
   button.addEventListener('click', () => { void next?.(); });
-  check.addEventListener('click', lookup);
-  void lookup();
+  check.addEventListener('click', () => lookup());
+  void lookup(true);
 }

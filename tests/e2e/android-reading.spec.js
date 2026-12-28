@@ -54,7 +54,7 @@ test('keeps the cover display read-only and restores the inner screen layout and
       await expect(page.locator('#fbar')).toBeHidden();
       await expect(page.locator('#phoneCalendar')).toBeHidden();
       await expect(page.locator('#calendarPanel')).toBeHidden();
-      await expect(profile).toBeDisabled();
+      await expect(profile).toBeEnabled();
       await expect(page.locator('.phone-feed')).toBeVisible();
       const rect = await editor.boundingBox();
       expect(rect.x).toBeGreaterThanOrEqual(20);
@@ -63,6 +63,15 @@ test('keeps the cover display read-only and restores the inner screen layout and
     await expect(page.locator('#mountGate')).toBeHidden();
     await expect(page.locator('#journalOpening .opening-mark i')).toHaveCount(4);
     await expect(page.locator('#journalOpening')).toHaveCount(0);
+    await checkCover();
+    await profile.tap();
+    await expect(page.locator('#profileMenu')).toBeVisible();
+    await expect(page.locator('#taskTrigger')).toBeHidden();
+    await expect(page.locator('#libraryTrigger')).toBeHidden();
+    await page.locator('#profileMenu [data-action="open-profile-settings"]').tap();
+    await expect(page.locator('#profileSettings')).toBeVisible();
+    await expect(page.locator('#profileStorage')).toBeHidden();
+    await page.getByRole('button', { name: '关闭设置' }).tap();
     await checkCover();
     await editor.locator('p').tap();
     await page.keyboard.insertText('不能编辑');
@@ -146,6 +155,10 @@ test('keeps the cover display read-only and restores the inner screen layout and
     await editor.locator('p').tap();
     await page.keyboard.insertText('恢复编辑');
     await expect(editor.locator('p')).toContainText('恢复编辑');
+    await profile.tap();
+    await expect(settings).toBeVisible();
+    await profile.tap();
+    await expect(settings).toBeHidden();
 
     const marker = page.getByRole('button', { name: '水彩笔', exact: true });
     await marker.tap();

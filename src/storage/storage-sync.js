@@ -57,7 +57,8 @@ function unlockEditor(){
   updateEditorEditability();
   updateStorStatus(fileWritable);
   for(const id of ['mergeLocal','mergeRemote','mergeEditor'])document.getElementById(id)?.replaceChildren();
-  if(doc.isContentEditable)doc.focus();
+  // A phone refresh must not steal focus from the avatar menu or open the keyboard.
+  if(doc.isContentEditable&&!document.body.classList.contains('android-app'))doc.focus();
   notifyTaskChange();
   if(directoryHandle?.offlineSync&&latestFileSnapshot)queueFileWrite();
 }

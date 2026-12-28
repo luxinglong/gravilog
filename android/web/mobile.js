@@ -8,9 +8,9 @@
   const toolbar = document.getElementById('fbar');
   const content = document.querySelector('.main');
   const header = document.querySelector('.phone-header');
-  const profileTrigger = document.getElementById('profileTrigger');
-  header.prepend(document.getElementById('profileDock'));
-  header.querySelector('.phone-heading').after(document.getElementById('diarySearchButton'));
+  const updateDialog = document.getElementById('phoneUpdate');
+  header.append(document.getElementById('profileDock'));
+  header.querySelector('.phone-feed').after(document.getElementById('diarySearchButton'));
   const search = document.getElementById('diarySearch');
   const readingModeKey = 'diary_phone_reading';
   const foldable = window.GravilogDevice.isFoldable?.() ?? true;
@@ -44,7 +44,12 @@
     updateEditorEditability();
     doc.setAttribute('aria-readonly', String(editorReadOnly));
     document.body.classList.toggle('phone-reading', editorReadOnly);
-    readingButton.textContent = editorReadOnly ? '继续编辑' : '仅阅览';
+    const label = editorReadOnly ? '继续编辑' : '仅阅览';
+    readingButton.querySelector('span').textContent = label;
+    readingButton.setAttribute('aria-label', label);
+    readingButton.querySelector('path').setAttribute('d', editorReadOnly
+      ? 'M4 16 16 4q2-2 4 0t0 4L8 20l-5 1zM14 6l4 4'
+      : 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14');
     notifyTaskChange();
   }
 
@@ -82,13 +87,12 @@
     const cover = foldable && !expanded;
     document.body.classList.toggle('phone-cover', cover);
     document.body.classList.toggle('phone-compact', !expanded && !cover);
-    profileTrigger.disabled = cover;
     if (!expanded && !calendar.hidden) closeCalendar(false);
     if (cover) {
       closeProfileMenu();
       if (taskCenter.open) closeTaskCenter();
       for (const dialog of document.querySelectorAll('dialog[open]')) {
-        if (dialog === search || dialog.id === 'journalOpening' || dialog.id === 'oneDrivePicker') continue;
+        if (dialog === search || dialog === updateDialog || dialog.id === 'journalOpening' || dialog.id === 'oneDrivePicker') continue;
         if (!dialog.hasAttribute('data-installing')) dialog.close();
       }
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -98,7 +102,7 @@
   window.addEventListener('resize', adaptLayout);
   wide.addEventListener('change', adaptLayout);
   // Keep both columns stable when tapping the editor or its formatting tools.
-  for (const area of [content, toolbar, header]) {
+  for (const area of [content, toolbar, header, updateDialog]) {
     area.addEventListener('click', event => {
       if (expanded) event.stopPropagation();
     });
@@ -110,6 +114,8 @@
     connectButton.textContent = cloudLinked() ? '重新连接 OneDrive' : '连接 OneDrive';
     reloadButton.textContent = cloudLinked() ? '立即同步' : '读取目录更新';
     const problem = cloudLinked() && oneDriveSync.failure;
+    appStatus.dataset.state = problem || unsavedRecovery || mountConflict ? 'warning'
+      : !syncReady || fileWritePending || hasPendingSync() || oneDriveSync.checking ? 'busy' : 'saved';
     syncDetail.hidden = !problem;
     syncDetail.textContent = problem || '';
     if (!syncReady) appStatus.textContent = mountConflict || hasPendingSync() ? '同步已暂停' : '正在打开日记';
@@ -241,7 +247,7 @@
 
   window.gravilogFolderBusy = () => folderBusy || composing;
   window.gravilogCheckFolder = async (manual = false) => {
-    if (settings.hasAttribute('data-installing')) return;
+    if (settings.hasAttribute('data-installing') || updateDialog.hasAttribute('data-installing')) return;
     if (folderBusy || !linked() || !syncReady || document.hidden) return;
     folderBusy = true;
     const clean = () => syncReady && !fileWritePending && !composing && !saveTimer && !localSaveTimer && !latestFileSnapshot && !hasPendingSync();
@@ -311,6 +317,10 @@
     window.GravilogDevice.exportBackup('diary_' + todayStr() + '.json', JSON.stringify(snapshot, null, 2));
   };
   window.gravilogBack = () => {
+    if (updateDialog.open) {
+      if (!updateDialog.hasAttribute('data-installing')) updateDialog.close();
+      return true;
+    }
     if (document.getElementById('journalOpening')?.open) return false;
     if (search.open) { search.close(); return true; }
     if (document.getElementById('imgModal').classList.contains('show')) { closeImagePreview(); return true; }
