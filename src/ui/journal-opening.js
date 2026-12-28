@@ -77,7 +77,7 @@ const withJournalOpening = (() => {
 
   return async function withJournalOpening(open) {
     // Restoring a directory calls this function again for the actual read.
-    if (active || !window.desktopDiarySync || document.body.classList.contains('android-app')) return open();
+    if (active || !window.desktopDiarySync) return open();
 
     const events = new AbortController();
     const { signal } = events;
@@ -114,13 +114,24 @@ const withJournalOpening = (() => {
         });
     try {
       const result = await open();
-      // Never conceal a conflict or a failed mount behind the animation.
-      if (!reduced && !mountConflict && !document.getElementById('mountMsg').classList.contains('err')) {
+      const message = document.getElementById('mountMsg');
+      if (!reduced && !mountConflict && !message.classList.contains('err')) {
         cover.classList.add('ready');
+        // OneDrive can restore a cached diary and report a conflict during playback.
+        const errors = new MutationObserver(() => {
+          if (message.classList.contains('err')) events.abort();
+        });
+        errors.observe(message, { attributes: true, attributeFilter: ['class'] });
+        signal.addEventListener('abort', () => errors.disconnect(), { once: true });
         await playback;
-        await cover
-          .animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: 'ease-in-out', fill: 'forwards' })
-          .finished.catch(() => {});
+        if (signal.aborted) return result;
+        const fade = cover.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration: 300,
+          easing: 'ease-in-out',
+          fill: 'forwards',
+        });
+        signal.addEventListener('abort', () => fade.cancel(), { once: true });
+        await fade.finished.catch(() => {});
       }
       return result;
     } finally {
@@ -130,7 +141,11 @@ const withJournalOpening = (() => {
       cover.remove();
       if (syncReady) {
         updateEditorEditability();
-        if (doc.isContentEditable && !document.querySelector('dialog[open]')) doc.focus({ preventScroll: true });
+        // On phones, leave the keyboard closed until the user taps the editor.
+        const mobile = document.body.classList.contains('android-app');
+        if (!mobile && doc.isContentEditable && !document.querySelector('dialog[open]')) {
+          doc.focus({ preventScroll: true });
+        }
       }
     }
   };

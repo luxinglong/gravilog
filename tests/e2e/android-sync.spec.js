@@ -75,6 +75,43 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
 });
 
+test('the four-line opening survives folding and system theme changes without replaying on sync', async ({ page }) => {
+  const opening = page.locator('#journalOpening');
+  const lines = opening.locator('.opening-mark i');
+  await expect(opening).toBeVisible();
+  await expect(lines).toHaveCount(4);
+  await expect(page.locator('#doc')).toHaveAttribute('contenteditable', 'false');
+  await lines.evaluateAll(items => {
+    window.openingTracks = items.map(line => line.getAnimations()[0]);
+    for (const track of openingTracks) {
+      track.pause();
+      track.currentTime = 675;
+    }
+    GravilogDevice.systemDark = () => true;
+    dispatchEvent(new Event('gravilog-system-appearance'));
+  });
+  await expect(lines.first()).toHaveCSS('background-color', 'rgb(250, 250, 250)');
+  await page.setViewportSize({ width: 360, height: 760 });
+  await expect(page.locator('body')).toHaveClass(/phone-cover/);
+  await expect(opening).toBeVisible();
+  await page.setViewportSize({ width: 840, height: 900 });
+  await expect(page.locator('body')).not.toHaveClass(/phone-cover/);
+  await expect(opening).toBeVisible();
+  expect(await lines.evaluateAll(items => items.every((line, i) => line.getAnimations()[0] === openingTracks[i]))).toBe(true);
+  await page.evaluate(() => openingTracks.forEach(track => track.play()));
+  await expect(opening).toHaveCount(0);
+  await expect(page.locator('#doc')).toHaveAttribute('contenteditable', 'true');
+  await expect(page.locator('#doc')).not.toBeFocused();
+
+  await page.evaluate(() => {
+    remote('<p>来自电脑</p>', '2');
+    window.refresh = gravilogCheckFolder(false);
+  });
+  await expect(page.locator('#doc')).toHaveText('来自电脑');
+  await expect(opening).toHaveCount(0);
+  await page.evaluate(() => window.refresh);
+});
+
 test('offline restart keeps a durable draft and reconnect pushes it with its original revision', async ({ page }) => {
   await page.evaluate(() => { sessionStorage.offline = '1'; });
   await page.reload();
@@ -118,6 +155,7 @@ test('concurrent edits of one paragraph stop for review and keep both versions',
     remote('<p>电脑</p><p>乙</p>', '2');
     await edit('<p>手机</p><p>乙</p>');
   });
+  await expect(page.locator('#journalOpening')).toHaveCount(0, { timeout: 1200 });
   await expect(page.locator('#mergeLocal')).toContainText('手机');
   await expect(page.locator('#mergeRemote')).toContainText('电脑');
   expect(await page.evaluate(() => [writes, localFile('draft.json').doc])).toEqual([[], '<p>手机</p><p>乙</p>']);

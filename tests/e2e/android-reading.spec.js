@@ -61,6 +61,8 @@ test('keeps the cover display read-only and restores the inner screen layout and
       expect(rect.x + rect.width).toBeLessThanOrEqual(page.viewportSize().width - 20);
     };
     await expect(page.locator('#mountGate')).toBeHidden();
+    await expect(page.locator('#journalOpening .opening-mark i')).toHaveCount(4);
+    await expect(page.locator('#journalOpening')).toHaveCount(0);
     await checkCover();
     await editor.locator('p').tap();
     await page.keyboard.insertText('不能编辑');

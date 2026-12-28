@@ -88,7 +88,8 @@
       closeProfileMenu();
       if (taskCenter.open) closeTaskCenter();
       for (const dialog of document.querySelectorAll('dialog[open]')) {
-        if (dialog !== search && dialog.id !== 'oneDrivePicker' && !dialog.hasAttribute('data-installing')) dialog.close();
+        if (dialog === search || dialog.id === 'journalOpening' || dialog.id === 'oneDrivePicker') continue;
+        if (!dialog.hasAttribute('data-installing')) dialog.close();
       }
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     } else if (expanded && showCalendar) openCalendar(false);
@@ -123,15 +124,17 @@
   }
   new MutationObserver(updateStatus).observe(cloudStatus, { childList: true });
 
-  async function openSelection(selection) {
-    const candidate = nativeSyncDirectory(selection);
-    const snapshot = await readSnapshotFromDirectoryHandle(candidate, { requireDiary: true });
-    if (hasPendingSync() || fileWritePending || composing || mountConflict) {
-      alert('检测到新的本机修改，请保存后再连接。');
-      return;
-    }
-    await mountNativeLocation(selection, { remember: true, protectLocal: directoryHandle?.id !== selection.id,
-      candidate, snapshot });
+  function openSelection(selection) {
+    return withJournalOpening(async () => {
+      const candidate = nativeSyncDirectory(selection);
+      const snapshot = await readSnapshotFromDirectoryHandle(candidate, { requireDiary: true });
+      if (hasPendingSync() || fileWritePending || composing || mountConflict) {
+        alert('检测到新的本机修改，请保存后再连接。');
+        return;
+      }
+      await readNativeLocation(selection, { remember: true, protectLocal: directoryHandle?.id !== selection.id,
+        candidate, snapshot });
+    });
   }
 
   async function chooseFolder() {
@@ -256,7 +259,8 @@
         if (!unchanged()) return;
         const candidate = nativeSyncDirectory(current);
         const snapshot = await readSnapshotFromDirectoryHandle(candidate, { requireDiary: true });
-        if (unchanged()) await mountNativeLocation(current, { candidate, snapshot });
+        // Refreshing the open diary on resume or polling should not replay the opening.
+        if (unchanged()) await readNativeLocation(current, { candidate, snapshot });
       } else if (unchanged() && cloudLinked()) oneDriveSync.succeeded();
     } catch (error) {
       if (cloudLinked()) oneDriveSync.failed(error);
@@ -307,6 +311,7 @@
     window.GravilogDevice.exportBackup('diary_' + todayStr() + '.json', JSON.stringify(snapshot, null, 2));
   };
   window.gravilogBack = () => {
+    if (document.getElementById('journalOpening')?.open) return false;
     if (search.open) { search.close(); return true; }
     if (document.getElementById('imgModal').classList.contains('show')) { closeImagePreview(); return true; }
     const picker = document.getElementById('oneDrivePicker');
