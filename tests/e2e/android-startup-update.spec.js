@@ -109,6 +109,25 @@ test('deferral keeps the calendar closed and manual update available, without re
   expect(await page.evaluate(() => calls)).toEqual(['check', 'check', 'download']);
 });
 
+test('the transparent Gravilog mark follows the theme on both screens', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
+  await launch(page, 'latest');
+  const logo = page.locator('.phone-header').getByRole('img', { name: 'Gravilog' });
+  await expect(logo).toBeVisible();
+  await expect(logo).toHaveJSProperty('naturalWidth', 64);
+  await expect(logo).toHaveCSS('filter', 'none');
+  await expect(logo).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const svg = await logo.evaluate(async image => (await fetch(image.src)).text());
+  expect(svg).not.toContain('<rect');
+  expect(svg.match(/<path /g)).toHaveLength(4);
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(logo).toHaveCSS('filter', 'invert(1)');
+  const mark = await logo.boundingBox();
+  const status = await page.locator('#phoneSave').boundingBox();
+  expect(mark.y + mark.height).toBeLessThanOrEqual(status.y);
+});
+
 test('a late result cannot interrupt typing and the dark page covers the bottom edge', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
   await launch(page, null);

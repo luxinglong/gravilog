@@ -13,8 +13,10 @@ body.android-app {
   border-bottom:1px solid var(--line);background:var(--page);z-index:140;
 }
 .android-app.mounting .phone-header {z-index:910}
-.phone-heading {flex:1;min-width:0;display:grid;gap:4px;line-height:1.25}
-.phone-heading strong {font-size:20px;font-weight:650;letter-spacing:-.035em;color:var(--heading)}
+.phone-heading {flex:1;min-width:0;display:grid;gap:3px}
+/* Use the transparent four-line asset in both themes. The dark favicon has a tile. */
+.phone-logo {display:block;width:30px;height:auto;margin-left:-2px;user-select:none}
+.dark .phone-logo {filter:invert(1)}
 .phone-save {
   display:block;font-size:12px;color:var(--muted);line-height:1.4;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
@@ -56,14 +58,13 @@ body.android-app {
   .android-app .phone-header {gap:2px;padding-block:8px}
   .android-app .profile-dock {margin-left:2px}
   .phone-heading {gap:2px}
-  .phone-heading strong {font-size:18px}
+  .phone-heading .phone-logo {width:27px}
   #phoneReadingMode {padding:0;background:transparent}
   #phoneReadingMode span {display:none}
 }
 @media(max-width:359px) {
   .android-app .phone-header {padding-inline:12px 6px;gap:0}
   .android-app .profile-dock {margin:0}
-  .phone-heading strong {font-size:16px}
   .phone-save {font-size:11px}
 }
 .android-app .main {position:relative;min-height:0}
@@ -101,6 +102,7 @@ body.android-app {
   .android-app .sidebar > * {flex:none}
   body.android-app {--phone-header:56px}
   .android-app .phone-header {padding-block:3px}
+  .phone-heading .phone-logo {width:25px}
   .android-app .doc {padding-top:14px}
 }
 .android-app .mount-panel {width:min(100%,680px)}
@@ -154,12 +156,7 @@ body.android-app {
   background:var(--page);color:var(--ink);border:1px solid var(--line);border-radius:22px;box-shadow:var(--float-shadow);
 }
 #phoneUpdate::backdrop {background:var(--dialog-shade);backdrop-filter:blur(4px)}
-.phone-update-brand {display:flex;align-items:center;gap:10px;font-size:18px;font-weight:650;letter-spacing:-.03em}
-.phone-update-brand span {
-  width:36px;height:36px;border:1px solid var(--line);border-radius:10px;
-  background:var(--subtle) url('./src/assets/symbol-light.svg') center/23px no-repeat;
-}
-.dark .phone-update-brand span {background-image:url('./src/assets/symbol-dark.svg')}
+#phoneUpdate .phone-logo {width:36px;margin-left:-3px}
 #phoneUpdate #profileUpdatePanel {margin:20px 0 0;padding:0;background:none}
 #phoneUpdate #profileUpdateMessage {font-size:20px;color:var(--heading);line-height:1.4}
 #phoneUpdate #profileUpdateDetail {margin:8px 0 20px;color:var(--muted);font-size:14px;line-height:1.65}
