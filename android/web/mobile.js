@@ -15,7 +15,6 @@
   const readingModeKey = 'diary_phone_reading';
   const foldable = window.GravilogDevice.isFoldable?.() ?? true;
   let expanded;
-  let showCalendar = true;
   const reloadButton = document.getElementById('phoneReloadFolder');
   const connectButton = document.getElementById('phoneLinkOneDrive');
   const disconnectButton = document.getElementById('phoneDisconnectOneDrive');
@@ -82,12 +81,12 @@
   function adaptLayout() {
     const next = wide.matches && Math.min(screen.width, screen.height) >= 600;
     if (next === expanded) return;
-    if (expanded) showCalendar = !calendar.hidden;
     expanded = next;
     const cover = foldable && !expanded;
     document.body.classList.toggle('phone-cover', cover);
     document.body.classList.toggle('phone-compact', !expanded && !cover);
-    if (!expanded && !calendar.hidden) closeCalendar(false);
+    // Start each layout with the diary alone. Resizing within it keeps manual choices.
+    if (!calendar.hidden) closeCalendar(false);
     if (cover) {
       closeProfileMenu();
       if (taskCenter.open) closeTaskCenter();
@@ -96,7 +95,7 @@
         if (!dialog.hasAttribute('data-installing')) dialog.close();
       }
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    } else if (expanded && showCalendar) openCalendar(false);
+    }
     updateReadingMode();
   }
   window.addEventListener('resize', adaptLayout);

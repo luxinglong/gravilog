@@ -74,11 +74,27 @@ test('offers the update after opening and runs the verified installer from the p
   await expect(page.locator('#doc')).toHaveAttribute('contenteditable', 'false');
 });
 
-test('deferral keeps the calendar and manual update available, without repeated prompts', async ({ page }) => {
+test('wide startup ignores legacy pinning and keeps a manually opened calendar across update deferral', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('diary_calendar_pinned', '1'));
+  await launch(page, null);
+  const calendar = page.locator('#calendarPanel');
+  await expect(page.locator('#doc')).toHaveAttribute('contenteditable', 'true');
+  await expect(calendar).toBeHidden();
+  await page.locator('#phoneCalendar').tap();
+  await expect(calendar).toBeVisible();
+  await page.evaluate(() => gravilogUpdateEvent('available', 1048576, '1.0.7'));
+  await page.locator('#phoneUpdateLater').tap();
+  await expect(calendar).toBeVisible();
+  await page.reload();
+  await expect(calendar).toBeHidden();
+});
+
+test('deferral keeps the calendar closed and manual update available, without repeated prompts', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
   await launch(page);
   await page.locator('#phoneUpdateLater').tap();
-  await expect(page.locator('#calendarPanel')).toBeVisible();
+  await expect(page.locator('#calendarPanel')).toBeHidden();
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.locator('#phoneUpdate')).toBeHidden();
   expect(await page.evaluate(() => calls)).toEqual(['check']);

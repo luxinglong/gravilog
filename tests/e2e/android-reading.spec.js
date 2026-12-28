@@ -83,8 +83,15 @@ test('keeps the cover display read-only and restores the inner screen layout and
     await page.setViewportSize({ width: 760, height: 360 });
     await checkCover();
     await page.setViewportSize({ width: 840, height: 900 });
+    const calendarButton = page.locator('#phoneCalendar');
+    await expect(calendarButton).toBeVisible();
+    await expect(calendarButton).toHaveAttribute('aria-expanded', 'false');
+    await expect(calendar).toBeHidden();
+    const fullWidth = (await editor.boundingBox()).width;
+    await calendarButton.tap();
     await expect(calendar).toBeVisible();
     const rect = await editor.boundingBox();
+    expect(rect.width).toBeLessThan(fullWidth);
     expect(rect.x).toBeGreaterThanOrEqual(28);
     expect(rect.x + rect.width + 28).toBeLessThanOrEqual((await calendar.boundingBox()).x);
     for (const id of ['#phoneSave', '#profileTrigger', '#phoneCalendar']) {
@@ -94,7 +101,8 @@ test('keeps the cover display read-only and restores the inner screen layout and
     await page.setViewportSize({ width: 360, height: 760 });
     await checkCover();
     await page.setViewportSize({ width: 840, height: 900 });
-    await expect(calendar).toBeVisible();
+    await expect(calendarButton).toBeVisible();
+    await expect(calendar).toBeHidden();
     await expect(editor).toHaveAttribute('contenteditable', 'true');
     await expect(editor.locator('p')).toHaveCSS('font-size', '16px');
     await expect(editor.locator('p')).toHaveCSS('line-height', '28.8px');
