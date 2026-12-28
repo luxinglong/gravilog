@@ -4,21 +4,21 @@ body.android-app {
   height:100%;height:100dvh;overflow:hidden;overscroll-behavior:none;
   --phone-gutter:clamp(20px,4vw,46px);
   --phone-bg:var(--page);--phone-ink:var(--ink);--phone-line:var(--line);
-  --phone-header:76px;
+  --phone-header:68px;
   background:var(--page);color:var(--ink);transition:none;
 }
 .android-app .phone-header {
   display:flex;align-items:center;gap:8px;flex:none;min-height:var(--phone-header);
-  padding:10px calc(var(--phone-gutter) - 6px) 10px var(--phone-gutter);
+  padding:8px calc(var(--phone-gutter) - 6px) 8px var(--phone-gutter);
   border-bottom:1px solid var(--line);background:var(--page);z-index:140;
 }
 .android-app.mounting .phone-header {z-index:910}
-.phone-heading {flex:1;min-width:0;display:grid;gap:3px}
+.phone-heading {display:flex;align-items:center;flex:1;min-width:0;gap:14px}
 /* Use the transparent four-line asset in both themes. The dark favicon has a tile. */
-.phone-logo {display:block;width:30px;height:auto;margin-left:-2px;user-select:none}
+.phone-logo {display:block;flex:none;width:30px;height:auto;margin-left:-2px;user-select:none}
 .dark .phone-logo {filter:invert(1)}
 .phone-save {
-  display:block;font-size:12px;color:var(--muted);line-height:1.4;
+  display:block;min-width:0;font-size:13px;color:var(--muted);line-height:1.4;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 .phone-save::before {
@@ -43,24 +43,19 @@ body.android-app {
   border:none;border-radius:12px;color:var(--ink);background:none;font:inherit;font-size:14px;touch-action:manipulation;
 }
 .phone-header > button svg {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.phone-header > button[aria-expanded=true],.phone-header > button:active {background:var(--accent-soft);color:var(--accent)}
-#phoneReadingMode {padding:0 14px;background:var(--subtle);font-weight:500}
-.phone-reading #phoneReadingMode {color:var(--accent);background:var(--accent-soft)}
-.android-app .phone-feed,.android-app :is(.stor,#calPin,#calTrigger,#writingDateTooltip) {display:none}
-.phone-cover :is(#phoneReadingMode,#phoneCalendar,#calendarPanel,#taskTrigger,#libraryTrigger,#taskSelectionAction,#canvasOverlay,#presenter),
+.phone-header > button:active,#phoneReadingMode[aria-pressed=true] {background:var(--accent-soft);color:var(--accent)}
+#phoneReadingMode[aria-pressed=true] path:first-child {fill:currentColor}
+#phoneReadingMode[aria-pressed=true] path:last-child {stroke:var(--accent-soft)}
+.android-app :is(.stor,#calPin,#writingDateTooltip) {display:none}
+.phone-cover :is(#calTrigger,#calendarPanel,#taskTrigger,#libraryTrigger,#taskSelectionAction,#canvasOverlay,#presenter),
 .phone-cover #profileSettings :is([aria-labelledby="profileDetailsTitle"],#profileStorage) {display:none}
-.android-app.phone-cover .phone-feed {
-  display:block;flex:none;color:var(--muted);background:var(--subtle);border-radius:8px;
-  padding:5px 9px;font-size:12px;line-height:1.4;margin-right:6px;
-}
 @media(max-width:599px) {
-  body.android-app {--phone-header:68px}
-  .android-app .phone-header {gap:2px;padding-block:8px}
+  body.android-app {--phone-header:62px}
+  .android-app .phone-header {gap:2px;padding-block:6px}
   .android-app .profile-dock {margin-left:2px}
-  .phone-heading {gap:2px}
+  .phone-heading {gap:10px}
+  .phone-save {font-size:12px}
   .phone-heading .phone-logo {width:27px}
-  #phoneReadingMode {padding:0;background:transparent}
-  #phoneReadingMode span {display:none}
 }
 @media(max-width:359px) {
   .android-app .phone-header {padding-inline:12px 6px;gap:0}

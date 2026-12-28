@@ -48,14 +48,23 @@ test('keeps the cover display read-only and restores the inner screen layout and
     const code = editor.locator('pre > code').first();
     const profile = page.getByRole('button', { name: '个人菜单' });
     const calendar = page.getByRole('region', { name: '写作日历' });
+    const mode = page.getByRole('button', { name: '仅阅览' });
+    const calendarButton = page.locator('#profileMenu').getByRole('button', { name: '日历' });
+    const toggleCalendar = async () => {
+      await profile.tap();
+      await calendarButton.tap();
+      await expect(page.locator('#profileMenu')).toBeHidden();
+    };
     const checkCover = async () => {
       await expect(editor).toHaveAttribute('contenteditable', 'false');
-      await expect(page.locator('#phoneReadingMode')).toBeHidden();
+      await expect(mode).toBeVisible();
+      await expect(mode).toBeDisabled();
+      await expect(mode).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('#fbar')).toBeHidden();
-      await expect(page.locator('#phoneCalendar')).toBeHidden();
+      await expect(page.locator('.phone-header > [data-action="toggle-calendar"]')).toHaveCount(0);
       await expect(page.locator('#calendarPanel')).toBeHidden();
       await expect(profile).toBeEnabled();
-      await expect(page.locator('.phone-feed')).toBeVisible();
+      await expect(page.locator('.phone-header')).not.toContainText(/只读|仅阅览|继续编辑/);
       const rect = await editor.boundingBox();
       expect(rect.x).toBeGreaterThanOrEqual(20);
       expect(rect.x + rect.width).toBeLessThanOrEqual(page.viewportSize().width - 20);
@@ -66,6 +75,7 @@ test('keeps the cover display read-only and restores the inner screen layout and
     await checkCover();
     await profile.tap();
     await expect(page.locator('#profileMenu')).toBeVisible();
+    await expect(calendarButton).toBeHidden();
     await expect(page.locator('#taskTrigger')).toBeHidden();
     await expect(page.locator('#libraryTrigger')).toBeHidden();
     await page.locator('#profileMenu [data-action="open-profile-settings"]').tap();
@@ -83,30 +93,32 @@ test('keeps the cover display read-only and restores the inner screen layout and
     await page.setViewportSize({ width: 760, height: 360 });
     await checkCover();
     await page.setViewportSize({ width: 840, height: 900 });
-    const calendarButton = page.locator('#phoneCalendar');
-    await expect(calendarButton).toBeVisible();
-    await expect(calendarButton).toHaveAttribute('aria-expanded', 'false');
+    await expect(mode).toBeEnabled();
+    await expect(mode).toHaveAttribute('aria-pressed', 'false');
+    await expect(calendarButton).toBeHidden();
     await expect(calendar).toBeHidden();
     const fullWidth = (await editor.boundingBox()).width;
-    await calendarButton.tap();
+    await toggleCalendar();
     await expect(calendar).toBeVisible();
     const rect = await editor.boundingBox();
     expect(rect.width).toBeLessThan(fullWidth);
     expect(rect.x).toBeGreaterThanOrEqual(28);
     expect(rect.x + rect.width + 28).toBeLessThanOrEqual((await calendar.boundingBox()).x);
-    for (const id of ['#phoneSave', '#profileTrigger', '#phoneCalendar']) {
+    for (const id of ['#phoneSave', '#profileTrigger', '#phoneReadingMode']) {
       const header = await page.locator(id).boundingBox();
       expect(header.y + header.height).toBeLessThanOrEqual(rect.y);
     }
     await page.setViewportSize({ width: 360, height: 760 });
     await checkCover();
     await page.setViewportSize({ width: 840, height: 900 });
-    await expect(calendarButton).toBeVisible();
+    await expect(mode).toBeEnabled();
     await expect(calendar).toBeHidden();
     await expect(editor).toHaveAttribute('contenteditable', 'true');
     await expect(editor.locator('p')).toHaveCSS('font-size', '16px');
     await expect(editor.locator('p')).toHaveCSS('line-height', '28.8px');
-    await page.getByRole('button', { name: '仅阅览' }).tap();
+    await mode.tap();
+    await expect(mode).toHaveAttribute('aria-pressed', 'true');
+    await expect(mode).toHaveText('');
     await expect(editor).toHaveAttribute('contenteditable', 'false');
     await expect(page.locator('#fbar')).toBeHidden();
     await profile.tap();
@@ -124,7 +136,7 @@ test('keeps the cover display read-only and restores the inner screen layout and
     await storage.getByRole('button', { name: '选择手机文件夹…' }).tap();
     await expect.poll(() => page.evaluate(() => window.folderPickerCalled)).toBe(true);
     await expect(storage).toBeHidden();
-    if (!await calendar.isVisible()) await page.locator('#phoneCalendar').tap();
+    if (!await calendar.isVisible()) await toggleCalendar();
     await calendar.locator('[data-cal-date="2026-12-12"]').tap();
     const highlight = () => page.evaluate(() => CSS.highlights.has('diary-writing-day'));
     await expect.poll(highlight).toBe(true);
@@ -149,7 +161,9 @@ test('keeps the cover display read-only and restores the inner screen layout and
     await page.reload();
     await expect(page.locator('#mountGate')).toBeHidden();
     await expect(editor).toHaveAttribute('contenteditable', 'false');
-    await page.getByRole('button', { name: '继续编辑' }).tap();
+    await expect(mode).toHaveAttribute('aria-pressed', 'true');
+    await mode.tap();
+    await expect(mode).toHaveAttribute('aria-pressed', 'false');
     await expect(editor).toHaveAttribute('contenteditable', 'true');
     await expect(page.locator('#fbar')).toBeVisible();
     await profile.tap();
@@ -190,10 +204,10 @@ test('keeps the cover display read-only and restores the inner screen layout and
     await page.reload();
     await expect(editor).toHaveAttribute('contenteditable', 'true');
     await expect(profile).toBeEnabled();
-    await page.locator('#phoneCalendar').tap();
+    await toggleCalendar();
     await expect(calendar).toBeVisible();
     await expect(editor).toBeHidden();
-    await page.locator('#phoneCalendar').tap();
+    await toggleCalendar();
     await expect(editor).toBeVisible();
   } finally {
     rmSync(stage, { recursive: true, force: true });

@@ -81,7 +81,8 @@ test('wide startup ignores legacy pinning and keeps a manually opened calendar a
   const calendar = page.locator('#calendarPanel');
   await expect(page.locator('#doc')).toHaveAttribute('contenteditable', 'true');
   await expect(calendar).toBeHidden();
-  await page.locator('#phoneCalendar').tap();
+  await page.locator('#profileTrigger').tap();
+  await page.locator('#profileMenu').getByRole('button', { name: '日历' }).tap();
   await expect(calendar).toBeVisible();
   await page.evaluate(() => gravilogUpdateEvent('available', 1048576, '1.0.7'));
   await page.locator('#phoneUpdateLater').tap();
@@ -120,12 +121,17 @@ test('the transparent Gravilog mark follows the theme on both screens', async ({
   const svg = await logo.evaluate(async image => (await fetch(image.src)).text());
   expect(svg).not.toContain('<rect');
   expect(svg.match(/<path /g)).toHaveLength(4);
-  await page.setViewportSize({ width: 360, height: 760 });
+  for (const width of [840, 360, 320]) {
+    await page.setViewportSize({ width, height: 760 });
+    const mark = await logo.boundingBox();
+    const status = await page.locator('#phoneSave').boundingBox();
+    const search = await page.locator('#diarySearchButton').boundingBox();
+    expect(mark.x + mark.width).toBeLessThan(status.x);
+    expect(mark.y + mark.height / 2).toBeCloseTo(status.y + status.height / 2, 0);
+    expect(status.x + status.width).toBeLessThanOrEqual(search.x);
+  }
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(logo).toHaveCSS('filter', 'invert(1)');
-  const mark = await logo.boundingBox();
-  const status = await page.locator('#phoneSave').boundingBox();
-  expect(mark.y + mark.height).toBeLessThanOrEqual(status.y);
 });
 
 test('a late result cannot interrupt typing and the dark page covers the bottom edge', async ({ page }) => {

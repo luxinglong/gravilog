@@ -35,11 +35,11 @@ await cp(path.join(root, 'android/EXCALIDRAW-LICENSE'), path.join(destination, '
 const phoneLogo = '<img class="phone-logo" src="./src/assets/symbol-light.svg" alt="Gravilog" draggable="false">';
 const header = `<header class="phone-header">
   <div class="phone-heading">${phoneLogo}<span class="phone-save" id="phoneSave" role="status">正在打开日记</span></div>
-  <span class="phone-feed">只读</span>
-  <button type="button" id="phoneCalendar" data-action="toggle-calendar" aria-label="日历" aria-controls="calendarPanel" aria-expanded="false"><svg aria-hidden="true"><use href="#i-calendar"></use></svg></button>
-  <button type="button" id="phoneReadingMode" aria-controls="doc" aria-label="仅阅览">
-    <svg aria-hidden="true" viewBox="0 0 24 24"><path/></svg>
-    <span>仅阅览</span>
+  <button type="button" id="phoneReadingMode" aria-controls="doc" aria-label="仅阅览" aria-pressed="false">
+    <svg aria-hidden="true" viewBox="0 0 24 24">
+      <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1Z"/>
+      <path d="M12 6v14"/>
+    </svg>
   </button>
 </header>
 <dialog id="phoneUpdate" aria-labelledby="profileUpdateMessage" aria-describedby="profileUpdateDetail">

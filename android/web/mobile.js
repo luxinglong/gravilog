@@ -10,7 +10,7 @@
   const header = document.querySelector('.phone-header');
   const updateDialog = document.getElementById('phoneUpdate');
   header.append(document.getElementById('profileDock'));
-  header.querySelector('.phone-feed').after(document.getElementById('diarySearchButton'));
+  readingButton.before(document.getElementById('diarySearchButton'));
   const search = document.getElementById('diarySearch');
   const readingModeKey = 'diary_phone_reading';
   const foldable = window.GravilogDevice.isFoldable?.() ?? true;
@@ -43,12 +43,8 @@
     updateEditorEditability();
     doc.setAttribute('aria-readonly', String(editorReadOnly));
     document.body.classList.toggle('phone-reading', editorReadOnly);
-    const label = editorReadOnly ? '继续编辑' : '仅阅览';
-    readingButton.querySelector('span').textContent = label;
-    readingButton.setAttribute('aria-label', label);
-    readingButton.querySelector('path').setAttribute('d', editorReadOnly
-      ? 'M4 16 16 4q2-2 4 0t0 4L8 20l-5 1zM14 6l4 4'
-      : 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14');
+    readingButton.disabled = foldable && !expanded;
+    readingButton.setAttribute('aria-pressed', String(editorReadOnly));
     notifyTaskChange();
   }
 
