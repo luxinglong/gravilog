@@ -1699,6 +1699,18 @@ doc.addEventListener('click',function(e){
     return;
   }
 
+  if(e.target.matches('img[data-canvas-scene][alt="SVG 动画"]')){
+    const img=e.target,scene=decodeCanvasScene(img.dataset.canvasScene);
+    if(scene?.type==='svg'&&scene.animated){
+      clearTimeout(svgWatchTimer);
+      if(e.detail===2&&!editorReadOnly)return openCanvasEditor(img);
+      svgWatchTimer=setTimeout(()=>{
+        if(doc.contains(img)&&img.isConnected&&!document.querySelector('dialog[open]'))openMermaidEditor(img,scene,true);
+      },260);
+      return;
+    }
+  }
+
   if(editorReadOnly){
     if(e.target.closest('.todo-item input[type="checkbox"]'))e.preventDefault();
     if(e.target.tagName==='IMG'){
@@ -1872,6 +1884,8 @@ doc.addEventListener('compositionend',e=>{
 });
 
 // ===== Image toolbar =====
+let svgWatchTimer;
+document.addEventListener('pointerdown',()=>clearTimeout(svgWatchTimer),true);
 function closeImagePreview(){
   document.getElementById('imgModal').classList.remove('show');
   document.getElementById('imgModalSrc').removeAttribute('src');

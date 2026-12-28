@@ -226,3 +226,47 @@ body.dark #mermaidEditor {
   #mmFormats { gap: 1px; padding: 2px; }
   #mermaidEditor #mmFormats button { padding-inline: 2px; font-size: 12px; }
 }
+
+#mermaidEditor .mm-code-header [hidden], #mermaidEditor [hidden] { display: none; }
+#mermaidEditor #mmExample {
+  margin-left: auto;
+  margin-right: 6px;
+  height: 26px;
+  font-size: 12px;
+  padding-inline: 7px;
+}
+#mmPlayer:not([hidden]) {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 260px;
+  gap: 9px;
+  font-variant-numeric: tabular-nums;
+}
+#mermaidEditor #mmPlayer button {
+  display: grid;
+  place-items: center;
+  border-color: transparent;
+  background: none;
+  width: 32px;
+  padding: 0;
+  flex-shrink: 0;
+}
+#mermaidEditor #mmPlayer button:hover { background: var(--panel); }
+#mmPlayer svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.7; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#mermaidEditor #mmPlayer #mmPlay { background: var(--accent); color: var(--on-accent); border-radius: 50%; }
+#mmPlay svg path:first-child { fill: currentColor; }
+#mmPlay svg path:last-child { stroke-width: 3.5; }
+#mmPlay.playing path:first-child, #mmPlay:not(.playing) path:last-child { display: none; }
+#mermaidEditor #mmPlayer #mmLoop[aria-pressed=true] { background: var(--panel); color: var(--accent); border-color: var(--line); }
+#mermaidEditor #mmSeek { flex: 1; min-width: 25px; padding: 0; margin: 0; accent-color: var(--accent); }
+#mermaidEditor #mmRate { padding: 0 4px; }
+#mmDuration { opacity: 0.72; }
+#mermaidEditor.watch #mmFormats, #mermaidEditor.watch .mm-code, #mermaidEditor.watch #mmSave { display: none; }
+#mermaidEditor.watch section { display: block; }
+#mmTitle { margin-right: auto; }
+#doc img[alt="SVG 动画"] { cursor: pointer; }
+@media (max-width: 780px) {
+  #mermaidEditor footer:has(#mmPlayer:not([hidden])) { flex-flow: column nowrap; align-items: stretch; gap: 2px; }
+  #mermaidEditor #mmPlayer { flex: none; min-width: 0; gap: 4px; font-size: 12px; }
+}

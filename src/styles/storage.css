@@ -74,3 +74,79 @@ body:not(.dark) .mount-cover canvas {filter:sepia(.44) saturate(.8)}
 .merge-line.diff-del{border-left-color:#ef4444;background:#fef2f2}
 .merge-line.diff-add{border-left-color:#22c55e;background:#f0fdf4}
 .merge-line.same{opacity:.72}
+
+#journalOpening {
+  --page: #fdfcf8;
+  --subtle: #f1eee7;
+  --heading: #28241f;
+  --muted: #746e68;
+  --opening-ink: #181818;
+  --opening-tile: url('../assets/opening-light.svg');
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 0 5vh;
+  border: none;
+  background: radial-gradient(ellipse at center, var(--page) 28%, var(--subtle));
+  color: var(--heading);
+  user-select: none;
+  max-width:none;max-height:none;overflow:hidden;outline:none;
+}
+#journalOpening[data-theme="dark"] {
+  --page: #19191a;
+  --subtle: #28282b;
+  --heading: #faf8f4;
+  --muted: #b9b7b5;
+  --opening-ink: #fafafa;
+  --opening-tile: url('../assets/opening-dark.svg');
+}
+#journalOpening::backdrop {background:transparent}
+#journalOpening[open] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+#journalOpening .opening-mark {
+  position: relative;
+  width: clamp(86px, 13vh, 116px);
+  aspect-ratio: 1;
+  flex: none;
+}
+.opening-mark::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--opening-tile) center / contain no-repeat;
+  filter: drop-shadow(0 4px 5px #251f191c) drop-shadow(0 11px 14px #251f1914);
+}
+/* The static tile casts the shadow. Only the four strokes move. */
+.opening-mark i {
+  position: absolute;
+  left: 15.9583%;
+  top: 25.8542%;
+  height: 4.75%;
+  border-radius: 999px;
+  background: var(--opening-ink);
+  transform-origin: left center;
+}
+#journalOpening strong {
+  margin-top: 20px;
+  font: 600 25px/1.2 var(--editor-font-family);
+  letter-spacing: -.035em;
+}
+#journalOpening span {
+  position: absolute;
+  top: calc(47.5% + clamp(43px, 6.5vh, 58px) + 45px);
+  color: var(--muted);
+  font-size: 13px;
+  opacity: 0;
+  animation: opening-detail 220ms ease 1.2s forwards;
+}
+#journalOpening.ready span { visibility: hidden; }
+@keyframes opening-detail { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  #journalOpening span { animation: none; opacity: 1; }
+}

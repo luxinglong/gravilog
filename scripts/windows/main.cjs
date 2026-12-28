@@ -110,6 +110,15 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
+  // The renderer may still report visibility while the native window is minimized.
+  const sendVisibility = visible => {
+    if (!window.isDestroyed() && window.webContents.getURL() === entry) {
+      window.webContents.send('gravilog-window:visible', visible);
+    }
+  };
+  for (const event of ['minimize', 'hide']) window.on(event, () => sendVisibility(false));
+  for (const event of ['restore', 'show']) window.on(event, () => sendVisibility(true));
+  window.webContents.on('did-finish-load', () => sendVisibility(window.isVisible() && !window.isMinimized()));
   guardDiaryClose(window, entry);
   window.once('ready-to-show', () => window.show());
   window.webContents.on('will-navigate', (event, url) => {
@@ -142,11 +151,11 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     protocol.handle('gravilog', serveApp);
     Menu.setApplicationMenu(null);
-    ipcMain.on('gravilog-appearance:set', (event, dark) => {
+    ipcMain.on('gravilog-appearance:set', (event, dark, automatic) => {
       const source = fromEditor(event);
       if (!source || typeof dark !== 'boolean') return;
-      nativeTheme.themeSource = dark ? 'dark' : 'light';
-      source.setTitleBarOverlay(titleBar(dark));
+      nativeTheme.themeSource = automatic === true ? 'system' : dark ? 'dark' : 'light';
+      source.setTitleBarOverlay(titleBar(nativeTheme.shouldUseDarkColors));
     });
     registerSettings();
     registerEditorMenu(entry);

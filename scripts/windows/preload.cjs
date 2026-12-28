@@ -4,8 +4,14 @@ contextBridge.exposeInMainWorld('gravilogEditorMenu', {
   show: options => ipcRenderer.invoke('gravilog-editor:context-menu', options),
 });
 
+let windowVisible = false;
+ipcRenderer.on('gravilog-window:visible', (_, visible) => {
+  windowVisible = visible;
+  window.dispatchEvent(new Event('gravilog-window-visibility'));
+});
 contextBridge.exposeInMainWorld('gravilogAppearance', {
-  setDark: dark => ipcRenderer.send('gravilog-appearance:set', dark),
+  windowVisible: () => windowVisible,
+  setDark: (dark, automatic) => ipcRenderer.send('gravilog-appearance:set', dark, automatic),
 });
 
 contextBridge.exposeInMainWorld('desktopDiarySync', {

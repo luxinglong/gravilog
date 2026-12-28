@@ -8,26 +8,44 @@ const pendingWritingChars=new Map();
 let editorSavedRange=null;
 let editorReadOnly=false;
 
-const DARK_KEY='diary_dark';
+const APPEARANCE_KEY='gravilog.appearance';
 const CAL_PIN_KEY='diary_calendar_pinned';
-function initDark(){
-  if(localStorage.getItem(DARK_KEY)==='1')document.body.classList.add('dark');
-  updateDarkBtn();
+const systemAppearanceQuery=matchMedia('(prefers-color-scheme: dark)');
+const appearanceMode=document.getElementById('appearanceMode');
+function systemIsDark(){
+  return window.gravilogAppearance?.systemDark?.() ?? systemAppearanceQuery.matches;
+}
+function applyAppearance(){
+  const automatic=appearanceMode.value==='system';
+  const dark=automatic ? systemIsDark() : appearanceMode.value==='dark';
+  document.body.classList.toggle('dark',dark);
+  document.documentElement.style.colorScheme=dark?'dark':'light';
+  window.gravilogAppearance?.setDark?.(dark,automatic);
+  const btn=document.getElementById('darkBtn');
+  btn.querySelector('span').textContent=dark?'切换浅色':'切换深色';
+  btn.title=automatic?'当前跟随系统，点击可固定外观':'可在设置中恢复跟随系统';
+  document.getElementById('appIcon').href=`./src/assets/symbol-${dark?'dark':'light'}.svg?v=toolbar`;
+  window.dispatchEvent(new Event('gravilog-appearance-change'));
+}
+function setAppearance(mode){
+  appearanceMode.value=mode;
+  localStorage.setItem(APPEARANCE_KEY,mode);
+  applyAppearance();
 }
 function toggleDark(){
-  document.body.classList.toggle('dark');
-  localStorage.setItem(DARK_KEY,document.body.classList.contains('dark')?'1':'0');
-  updateDarkBtn();
+  setAppearance(document.body.classList.contains('dark')?'light':'dark');
 }
-function updateDarkBtn(){
-  const btn=document.getElementById('darkBtn');
-  const dark=document.body.classList.contains('dark');
-  window.gravilogAppearance?.setDark(dark);
-  btn.querySelector('span').textContent=dark?'切换浅色':'切换深色';
-  const symbol=`./src/assets/symbol-${dark?'dark':'light'}.svg?v=toolbar`;
-  document.getElementById('appIcon').href=symbol;
+function refreshAppearance(){
+  if(appearanceMode.value==='system' && systemIsDark()!==document.body.classList.contains('dark'))applyAppearance();
 }
-initDark();
+// The old binary switch couldn't express a preference for following the OS.
+const savedAppearance=localStorage.getItem(APPEARANCE_KEY);
+appearanceMode.value=['dark','light'].includes(savedAppearance)?savedAppearance:'system';
+appearanceMode.addEventListener('change',()=>setAppearance(appearanceMode.value));
+systemAppearanceQuery.addEventListener('change',refreshAppearance);
+window.addEventListener('gravilog-system-appearance',refreshAppearance);
+window.addEventListener('focus',refreshAppearance);
+applyAppearance();
 
 function updateCalendarShell(){
   const pin=document.getElementById('calPin');

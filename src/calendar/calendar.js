@@ -186,7 +186,7 @@ function updateCalendarClock() {
     journalClock.style.setProperty('--elapsed', (minute / 1440 * 100) + '%');
     journalClock.setAttribute('aria-label', '打开写作日历，' + calendarDateFormat.format(now) + ' ' + stampTime.textContent);
   }
-  if (journalLandscape.clientWidth) paintJournalLandscape(journalLandscape,hour);
+  if (journalLandscape.clientWidth) journalGalleryArt.update(now);
   if (calendarPanel.hidden || calView !== 'day') return;
   const clock = calendarBody.querySelector('.cal-clock');
   if (!clock) return;

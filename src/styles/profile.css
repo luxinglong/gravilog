@@ -168,3 +168,10 @@ body.dark .profile-settings::backdrop { background:#0006; }
   padding-inline:14px;color:var(--profile-paper);background:var(--profile-accent-ink);border:0;
 }
 #profileUpdateDownload:hover { filter:brightness(1.1); }
+
+#appearanceTitle {margin:0}
+#appearanceMode {
+  font:inherit;color:var(--profile-ink);background:var(--profile-paper);
+  border:1px solid var(--profile-line);border-radius:8px;min-height:35px;padding:4px 10px;
+}
+#appearanceMode:focus-visible {outline:2px solid var(--profile-focus);outline-offset:2px}

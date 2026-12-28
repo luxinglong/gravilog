@@ -3,6 +3,7 @@ package app.gravilog.mobile;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -57,7 +58,7 @@ public final class MainActivity extends Activity {
         web = new WebView(this);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
-        setDark(false);
+        setDark(isSystemDark());
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
@@ -186,6 +187,16 @@ public final class MainActivity extends Activity {
                 new ByteArrayInputStream(new byte[0]));
     }
 
+    private boolean isSystemDark() {
+        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('gravilog-system-appearance'))", null);
+    }
+
     private void setDark(boolean dark) {
         root.setBackgroundColor(dark ? 0xff121212 : Color.WHITE);
         WindowInsetsController controller = getWindow().getInsetsController();
@@ -219,6 +230,11 @@ public final class MainActivity extends Activity {
                     notifyFolder("{\"error\":\"无法打开系统目录选择器\"}");
                 }
             });
+        }
+
+        @JavascriptInterface
+        public boolean systemDark() {
+            return isSystemDark();
         }
 
         @JavascriptInterface

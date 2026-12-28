@@ -283,3 +283,168 @@ test('D2 runs under the additional desktop and WebView preview policy', async ({
   await expect(page.locator('#mmStatus')).toContainText('D2 架构图');
   await expect(page.frameLocator('#mmPreview').locator('main img')).toBeVisible();
 });
+
+const tracks = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+<style>@keyframes slide {from {transform:translateX(0px)}to {transform:translateX(80px)}}.css {animation:slide 4s linear infinite}</style>
+<rect class="css" y="50" width="20" height="20" fill="blue"/>
+<rect width="20" height="20" fill="red"><animateTransform attributeName="transform" type="translate" from="0 0" to="80 0" dur="4s" repeatCount="indefinite"/></rect>
+</svg>`;
+
+test('SVG seeks both clocks, exports the chosen frame and preserves replay after a storage round trip', async ({
+  page,
+}) => {
+  await format(page, 'SVG').click();
+  await page.fill('#mmSource', tracks);
+  const seek = page.locator('#mmSeek');
+  await expect(seek).toHaveAttribute('max', '4');
+  await expect(page.locator('#mmPlay')).toHaveAttribute('aria-label', '暂停');
+  await page.click('#mmPlay');
+  await expect(page.locator('#mmPlay')).toHaveAttribute('aria-label', '播放');
+  await seek.fill('2');
+  await expect(page.locator('#mmTime')).toHaveText('0:02.0');
+  const frame = page.frameLocator('#mmPreview');
+  const positions = () =>
+    frame.locator('main rect').evaluateAll((rects) => rects.map((r) => Math.round(r.getCTM().e / r.getCTM().a)));
+  await expect.poll(positions).toEqual([40, 40]);
+  const vector = page.waitForEvent('download');
+  await page.click('#mmSvg');
+  const text = await fs.readFile(await (await vector).path(), 'utf8');
+  expect(text).toContain('animateTransform');
+  expect(text).toContain('@keyframes slide');
+  const png = page.waitForEvent('download');
+  await page.click('#mmPng');
+  const bytes = await fs.readFile(await (await png).path());
+  expect(bytes.readUInt32BE(16)).toBe(3840);
+  const colors = async (src) =>
+    page.evaluate(async (url) => {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 100;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, 100, 100);
+      return [10, 60].map((y) => [...ctx.getImageData(50, y, 1, 1).data]);
+    }, src);
+  const expected = [
+    [255, 0, 0, 255],
+    [0, 0, 255, 255],
+  ];
+  expect(await colors('data:image/png;base64,' + bytes.toString('base64'))).toEqual(expected);
+  await page.click('#mmSave');
+  const img = page.locator('#doc img[data-canvas-id]');
+  await expect(img).toHaveAttribute('alt', 'SVG 动画');
+  await page.evaluate(() => {
+    const { blocks, assets } = snapshotToBlocksAndAssets(doc.innerHTML, Date.now());
+    doc.innerHTML = blocks.map((block) => blockToHTML(block, assets)).join('');
+  });
+  expect(await colors(await img.getAttribute('src'))).toEqual(expected);
+  await img.click();
+  await expect(page.locator('#mmPlayer')).toBeVisible();
+  await expect(page.locator('#mmSource')).toBeHidden();
+  await expect.poll(async () => Number(await seek.inputValue())).toBeGreaterThan(0);
+  await page.click('#mmEdit');
+  await expect(page.locator('#mmSource')).toBeVisible();
+  await page.click('#mmClose');
+  await img.dblclick();
+  await expect(page.locator('#mmSource')).toBeVisible();
+  await expect(page.locator('#mmSource')).toHaveValue(tracks);
+  await expect(page.locator('#mmSave')).toBeEnabled();
+});
+
+test('SVG preview switches between static and animated examples, handles motion paths and stops at the end', async ({
+  page,
+}) => {
+  await format(page, 'SVG').click();
+  const player = page.locator('#mmPlayer');
+  await expect(player).toBeVisible();
+  await expect(page.locator('#mmSeek')).toHaveAttribute('max', '8');
+  await page.click('#mmExample');
+  await expect(player).toBeHidden();
+  await expect(page.locator('#mmSave')).toBeEnabled();
+  await page.click('#mmExample');
+  await expect(player).toBeVisible();
+  await page.fill(
+    '#mmSource',
+    '<svg viewBox="0 0 100 100"><path id="road" d="M10 50H90"/><circle r="5"><animateMotion dur="1s" fill="freeze"><mpath href="#road"/></animateMotion></circle></svg>',
+  );
+  await expect(page.locator('#mmSeek')).toHaveAttribute('max', '1');
+  await expect(page.locator('#mmLoop')).toHaveAttribute('aria-pressed', 'false');
+  await page.selectOption('#mmRate', '2');
+  await expect(page.locator('#mmSeek')).toHaveValue('1');
+  const circle = page.frameLocator('#mmPreview').locator('main circle');
+  await expect.poll(() => circle.evaluate((c) => Math.round(c.getCTM().e / c.getCTM().a))).toBe(90);
+  await page.click('#mmLoop');
+  await expect(page.locator('#mmLoop')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('#mmRestart');
+  await expect(page.locator('#mmPlay')).toHaveAttribute('aria-label', '暂停');
+  await format(page, 'Mermaid').click();
+  await expect(player).toBeHidden();
+  await expect(page.locator('#mmSave')).toBeEnabled();
+});
+
+test('SVG refuses active attributes and remote styles while allowing CSS and SMIL playback', async ({ page }) => {
+  await format(page, 'SVG').click();
+  for (const item of [
+    '<animate attributeName="href" to="https://example.invalid" dur="1s"/>',
+    '<animate attributeName="fill" to="url(https://example.invalid)" dur="1s"/>',
+    '<animateTransform attributeName="transform" type="rotate" onbegin="alert(1)" dur="1s"/>',
+    '<style>@keyframes a{to{opacity:1}} @import "bad.css";</style>',
+    '<animate attributeName="opacity" dur="0s"/>',
+  ]) {
+    await page.fill('#mmSource', '<svg><g>' + item + '</g></svg>');
+    await expect(page.locator('#mmStatus')).toHaveClass('error');
+    await expect(page.locator('#mmSave')).toBeDisabled();
+    await expect(page.locator('#mmPlayer')).toBeHidden();
+  }
+  await page.fill('#mmSource', tracks);
+  await expect(page.locator('#mmSave')).toBeEnabled();
+});
+
+test('animated images play directly in the journal without touching its contents or the PNG sync resource', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await format(page, 'SVG').click();
+  await expect(page.locator('#mmPlayer')).toBeVisible();
+  await page.click('#mmSave');
+  const img = page.locator('#doc img[data-canvas-id]');
+  const active = () => img.evaluate((el) => getComputedStyle(el).content.startsWith('url("data:image/svg+xml'));
+  await expect.poll(active).toBe(true);
+  await expect(img).toHaveAttribute('src', /^data:image\/png/);
+  await page.evaluate(() => {
+    window.motionMutations = 0;
+    new MutationObserver((changes) => {
+      window.motionMutations += changes.length;
+    }).observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+  // Playwright otherwise changes the editor caret style twice per screenshot.
+  const first = await img.screenshot({ caret: 'initial' });
+  await expect.poll(async () => first.equals(await img.screenshot({ caret: 'initial' }))).toBe(false);
+  expect(await page.evaluate(() => window.motionMutations)).toBe(0);
+  const saved = await page.evaluate(() => {
+    const { blocks, assets } = snapshotToBlocksAndAssets(doc.innerHTML, Date.now());
+    const asset = Object.values(assets).find((a) => a.scene?.animated);
+    doc.innerHTML = blocks.map((block) => blockToHTML(block, assets)).join('');
+    return [
+      asset.mime,
+      asset.scene.animated,
+      asset.scene.source.includes('animateTransform'),
+      JSON.stringify(blocks).includes('data:image/svg'),
+    ];
+  });
+  expect(saved).toEqual(['image/png', true, true, false]);
+  await expect.poll(active).toBe(true);
+  await page.emulateMedia({ media: 'print' });
+  await expect.poll(active).toBe(false);
+  await page.emulateMedia({ media: 'screen', reducedMotion: 'reduce' });
+  await expect.poll(active).toBe(false);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect.poll(active).toBe(true);
+  await img.dblclick();
+  await expect(page.locator('#mmSource')).toBeVisible();
+  await page.fill('#mmSource', drawing);
+  await page.click('#mmSave');
+  await expect(img).toHaveAttribute('alt', 'SVG 图形');
+  await expect.poll(active).toBe(false);
+});

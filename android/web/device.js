@@ -1,5 +1,8 @@
 window.EXCALIDRAW_ASSET_PATH = new URL('./vendor/excalidraw/', location.href).href;
-window.gravilogAppearance = { setDark: dark => window.GravilogDevice.setDarkMode(dark) };
+window.gravilogAppearance = {
+  systemDark: () => window.GravilogDevice.systemDark?.(),
+  setDark: dark => window.GravilogDevice.setDarkMode(dark),
+};
 
 (() => {
   const files = window.GravilogDiary;

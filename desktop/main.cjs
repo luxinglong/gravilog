@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, systemPreferences, net, protocol, shell } = require('electron');
 const { mkdirSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -42,6 +42,11 @@ function serveResource(request) {
   return net.fetch(pathToFileURL(file).href);
 }
 
+// The journal can override nativeTheme. The opening art follows macOS itself.
+function systemAppearance() {
+  return systemPreferences.getUserDefault('AppleInterfaceStyle', 'string') === 'Dark' ? 'dark' : 'light';
+}
+
 function showWindow() {
   const existing = BrowserWindow.getAllWindows()[0];
   if (existing) {
@@ -51,6 +56,7 @@ function showWindow() {
 
   const window = new BrowserWindow({
     title,
+    backgroundColor: systemAppearance() === 'dark' ? '#19191a' : '#fdfcf8',
     show: false,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 14, y: 12 },
@@ -61,9 +67,28 @@ function showWindow() {
     webPreferences: {
       nodeIntegration: false, contextIsolation: true, sandbox: true,
       preload: path.join(__dirname, 'sync-preload.cjs'),
+      additionalArguments: ['--gravilog-system-appearance=' + systemAppearance()],
     },
   });
 
+  const refreshAppearance = () => {
+    if (!window.isDestroyed() && window.webContents.getURL() === entry) {
+      window.webContents.send('gravilog-appearance:system', systemAppearance());
+    }
+  };
+  const appearanceObserver = systemPreferences.subscribeNotification('AppleInterfaceThemeChangedNotification', refreshAppearance);
+  window.once('closed', () => systemPreferences.unsubscribeNotification(appearanceObserver));
+  window.webContents.on('did-finish-load', refreshAppearance);
+  window.on('focus', refreshAppearance);
+  // The renderer may still report visibility while the native window is minimized.
+  const sendVisibility = visible => {
+    if (!window.isDestroyed() && window.webContents.getURL() === entry) {
+      window.webContents.send('gravilog-window:visible', visible);
+    }
+  };
+  for (const event of ['minimize', 'hide']) window.on(event, () => sendVisibility(false));
+  for (const event of ['restore', 'show']) window.on(event, () => sendVisibility(true));
+  window.webContents.on('did-finish-load', () => sendVisibility(window.isVisible() && !window.isMinimized()));
   guardDiaryClose(window, entry);
   window.once('ready-to-show', () => window.show());
   window.on('page-title-updated', (event) => event.preventDefault());
@@ -86,10 +111,10 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', showWindow);
   app.whenReady().then(() => {
-    ipcMain.on('gravilog-appearance:set', (event, dark) => {
+    ipcMain.on('gravilog-appearance:set', (event, dark, automatic) => {
       const frame = event.senderFrame;
       if (!frame || frame.parent || frame.url !== entry || typeof dark !== 'boolean') return;
-      nativeTheme.themeSource = dark ? 'dark' : 'light';
+      nativeTheme.themeSource = automatic === true ? 'system' : dark ? 'dark' : 'light';
     });
     ipcMain.handle('gravilog-settings:version', event => {
       const frame = event.senderFrame;

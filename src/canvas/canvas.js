@@ -30,6 +30,7 @@ const diagramFormats = Object.freeze({
 });
 
 function diagramLabel(scene) {
+  if (scene?.type === 'svg' && scene.animated) return 'SVG 动画';
   return Object.hasOwn(diagramFormats, scene?.type) ? diagramFormats[scene.type].label : '';
 }
 

@@ -45,7 +45,7 @@ function prepareMountGate(hasLast){
 }
 function updateEditorEditability(){
   expandEditor(false);
-  doc.setAttribute('contenteditable',String(syncReady&&!editorReadOnly));
+  doc.setAttribute('contenteditable',String(syncReady&&!editorReadOnly&&!document.getElementById('journalOpening')?.open));
 }
 function unlockEditor(){
   syncReady=true;
@@ -274,7 +274,7 @@ async function initStartupMount(){
     const gate=document.getElementById('mountGate');
     gate.classList.add('checking');
     setMountBusy(true);
-    try{await restoreNativeMount()}
+    try{await withJournalOpening(restoreNativeMount)}
     finally{gate.classList.remove('checking');setMountBusy(false)}
     return;
   }
@@ -308,7 +308,10 @@ async function restoreNativeMount(){
     return false;
   }
 }
-async function mountNativeLocation(link,{remember=false,initialize=false,protectLocal=false,copyExistingDiary=false,candidate,snapshot}={}){
+function mountNativeLocation(link,options){
+  return withJournalOpening(()=>readNativeLocation(link,options));
+}
+async function readNativeLocation(link,{remember=false,initialize=false,protectLocal=false,copyExistingDiary=false,candidate,snapshot}={}){
   if(unsavedRecovery&&directoryHandle?.id!==link.id){
     setMountMsg('恢复草稿尚未保存，请先重试原目录或导出当前日记。',true);
     return false;

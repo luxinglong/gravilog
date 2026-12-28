@@ -1,6 +1,8 @@
 const { test, expect } = require('@playwright/test');
 
 async function openDesktop(page) {
+  // Storage tests start typing as soon as the journal is ready.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => {
     window.disk = { doc: '<p>start</p>' };
     window.revision = 1;
@@ -25,7 +27,7 @@ async function openDesktop(page) {
     };
   });
   await page.goto('/index.html');
-  await page.waitForFunction(() => syncReady);
+  await page.waitForFunction(() => syncReady && !document.getElementById("journalOpening"));
 }
 
 test('a merged conflict supersedes the failed write even after unlocking', async ({ page }) => {

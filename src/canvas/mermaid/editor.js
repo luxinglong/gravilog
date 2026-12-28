@@ -14,21 +14,89 @@ const openMermaidEditor = (() => {
     D --> B
     style C fill:#dcfce7,stroke:#22a765,color:#14532d`,
     svg: `<svg xmlns="http://www.w3.org/2000/svg"
-     viewBox="0 0 480 280">
+     viewBox="0 0 720 450">
   <defs>
     <linearGradient id="sky" x2="0" y2="1">
-      <stop stop-color="#a5c9ed"/>
-      <stop offset="1" stop-color="#ffead4"/>
+      <stop stop-color="#172451"/>
+      <stop offset=".5" stop-color="#6269aa"/>
+      <stop offset="1" stop-color="#ffa68c"/>
     </linearGradient>
+    <linearGradient id="sea" x2="0" y2="1">
+      <stop stop-color="#7378ad"/>
+      <stop offset="1" stop-color="#142850"/>
+    </linearGradient>
+    <linearGradient id="light">
+      <stop stop-color="#ffeba9" stop-opacity=".94"/>
+      <stop offset="1" stop-color="#ffe9c0" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#fff2a0"/>
+      <stop offset="1" stop-color="#ffd590" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect width="480" height="280" fill="url(#sky)"/>
-  <circle cx="328" cy="98" r="48" fill="#fff5cf"/>
-  <path fill="#778eb4"
-        d="M0 170L120 74 248 174 380 114 480 170V280H0Z"/>
-  <path fill="#3e597d"
-        d="M0 130Q208 264 480 154V280H0Z"/>
-  <path fill="#1c3450"
-        d="M0 236Q140 168 480 244V280H0Z"/>
+
+  <!-- 暮色与星光 -->
+  <rect width="720" height="310" fill="url(#sky)"/>
+  <circle cx="538" cy="113" r="86" fill="url(#halo)" opacity=".35"/>
+  <circle cx="538" cy="113" r="38" fill="#fff1cf"/>
+  <g fill="#fff5cd">
+    <circle cx="50" cy="80" r="1.6"/>
+    <circle cx="150" cy="38" r="1"/>
+    <circle cx="323" cy="62" r="2"/>
+    <circle cx="438" cy="137" r="1.6"/>
+    <circle cx="647" cy="51" r="1.6"/>
+    <circle cx="684" cy="129" r="1.1"/>
+    <circle cx="370" cy="174" r="1.4"/>
+    <path d="M403 33l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/>
+    <animate attributeName="opacity"
+      values="1;.32;1" dur="2s" repeatCount="indefinite"/>
+  </g>
+  <path fill="#595d94" d="M0 220L93 248 212 228 317 280 404 250 490 280 625 222 720 204V312H0Z"/>
+  <path fill="#414979" d="M0 254L165 242 289 302 419 280 543 293 648 247 720 252V312H0Z"/>
+
+  <!-- 海面与月影 -->
+  <rect y="306" width="720" height="144" fill="url(#sea)"/>
+  <g fill="none" stroke-linecap="round" stroke-width="3">
+    <path stroke="#ffc4ab" d="M520 310h40m-67 6h84m-62 8h38m-82 10h94m-46 10h73m-97 12h46m-20 16h51m-66 13h26">
+      <animateTransform attributeName="transform" type="translate"
+        values="-6 0;6 0;-6 0" dur="4s" repeatCount="indefinite"/>
+    </path>
+    <path stroke="#b0b4e0" opacity=".6" d="M302 324h80m-30 16h52m-126 13h19m314-34h81m-57 28h30m-33 25h61M210 390h115m56-8h44"/>
+  </g>
+
+  <!-- 随海浪起伏的帆船 -->
+  <g transform="translate(402 345)">
+    <g>
+      <animateTransform attributeName="transform" type="translate"
+        values="-22 0;22 0;-22 0" dur="8s" repeatCount="indefinite"/>
+      <g>
+        <animateTransform attributeName="transform" type="rotate"
+          values="-5;5;-5" dur="4s" repeatCount="indefinite"/>
+        <path fill="#fff1d3" d="M0-55V-5H-28Z"/>
+        <path fill="#ffae92" d="M4-39V-5H23Z"/>
+        <path fill="#242e56" d="M-34 0H32L21 9H-24Z"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- 灯塔与旋转光束 -->
+  <path fill="url(#light)" d="M173 128L720 34V222Z">
+    <animateTransform attributeName="transform" type="rotate"
+      values="-12 173 128;18 173 128;-12 173 128"
+      calcMode="spline" keyTimes="0;.5;1"
+      keySplines=".42 0 .58 1;.42 0 .58 1"
+      dur="8s" repeatCount="indefinite"/>
+  </path>
+  <path fill="#ffe1c0" d="M157 147H189L208 302H138Z"/>
+  <path fill="#d76361" d="M153 180H193L197 210H149ZM145 241H201L205 273H141Z"/>
+  <path fill="#25305b" opacity=".38" d="M157 147H170L165 302H138Z"/>
+  <path fill="#232c50" d="M146 140H200V151H146ZM153 115L173 96 193 115ZM170 84H176V104H170Z"/>
+  <rect x="156" y="114" width="34" height="26" fill="#ffdd86" stroke="#293154" stroke-width="5"/>
+  <circle cx="173" cy="127" r="46" fill="url(#halo)">
+    <animate attributeName="opacity" values="1;.5;1" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <path fill="#1a244b" d="M0 285L55 301 105 277 150 293 204 283 240 316 281 330 311 369 0 390Z"/>
+  <path fill="#101a3e" d="M0 343L72 312 167 356 233 338 304 393 433 435 537 419 635 428 720 387V450H0Z"/>
 </svg>`,
     markmap: `# 质检系统交付
 ## 销售
@@ -86,7 +154,77 @@ const openMermaidEditor = (() => {
     selected,
     original;
 
-  let format, drafts;
+  const still = `<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 480 280">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#a5c9ed"/>
+      <stop offset="1" stop-color="#ffead4"/>
+    </linearGradient>
+  </defs>
+  <rect width="480" height="280" fill="url(#sky)"/>
+  <circle cx="328" cy="98" r="48" fill="#fff5cf"/>
+  <path fill="#778eb4"
+        d="M0 170L120 74 248 174 380 114 480 170V280H0Z"/>
+  <path fill="#3e597d"
+        d="M0 130Q208 264 480 154V280H0Z"/>
+  <path fill="#1c3450"
+        d="M0 236Q140 168 480 244V280H0Z"/>
+</svg>`;
+  let format, drafts, frameCallback;
+  const player = get('Player');
+  function command(action, value) {
+    if (result?.duration) frame.contentWindow.postMessage({ token, action, value }, '*');
+  }
+  function timestamp(t) {
+    const ds = Math.floor(t * 10 + 0.00001);
+    return Math.floor(ds / 600) + ':' + String(Math.floor(ds / 10) % 60).padStart(2,'0') + '.' + ds % 10;
+  }
+  function playback({time, playing, loop}) {
+    const button = get('Play');
+    const label = playing ? '暂停' : '播放';
+    button.classList.toggle('playing', playing);
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    get('Loop').setAttribute('aria-pressed', String(loop));
+    get('Seek').value = time;
+    get('Time').textContent = timestamp(time);
+    get('Seek').setAttribute('aria-valuetext', timestamp(time));
+  }
+  get('Play').onclick = () => command('toggle');
+  get('Loop').onclick = () => command('loop');
+  get('Restart').onclick = () => command('restart');
+  get('Rate').onchange = event => command('rate', Number(event.target.value));
+  get('Seek').oninput = event => command('seek', Number(event.target.value));
+  get('Example').onclick = () => {
+    if (source.value !== samples.svg && source.value !== still) return;
+    source.value = source.value === samples.svg ? still : samples.svg;
+    source.scrollTop = 0;
+    schedule(0);
+  };
+  function watch(only) {
+    dialog.classList.toggle('watch', only);
+    get('Title').hidden = !only;
+    get('Edit').hidden = !only || editorReadOnly || !editorHost().isContentEditable;
+    get('Close').textContent = only ? '关闭' : '取消';
+    dialog.setAttribute('aria-label', only ? 'SVG 动画播放' : '图表编辑器');
+  }
+  get('Edit').onclick = () => {
+    if (!editorHost().isContentEditable || editorReadOnly) return;
+    watch(false);
+    source.focus();
+  };
+  function currentFrame() {
+    return new Promise(resolve => {
+      const timer = setTimeout(() => frameCallback?.(null), 4000);
+      frameCallback = svg => {
+        clearTimeout(timer);
+        frameCallback = null;
+        resolve(svg);
+      };
+      command('frame');
+    });
+  }
   function showFormat(next) {
     format = next;
     selected = null;
@@ -149,6 +287,11 @@ const openMermaidEditor = (() => {
   }
   function schedule(delay = 250) {
     token++;
+    frameCallback?.(null);
+    player.hidden = true;
+    get('Png').textContent = '导出 PNG';
+    get('Example').hidden = format !== 'svg' || ![samples.svg, still].includes(source.value);
+    get('Example').textContent = source.value === still ? '动画示例' : '静态示例';
     clearTimeout(timer);
     result = null;
     enable(false);
@@ -173,6 +316,7 @@ const openMermaidEditor = (() => {
       );
   }
   function hint() {
+    if (result.duration) return message('SVG 动画 · ' + result.width + ' × ' + result.height);
     if (format !== 'mermaid') {
       const detail = format === 'markmap' ? '点击分支可折叠或展开' : format === 'vega-lite' ? '使用内嵌数据' : diagramFormats[format].label;
       message(detail + ' · ' + result.width + ' × ' + result.height + ' px');
@@ -195,6 +339,8 @@ const openMermaidEditor = (() => {
       return;
     }
     if (data?.revision !== token) return;
+    if (data.playback && result?.duration) return playback(data.playback);
+    if ('frame' in data) return frameCallback?.(data.frame);
     if (data.error) {
       nodePanel.hidden = true;
       message(data.error, true);
@@ -202,6 +348,14 @@ const openMermaidEditor = (() => {
     }
     if (data.svg) {
       result = data;
+      if (data.duration) {
+        player.hidden = false;
+        get('Rate').value = '1';
+        get('Seek').max = data.duration;
+        get('Duration').textContent = timestamp(data.duration);
+        get('Png').textContent = '导出当前帧';
+        playback({ time: 0, playing: false, loop: data.loop });
+      }
       enable(true);
       if (!selected) hint();
       return;
@@ -278,11 +432,18 @@ const openMermaidEditor = (() => {
     clearTimeout(timer);
     clearTimeout(loadTimer);
     token++;
+    frameCallback?.(null);
     frame.removeAttribute('src');
     drafts = result = original = selected = null;
     editorHost().focus();
   };
-  dialog.addEventListener('keydown', (e) => e.stopPropagation());
+  dialog.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (result?.duration && e.code === 'Space' && !e.target.closest('textarea,select,button,input')) {
+      e.preventDefault();
+      if (!e.repeat) command('toggle');
+    }
+  });
 
   function download(url, ext) {
     const a = document.createElement('a');
@@ -290,8 +451,8 @@ const openMermaidEditor = (() => {
     a.download = (format === 'svg' ? 'Gravilog.' : diagramFormats[format].name + '.') + ext;
     a.click();
   }
-  function svgUrl() {
-    return URL.createObjectURL(new Blob([result.svg], { type: 'image/svg+xml;charset=utf-8' }));
+  function svgUrl(svg = result.svg) {
+    return URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
   }
   get('Svg').onclick = () => {
     const url = svgUrl();
@@ -300,9 +461,13 @@ const openMermaidEditor = (() => {
   };
   async function rasterize(exporting) {
     const current = result;
-    const url = svgUrl();
+    let url;
     enable(false);
     try {
+      const svg = current.duration ? await currentFrame() : current.svg;
+      if (current !== result || !dialog.open) return;
+      if (!svg) throw Error('无法读取动画帧，请重试。');
+      url = svgUrl(svg);
       const image = new Image();
       image.src = url;
       await image.decode();
@@ -324,20 +489,22 @@ const openMermaidEditor = (() => {
       activeCanvasImage = original;
       dialog.close();
       const scene = { type: format, source: source.value };
+      if (current.duration) scene.animated = true;
       if (format === 'mermaid') scene.size = Number(preset.value);
       saveCanvasResult({ preview, scene });
     } catch (error) {
       message('生成图片失败。' + error.message, true);
     } finally {
-      URL.revokeObjectURL(url);
+      if (url) URL.revokeObjectURL(url);
       if (current === result) enable(true);
     }
   }
   get('Save').onclick = () => rasterize(false);
   get('Png').onclick = () => rasterize(true);
 
-  return function open(img = null, scene = null) {
-    if (!editorHost().isContentEditable || dialog.open) return;
+  return function open(img = null, scene = null, only = false) {
+    if ((!only && !editorHost().isContentEditable) || dialog.open) return;
+    watch(only);
     if (location.protocol === 'file:') {
       alert('请通过 Gravilog 客户端或项目启动脚本打开日记，浏览器直接打开本地 HTML 时无法加载隔离预览。');
       return;
