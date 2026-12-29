@@ -3,6 +3,21 @@ const diaryLibrary = (() => {
   const shelf = byId('library');
   const detail = byId('libraryDetail');
   const body = byId('bookBody');
+  const android = document.body.classList.contains('android-app');
+  // A modal makes the background editor inert. For book metadata on Android,
+  // use the app's write locks and the declared editing host, not the WebView's
+  // computed isContentEditable on a background element.
+  function mobileJournalReady() {
+    return syncReady && !mountConflict && !document.body.inert &&
+      !document.body.classList.contains('phone-cover') && !byId('journalOpening')?.open;
+  }
+  function canEditBooks() {
+    if (!android) return taskCanEdit();
+    return mobileJournalReady() && !editorReadOnly && editorHost().contentEditable === 'true';
+  }
+  function canLeaveReadingMode() {
+    return android && mobileJournalReady() && editorReadOnly && !byId('phoneReadingMode').disabled;
+  }
   const { states } = libraryReading;
   const formats = ['纸书', '电子书', '纸书、电子书'];
   let collection = new Map();
@@ -61,7 +76,7 @@ const diaryLibrary = (() => {
     byId('libraryCancel').focus();
   }
   function writeNote(book) {
-    if (!collection.has(book.id) || !taskCanEdit()) return;
+    if (!collection.has(book.id) || !canEditBooks()) return;
     panel('写笔记');
     const note = element('textarea');
     note.rows = 5;
@@ -130,7 +145,7 @@ const diaryLibrary = (() => {
   function saveBook(before, book, onSaved) {
     const id = book.id;
     const changed = before?.state !== book.state;
-    const canSave = () => taskCanEdit() && collection.get(id) === (before || undefined)
+    const canSave = () => canEditBooks() && collection.get(id) === (before || undefined)
       && libraryReading.allowed(collection,id,book.state);
     if (!canSave()) return;
     const start = changed && book.state === '在读';
@@ -157,7 +172,7 @@ const diaryLibrary = (() => {
     const book = active.length === 1 ? active[0] : null;
     const wanted = books.some(b=>b.state==='想读');
     const done = collection.get(lastFinished);
-    const editable = taskCanEdit();
+    const editable = canEditBooks();
     const advancedOn = !!(filterYear.selectedIndex || filterRating.selectedIndex || groupBooks.selectedIndex);
     advanced.classList.toggle('lib-on',advancedOn);
     for (const tab of tabs.children) {
@@ -275,7 +290,7 @@ const diaryLibrary = (() => {
   sortBooks.onchange = () => {fitSort();draw();};
   byId('libraryGrid').before(refreshStatus);
   const refreshSelected = button('批量刷新豆瓣', async () => {
-    if (refreshing || !selected?.size || !taskCanEdit()) return;
+    if (refreshing || !selected?.size || !canEditBooks()) return;
     const books = [...selected].map(id => collection.get(id)).filter(book => book && validDouban(book.douban));
     const skipped = selected.size - books.length;
     const originalCollection = collection;
@@ -283,7 +298,7 @@ const diaryLibrary = (() => {
     refreshing = true;
     draw();
     for (const [index,book] of books.entries()) {
-      if (collection !== originalCollection || !taskCanEdit()) break;
+      if (collection !== originalCollection || !canEditBooks()) break;
       refreshStatus.textContent = '正在刷新豆瓣 ' + (index+1) + '/' + books.length;
       try {
         const updated = await window.gravilogDouban.book(validDouban(book.douban).split('/')[4]);
@@ -291,7 +306,7 @@ const diaryLibrary = (() => {
       } catch { /* Continue with the remaining books. */ }
     }
     refreshing = false;
-    if (collection !== originalCollection || !taskCanEdit()) { refreshStatus.textContent='刷新已停止'; draw(); return; }
+    if (collection !== originalCollection || !canEditBooks()) { refreshStatus.textContent='刷新已停止'; draw(); return; }
     let saved = 0;
     if (updates.size) change(() => {
       for (const [id,{original,updated}] of updates) {
@@ -321,7 +336,7 @@ const diaryLibrary = (() => {
   });
   byId('libraryBatch').before(selectBooks,selectAll,refreshSelected,deleteSelected);
   function removeBooks(ids, label) {
-    if (!taskCanEdit() || !libraryReading.canRemove(collection, ids) || !window.confirm('从图书馆删除' + label + '？关联的日记原文会保留。')) return false;
+    if (!canEditBooks() || !libraryReading.canRemove(collection, ids) || !window.confirm('从图书馆删除' + label + '？关联的日记原文会保留。')) return false;
     return change(() => {
       for (const id of ids) collection.delete(id);
       for (const block of doc.querySelectorAll('[data-reading-book]')) {
@@ -359,7 +374,7 @@ const diaryLibrary = (() => {
     }).join('');
   }
   function change(action) {
-    if (!taskCanEdit()) return false;
+    if (!canEditBooks()) return false;
     pushUndo();
     action();
     metadataCache = null;
@@ -455,13 +470,14 @@ const diaryLibrary = (() => {
     grid.replaceChildren();
     for (const control of viewBar.children) control.setAttribute('aria-pressed',String(control.dataset.view === view));
     refreshSelected.hidden = !selected || !window.gravilogDouban;
-    selectBooks.hidden = !taskCanEdit() || !!linking || !collection.size;
+    selectBooks.hidden = !canEditBooks() || !!linking || !collection.size;
     selectBooks.textContent = selected ? '取消' : '选择';
     selectAll.hidden = deleteSelected.hidden = !selected;
     byId('libraryAdd').hidden = byId('libraryImportEpub').hidden = !!(selected || linking);
     byId('libraryBatch').hidden = !!(selected || linking) || !window.gravilogBookOCR?.shelf;
-    byId('libraryBatch').disabled = !taskCanEdit();
-    byId('libraryAdd').disabled = byId('libraryImportEpub').disabled = !taskCanEdit();
+    const editable = canEditBooks();
+    byId('libraryBatch').disabled = byId('libraryImportEpub').disabled = !editable;
+    byId('libraryAdd').disabled = !editable && !canLeaveReadingMode();
     const query = byId('libraryQuery').value.trim().toLocaleLowerCase();
     const titleCounts = new Map();
     for (const book of collection.values()) {
@@ -540,7 +556,7 @@ const diaryLibrary = (() => {
       if (titleCounts.get(nameKey(b.title)) > 1) caption.append(element('span','重名','lib-duplicate'));
       card.addEventListener('contextmenu', async event => {
         const menu = window.gravilogEditorMenu;
-        if (!menu || selected || linking || !taskCanEdit()) return;
+        if (!menu || selected || linking || !canEditBooks()) return;
         event.preventDefault();
         try {
           const next = await menu.show({
@@ -703,7 +719,7 @@ const diaryLibrary = (() => {
       element('small',[b.edition,publication(b),b.isbn,b.rating && '豆瓣 '+b.rating].filter(Boolean).join(' · ')));
     summary.append(art(b),meta);
     body.append(summary);
-    if (taskCanEdit()) {
+    if (canEditBooks()) {
       const active = libraryReading.active(collection);
       const actions = element('div','','lib-actions');
       actions.append(action('写笔记',()=>writeNote(b),'pen'));
@@ -742,7 +758,7 @@ const diaryLibrary = (() => {
       source.rel = 'noopener noreferrer';
       body.append(source);
     }
-    if (!taskCanEdit()) return;
+    if (!canEditBooks()) return;
     if (window.gravilogBookSources) {
       const results = element('div','','lib-catalog');
       const complete = button('一键补全书目',async () => {
@@ -1138,7 +1154,7 @@ const diaryLibrary = (() => {
       else recognize(file);
     }
     function accept(list, asEpub = false) {
-      if (!list.length || submit.disabled || !taskCanEdit()) return;
+      if (!list.length || submit.disabled || !canEditBooks()) return;
       if (!existing) pending.push(...list.slice(1));
       skip.hidden = !pending.length;
       submit.textContent = pending.length ? '保存并核对下一本' : '保存';
@@ -1184,7 +1200,7 @@ const diaryLibrary = (() => {
   shelf.ondrop = e => {
     if (e.dataTransfer.files.length) {
       e.preventDefault();
-      if (taskCanEdit()) edit(null, Array.from(e.dataTransfer.files));
+      if (canEditBooks()) edit(null, Array.from(e.dataTransfer.files));
     }
   };
   byId('libraryTrigger').onclick = () => openShelf();
@@ -1436,11 +1452,27 @@ const diaryLibrary = (() => {
     counts();
   }
   byId('libraryBatch').onclick = () => batchImport();
-  byId('libraryAdd').onclick = () => edit();
+  byId('libraryAdd').onclick = () => {
+    if (canEditBooks()) return edit();
+    if (!canLeaveReadingMode()) return;
+    confirmAction('当前为仅阅览模式', '切换到编辑模式后，可以添加书籍。', '切换并添加', '取消', () => {
+      if (!shelf.open) return;
+      if (canLeaveReadingMode()) byId('phoneReadingMode').click();
+      if (canEditBooks()) edit();
+    });
+  };
+  if (android) {
+    document.addEventListener('gravilog:tasks', () => {
+      if (!shelf.open) return;
+      const editable = canEditBooks();
+      if (byId('libraryImportEpub').disabled !== !editable ||
+          byId('libraryAdd').disabled !== !(editable || canLeaveReadingMode())) draw();
+    });
+  }
   byId('libraryImportEpub').onclick = () => edit(null,[],true);
   byId('bookClose').onclick = () => detail.close();
   shelf.onpaste = e => {
-    if (taskCanEdit() && e.clipboardData.files.length) { e.preventDefault(); edit(null,Array.from(e.clipboardData.files)); }
+    if (canEditBooks() && e.clipboardData.files.length) { e.preventDefault(); edit(null,Array.from(e.clipboardData.files)); }
   };
   return {load,metadata,calendar,pick:openShelf,hasBooks:() => collection.size > 0};
 })();

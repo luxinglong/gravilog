@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -41,6 +42,7 @@ public final class MainActivity extends Activity {
     private static final int OPEN = 1, SAVE = 2, FOLDER = 3;
     private FrameLayout root;
     private WebView web;
+    private volatile int windowShortSideDp;
     private ValueCallback<Uri[]> fileCallback;
     private byte[] pendingExport;
     private DiaryFiles diaryFiles;
@@ -79,6 +81,9 @@ public final class MainActivity extends Activity {
         web = new WebView(this);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
+        refreshWindowSize();
+        root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                refreshWindowSize());
         setDark(isSystemDark());
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -228,9 +233,22 @@ public final class MainActivity extends Activity {
         return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 
+    // Read on the UI thread. The JS interface runs on a bridge thread, and
+    // screen.width in a surviving WebView can still describe the other display.
+    private void refreshWindowSize() {
+        if (isDestroyed()) return;
+        Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
+        float density = getResources().getDisplayMetrics().density;
+        int shortSide = Math.round(Math.min(bounds.width(), bounds.height()) / density);
+        if (shortSide <= 0 || windowShortSideDp == shortSide) return;
+        windowShortSideDp = shortSide;
+        web.evaluateJavascript("window.dispatchEvent(new Event('gravilog-window-changed'))", null);
+    }
+
     @Override
     public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
+        if (web != null) web.post(this::refreshWindowSize);
         if (web != null) web.evaluateJavascript("window.dispatchEvent(new Event('gravilog-system-appearance'))", null);
     }
 
@@ -251,6 +269,11 @@ public final class MainActivity extends Activity {
     }
 
     public final class DeviceUi {
+        @JavascriptInterface
+        public int windowShortSideDp() {
+            return windowShortSideDp;
+        }
+
         @JavascriptInterface
         public boolean isFoldable() {
             // Also recognize Galaxy Z Fold models when the hinge sensor is not exposed.
@@ -367,6 +390,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (web != null) web.post(this::refreshWindowSize);
         if (updates != null) updates.resumed();
         if (web != null) web.evaluateJavascript("window.gravilogCheckFolder && gravilogCheckFolder(false)", null);
     }

@@ -15,6 +15,7 @@
   const readingModeKey = 'diary_phone_reading';
   const foldable = window.GravilogDevice.isFoldable?.() ?? true;
   let expanded;
+  let readingPreference = localStorage.getItem(readingModeKey) === '1';
   const reloadButton = document.getElementById('phoneReloadFolder');
   const connectButton = document.getElementById('phoneLinkOneDrive');
   const disconnectButton = document.getElementById('phoneDisconnectOneDrive');
@@ -44,7 +45,7 @@
   const cloudLinked = () => directoryHandle?.id.startsWith('onedrive-') === true;
   const linked = () => cloudLinked() || directoryHandle?.id.startsWith('folder-') === true;
   function updateReadingMode() {
-    editorReadOnly = (foldable && !expanded) || localStorage.getItem(readingModeKey) === '1';
+    editorReadOnly = (foldable && !expanded) || readingPreference;
     if (editorReadOnly) {
       if (doc.contains(document.activeElement)) document.activeElement.blur();
       hideCtxBars();
@@ -65,7 +66,9 @@
   readingButton.addEventListener('click', event => {
     event.stopPropagation();
     if (foldable && !expanded) return;
-    localStorage.setItem(readingModeKey, editorReadOnly ? '0' : '1');
+    readingPreference = !editorReadOnly;
+    try { localStorage.setItem(readingModeKey, readingPreference ? '1' : '0'); }
+    catch { /* Keep this session usable even if WebView storage is full. */ }
     updateReadingMode();
   });
 
@@ -86,10 +89,12 @@
     event.stopImmediatePropagation();
   }, true);
 
-  // A landscape cover screen can be wide. The physical screen's short side
-  // remains stable when the keyboard shrinks the WebView on the inner display.
+  // The native window size stays stable with the keyboard open. A rotated
+  // cover can be wide, and WebView's screen metrics may lag behind a fold.
   function adaptLayout() {
-    const next = wide.matches && Math.min(screen.width, screen.height) >= 600;
+    const nativeSide = window.GravilogDevice.windowShortSideDp?.();
+    const shortSide = nativeSide || Math.min(screen.width, screen.height);
+    const next = wide.matches && (shortSide >= 600 || innerHeight >= 600);
     if (next === expanded) return;
     expanded = next;
     const cover = foldable && !expanded;
@@ -110,6 +115,9 @@
   }
   window.addEventListener('resize', adaptLayout);
   wide.addEventListener('change', adaptLayout);
+  window.addEventListener('gravilog-window-changed', adaptLayout);
+  window.addEventListener('focus', adaptLayout);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) adaptLayout(); });
   // Keep both columns stable when tapping the editor or its formatting tools.
   for (const area of [content, toolbar, header, updateDialog]) {
     area.addEventListener('click', event => {
@@ -510,6 +518,10 @@
     const picker = document.getElementById('oneDrivePicker');
     if (picker?.open) { picker.close(); return true; }
     if (tableDialog.open) { hideTableDlg(); return true; }
+    for (const id of ['libraryConfirm', 'libraryDetail', 'library']) {
+      const dialog = document.getElementById(id);
+      if (dialog.open) { dialog.close(); return true; }
+    }
     if (taskInspector.open) { taskInspector.close(); return true; }
     if (taskCenter.open) { closeTaskCenter(); return true; }
     if (settings.open) { if (!settings.hasAttribute('data-installing')) settings.close(); return true; }

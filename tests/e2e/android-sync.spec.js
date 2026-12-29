@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
     const encode = obj => btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
     const decode = bytes => JSON.parse(decodeURIComponent(escape(atob(bytes))));
     window.localFile = name => sessionStorage[name] ? decode(sessionStorage[name]) : null;
-    window.GravilogDevice = { setDarkMode() {} };
+    window.GravilogDevice = { setDarkMode() {}, windowShortSideDp:()=>window.nativeShortSide || 0 };
     window.GravilogDiary = {
       readFile(id, name) { return JSON.stringify({ data: sessionStorage[name] ?? null }); },
       writeFile(id, name, bytes) {
@@ -845,4 +845,109 @@ for(const sqlite of [false,true])test('a 2.0 cloud diary reuses verified parts a
     expect(cache.hits).toBeGreaterThan(0);
     expect(cache).toMatchObject({count:5,reads:1,same:true});
   }
+});
+
+test('unfolding with stale WebView screen dimensions restores settings, editing and book creation', async ({page}) => {
+  await page.setViewportSize({width:360,height:780});
+  await page.addInitScript(()=>{
+    // The WebView can keep the outer display size for the entire activity.
+    Object.defineProperties(screen,{width:{get:()=>360},height:{get:()=>780}});
+  });
+  await page.reload();
+  const mode=page.locator('#phoneReadingMode');
+  const profile=page.locator('#profileTrigger');
+  const storage=page.locator('#profileStorage');
+  await expect(page.locator('#phoneSave')).toHaveText('已同步');
+  await expect(mode).toBeDisabled();
+  await profile.tap();
+  await page.locator('#profileMenu [data-action="open-profile-settings"]').tap();
+  await expect(storage).toBeHidden();
+  // A rotated cover and the inner display with an IME can have identical
+  // viewport sizes. In that case only the native bounds signal changes.
+  await page.setViewportSize({width:840,height:370});
+  await expect(mode).toBeDisabled();
+  await page.evaluate(()=>{
+    window.nativeShortSide=840;
+    window.dispatchEvent(new Event('gravilog-window-changed'));
+  });
+  await expect(storage).toBeVisible();
+  await page.setViewportSize({width:840,height:880});
+  await page.getByRole('button',{name:'关闭设置'}).tap();
+  await expect(mode).toBeEnabled();
+  await mode.tap();
+  await expect(page.locator('#doc')).toHaveAttribute('contenteditable','false');
+  await mode.tap();
+  await expect(page.locator('#doc')).toHaveAttribute('contenteditable','true');
+  await page.setViewportSize({width:840,height:370}); // software keyboard
+  await expect(mode).toBeEnabled();
+  await profile.tap();
+  // Some WebViews report the editor behind a modal as non-editable.
+  await page.evaluate(()=>Object.defineProperty(doc,'isContentEditable',{
+    configurable:true,get(){return !document.querySelector('#library[open]') && this.contentEditable==='true'}
+  }));
+  await page.locator('#libraryTrigger').tap();
+  await expect(page.locator('#libraryAdd')).toBeEnabled();
+  await page.locator('#libraryAdd').tap();
+  await page.locator('#libraryDetail').getByLabel('书名',{exact:true}).fill('从外屏到内屏');
+  await page.locator('#libraryDetail button[type=submit]').tap();
+  await expect(page.locator('#libraryDetail')).toBeHidden();
+  await expect.poll(()=>page.evaluate(()=>writes.length)).toBe(1);
+  await page.reload();
+  await expect(page.locator('#phoneSave')).toHaveText('已同步');
+  await expect.poll(()=>page.evaluate(()=>diaryLibrary.metadata().includes('从外屏到内屏'))).toBe(true);
+});
+
+test('book creation asks before leaving reading mode and respects back, cancel and sync locks',async ({page})=>{
+  const mode=page.locator('#phoneReadingMode');
+  await mode.tap();
+  await page.locator('#profileTrigger').tap();
+  await page.locator('#libraryTrigger').tap();
+  const add=page.locator('#libraryAdd');
+  await add.tap();
+  await expect(page.locator('#libraryConfirm')).toBeVisible();
+  await page.locator('#libraryCancel').tap();
+  await expect(mode).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#libraryDetail')).toBeHidden();
+  await add.tap();
+  await page.locator('#libraryAccept').tap();
+  await expect(mode).toHaveAttribute('aria-pressed','false');
+  await expect(page.locator('#libraryDetail')).toBeVisible();
+  await page.evaluate(()=>window.gravilogBack());
+  await expect(page.locator('#libraryDetail')).toBeHidden();
+  await expect(page.locator('#library')).toBeVisible();
+  await page.evaluate(()=>lockEditorForSync());
+  await expect(add).toBeDisabled();
+  await page.evaluate(()=>unlockEditor());
+  await expect(add).toBeEnabled();
+  await page.evaluate(()=>window.gravilogBack());
+  await expect(page.locator('#library')).toBeHidden();
+  expect(await page.evaluate(()=>writes.length)).toBe(0);
+});
+
+test('fold and unfold recover from stale screen size without dropping the reading preference',async({page})=>{
+  await page.evaluate(()=>{
+    Object.defineProperties(screen,{width:{get:()=>360},height:{get:()=>780}});
+  });
+  const mode=page.locator('#phoneReadingMode');
+  await mode.tap();
+  await page.setViewportSize({width:360,height:780});
+  await expect(mode).toBeDisabled();
+  await page.setViewportSize({width:840,height:880});
+  await expect(mode).toBeEnabled();
+  await expect(mode).toHaveAttribute('aria-pressed','true');
+  await page.evaluate(()=>{
+    const write=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(key==='diary_phone_reading')throw new DOMException('quota','QuotaExceededError');
+      write.call(this,key,value);
+    };
+  });
+  await mode.tap();
+  await expect(page.locator('#doc')).toHaveAttribute('contenteditable','true');
+  await page.setViewportSize({width:360,height:780});
+  await expect(mode).toBeDisabled();
+  await page.setViewportSize({width:840,height:880});
+  await expect(mode).toHaveAttribute('aria-pressed','false');
+  await expect(page.locator('#doc')).toHaveAttribute('contenteditable','true');
+  expect(await page.evaluate(()=>writes.length)).toBe(0);
 });

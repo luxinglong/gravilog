@@ -101,6 +101,10 @@ body.android-app {
   width:100%;max-width:none;margin:0;overflow-x:auto;overflow-y:hidden;border:0;border-top:1px solid var(--line);
   border-radius:0;background:var(--page);box-shadow:none;padding:5px 10px;scrollbar-width:none;
 }
+.android-app #library .lib-controls button,.android-app #bookBody button[type=submit] {
+  min-height:44px;touch-action:manipulation;
+}
+.android-app #library .lib-controls svg {pointer-events:none}
 .android-app .fbar button {width:44px;height:44px}
 .android-app .color-grid button {width:34px;height:34px}
 .android-app.phone-reading .fbar {display:none}
