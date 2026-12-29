@@ -35,7 +35,8 @@ jobs:
       matrix:
         include:
           - platform: mac
-            os: macos-latest
+            # Cross-package Apple silicon even when the ARM runner pool is full.
+            os: macos-15-intel
             artifact: dist/Gravilog-*-mac-arm64.dmg
           - platform: windows
             os: windows-2025
@@ -57,6 +58,8 @@ jobs:
       - if: matrix.platform == 'mac'
         run: |
           npm run package:mac
+          lipo dist/Gravilog-darwin-arm64/Gravilog.app/Contents/MacOS/Gravilog -verify_arch arm64
+          lipo dist/Gravilog-darwin-arm64/Gravilog.app/Contents/Resources/gravilog-install-update -verify_arch arm64
           hdiutil verify dist/*.dmg
       - if: matrix.platform == 'windows'
         run: ./scripts/windows/package-release.ps1
