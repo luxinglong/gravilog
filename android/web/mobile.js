@@ -103,25 +103,43 @@
     });
   }
 
+  function showStatus(label, detail, state) {
+    // Frequent sync events can report the same state. Avoid repeating live announcements.
+    if (appStatus.textContent === label && appStatus.title === detail && appStatus.dataset.state === state) return;
+    appStatus.dataset.state = state;
+    appStatus.title = detail;
+    appStatus.setAttribute('aria-label', detail);
+    appStatus.textContent = label;
+  }
+
   function updateStatus() {
     reloadButton.hidden = !linked();
     disconnectButton.hidden = !cloudLinked();
     connectButton.textContent = cloudLinked() ? '重新连接 OneDrive' : '连接 OneDrive';
     reloadButton.textContent = cloudLinked() ? '立即同步' : '读取目录更新';
-    const problem = cloudLinked() && oneDriveSync.failure;
-    appStatus.dataset.state = problem || unsavedRecovery || mountConflict ? 'warning'
-      : !syncReady || fileWritePending || hasPendingSync() || oneDriveSync.checking ? 'busy' : 'saved';
-    syncDetail.hidden = !problem;
-    syncDetail.textContent = problem || '';
-    if (!syncReady) appStatus.textContent = mountConflict || hasPendingSync() ? '同步已暂停' : '正在打开日记';
-    else if (!cloudLinked()) appStatus.textContent = hasPendingSync() ? '保存中' :
-      linked() ? '已保存到手机同步目录' : '已保存在此设备';
-    else if (unsavedRecovery) appStatus.textContent = '本机保存失败，请导出备份';
-    else if (localSaveTimer) appStatus.textContent = '正在保存到本机';
-    else if (fileWritePending) appStatus.textContent = '正在同步到 OneDrive';
-    else if (hasPendingSync()) appStatus.textContent = '已存本机 · 待同步';
-    else if (problem) appStatus.textContent = '本机副本 · 请检查同步设置';
-    else appStatus.textContent = oneDriveSync.checking ? '正在检查 OneDrive' : '已同步到 OneDrive';
+    const cloud = cloudLinked();
+    const problem = cloud && oneDriveSync.failure;
+    const pending = hasPendingSync();
+    const failed = unsavedRecovery || (pending && cacheWriteFailed);
+    const warning = failed ? '本机保存失败，请导出备份。' : problem;
+    syncDetail.hidden = !warning;
+    syncDetail.textContent = warning || '';
+
+    if (failed) return showStatus('未保存', warning, 'warning');
+    if (!syncReady) {
+      if (mountConflict || pending) return showStatus('已暂停', '同步已暂停，请检查日记状态', 'warning');
+      return showStatus('打开中', '正在打开日记', 'busy');
+    }
+    if (!cloud) {
+      if (pending || fileWritePending) return showStatus('保存中', '正在保存日记', 'busy');
+      return showStatus('已保存', linked() ? '已保存到手机同步目录' : '已保存在此设备', 'saved');
+    }
+    if (localSaveTimer) return showStatus('保存中', '正在保存到本机', 'busy');
+    if (fileWritePending) return showStatus('同步中', '正在同步到 OneDrive', 'busy');
+    if (pending) return showStatus('待同步', '已存本机，等待同步到 OneDrive', problem ? 'warning' : 'pending');
+    if (problem) return showStatus('仅本机', '当前使用本机副本，请检查同步设置', 'warning');
+    if (oneDriveSync.checking) return showStatus('检查中', '正在检查 OneDrive', 'busy');
+    showStatus('已同步', '已同步到 OneDrive', 'saved');
   }
   new MutationObserver(updateStatus).observe(cloudStatus, { childList: true });
 
@@ -205,7 +223,7 @@
       }
       const selection = await pickOneDriveFolder();
       if (selection) {
-        appStatus.textContent = '正在读取 OneDrive 日记和附件…';
+        showStatus('读取中', '正在读取 OneDrive 日记和附件', 'busy');
         await openSelection(selection);
       }
     } catch (error) {

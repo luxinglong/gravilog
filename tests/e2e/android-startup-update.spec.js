@@ -121,6 +121,10 @@ test('the transparent Gravilog mark follows the theme on both screens', async ({
   const svg = await logo.evaluate(async image => (await fetch(image.src)).text());
   expect(svg).not.toContain('<rect');
   expect(svg.match(/<path /g)).toHaveLength(4);
+  const save = page.locator('#phoneSave');
+  await expect(save).toHaveText('已保存');
+  await expect(save).toHaveAccessibleName('已保存在此设备');
+  expect(await save.evaluate(el => getComputedStyle(el, '::before').content)).toBe('none');
   for (const width of [840, 360, 320]) {
     await page.setViewportSize({ width, height: 760 });
     const mark = await logo.boundingBox();
@@ -128,7 +132,8 @@ test('the transparent Gravilog mark follows the theme on both screens', async ({
     const search = await page.locator('#diarySearchButton').boundingBox();
     expect(mark.x + mark.width).toBeLessThan(status.x);
     expect(mark.y + mark.height / 2).toBeCloseTo(status.y + status.height / 2, 0);
-    expect(status.x + status.width).toBeLessThanOrEqual(search.x);
+    expect(search.x - (status.x + status.width)).toBeGreaterThan(40);
+    expect(await save.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(logo).toHaveCSS('filter', 'invert(1)');

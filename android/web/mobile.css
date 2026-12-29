@@ -8,8 +8,8 @@ body.android-app {
   background:var(--page);color:var(--ink);transition:none;
 }
 .android-app .phone-header {
-  display:flex;align-items:center;gap:8px;flex:none;min-height:var(--phone-header);
-  padding:8px calc(var(--phone-gutter) - 6px) 8px var(--phone-gutter);
+  display:flex;align-items:center;gap:6px;flex:none;min-height:var(--phone-header);
+  padding:8px calc(var(--phone-gutter) - 10px) 8px var(--phone-gutter);
   border-bottom:1px solid var(--line);background:var(--page);z-index:140;
 }
 .android-app.mounting .phone-header {z-index:910}
@@ -21,46 +21,47 @@ body.android-app {
   display:block;min-width:0;font-size:13px;color:var(--muted);line-height:1.4;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-.phone-save::before {
-  content:"";display:inline-block;width:6px;height:6px;border-radius:50%;
-  margin:0 6px 2px 0;background:currentColor;
-}
-.phone-save[data-state=saved]::before {background:#508666}
-.dark .phone-save[data-state=saved]::before {background:#80bd95}
-.phone-save[data-state=warning]::before {background:var(--print-mark)}
-.android-app .profile-dock {position:relative;inset:auto;flex:none;margin-left:8px}
+.phone-save[data-state=warning] {color:var(--print-mark);font-weight:500}
+.android-app .profile-dock {position:relative;inset:auto;flex:none}
 .android-app .profile-trigger {
-  width:48px;height:48px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+  width:46px;height:46px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
 }
-.android-app .profile-trigger .profile-face {width:36px;height:36px;pointer-events:none;background:var(--accent-soft)}
-.android-app .profile-trigger[aria-expanded=true] .profile-face {outline:2px solid var(--accent);outline-offset:2px}
+.android-app .profile-trigger .profile-face {
+  width:25px;height:25px;pointer-events:none;background:transparent;color:var(--ink);
+  border:1.5px solid currentColor;font-size:13px;font-weight:600;line-height:1;
+}
+.android-app .profile-trigger .profile-face:has(img:not([hidden])) {
+  width:30px;height:30px;border:none;
+}
+.android-app .profile-trigger[aria-expanded=true] .profile-face {background:var(--ink);color:var(--page);border-color:var(--ink)}
+.android-app .profile-trigger.has-update::after {display:none}
+.android-app .has-update + .profile-menu [data-action="open-profile-settings"]::after {
+  content:"有更新";margin-left:auto;font-size:12px;color:var(--muted);
+}
 .android-app .profile-menu {
   inset:calc(100% + 8px) 4px auto auto;max-height:calc(100dvh - var(--phone-header) - 12px);
   width:min(248px,calc(100vw - 32px));font-size:14px;overscroll-behavior:contain;
 }
 .phone-header > button {
-  display:flex;align-items:center;justify-content:center;gap:7px;flex:none;min-width:44px;height:44px;
+  display:flex;align-items:center;justify-content:center;flex:none;width:46px;height:46px;
   border:none;border-radius:12px;color:var(--ink);background:none;font:inherit;font-size:14px;touch-action:manipulation;
 }
 .phone-header > button svg {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.phone-header > button:active,#phoneReadingMode[aria-pressed=true] {background:var(--accent-soft);color:var(--accent)}
+.phone-header > button:active,.phone-header .profile-trigger:active {background:var(--subtle)}
 #phoneReadingMode[aria-pressed=true] path:first-child {fill:currentColor}
-#phoneReadingMode[aria-pressed=true] path:last-child {stroke:var(--accent-soft)}
+#phoneReadingMode[aria-pressed=true] path:last-child {stroke:var(--page)}
 .android-app :is(.stor,#calPin,#writingDateTooltip) {display:none}
 .phone-cover :is(#calTrigger,#calendarPanel,#taskTrigger,#libraryTrigger,#taskSelectionAction,#canvasOverlay,#presenter),
 .phone-cover #profileSettings :is([aria-labelledby="profileDetailsTitle"],#profileStorage) {display:none}
 @media(max-width:599px) {
   body.android-app {--phone-header:62px}
   .android-app .phone-header {gap:2px;padding-block:6px}
-  .android-app .profile-dock {margin-left:2px}
-  .phone-heading {gap:10px}
+  .phone-heading {gap:12px}
   .phone-save {font-size:12px}
   .phone-heading .phone-logo {width:27px}
 }
 @media(max-width:359px) {
   .android-app .phone-header {padding-inline:12px 6px;gap:0}
-  .android-app .profile-dock {margin:0}
-  .phone-save {font-size:11px}
 }
 .android-app .main {position:relative;min-height:0}
 .android-app .doc-wrap {padding:0 var(--phone-gutter)}

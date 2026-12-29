@@ -34,7 +34,7 @@ await cp(path.join(root, 'android/EXCALIDRAW-LICENSE'), path.join(destination, '
 
 const phoneLogo = '<img class="phone-logo" src="./src/assets/symbol-light.svg" alt="Gravilog" draggable="false">';
 const header = `<header class="phone-header">
-  <div class="phone-heading">${phoneLogo}<span class="phone-save" id="phoneSave" role="status">正在打开日记</span></div>
+  <div class="phone-heading">${phoneLogo}<span class="phone-save" id="phoneSave" role="status">打开中</span></div>
   <button type="button" id="phoneReadingMode" aria-controls="doc" aria-label="仅阅览" aria-pressed="false">
     <svg aria-hidden="true" viewBox="0 0 24 24">
       <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1Z"/>

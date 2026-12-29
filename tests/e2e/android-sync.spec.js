@@ -72,7 +72,8 @@ test.beforeEach(async ({ page }) => {
     };
   });
   await page.goto(origin + 'index.html');
-  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+  await expect(page.locator('#phoneSave')).toHaveText('已同步');
+  await expect(page.locator('#phoneSave')).toHaveAccessibleName('已同步到 OneDrive');
 });
 
 test('the four-line opening survives folding and system theme changes without replaying on sync', async ({ page }) => {
@@ -119,7 +120,9 @@ test('the four-line opening survives folding and system theme changes without re
 test('offline restart keeps a durable draft and reconnect pushes it with its original revision', async ({ page }) => {
   await page.evaluate(() => { sessionStorage.offline = '1'; });
   await page.reload();
-  await expect(page.locator('#phoneSave')).toContainText('本机副本');
+  await expect(page.locator('#phoneSave')).toHaveText('仅本机');
+  await expect(page.locator('#phoneSave')).toHaveAccessibleName(/本机副本/);
+  await expect(page.locator('#phoneSave')).toHaveAttribute('data-state', 'warning');
   await page.evaluate(() => edit('<p>断网写作</p>'));
   await expect(page.locator('#phoneSave')).toContainText('待同步');
   await expect(page.locator('#doc')).toHaveAttribute('contenteditable', 'true');
@@ -130,7 +133,7 @@ test('offline restart keeps a durable draft and reconnect pushes it with its ori
     sessionStorage.removeItem('offline');
     dispatchEvent(new Event('online'));
   });
-  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+  await expect(page.locator('#phoneSave')).toHaveText('已同步');
   expect(await page.evaluate(() => [writes, localFile('draft.json'), localFile('base.json').revision]))
     .toEqual([['<p>断网写作</p>'], null, '2']);
 });
@@ -150,7 +153,7 @@ test('independent paragraphs survive a concurrent update and an app restart befo
     sessionStorage.removeItem('offline');
     dispatchEvent(new Event('online'));
   });
-  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+  await expect(page.locator('#phoneSave')).toHaveText('已同步');
   expect(await page.evaluate(() => writes)).toEqual(['<p>手机</p><p>电脑</p>']);
 });
 
@@ -160,12 +163,13 @@ test('concurrent edits of one paragraph stop for review and keep both versions',
     await edit('<p>手机</p><p>乙</p>');
   });
   await expect(page.locator('#journalOpening')).toHaveCount(0, { timeout: 1200 });
+  await expect(page.locator('#phoneSave')).toHaveText('已暂停');
   await expect(page.locator('#mergeLocal')).toContainText('手机');
   await expect(page.locator('#mergeRemote')).toContainText('电脑');
   expect(await page.evaluate(() => [writes, localFile('draft.json').doc])).toEqual([[], '<p>手机</p><p>乙</p>']);
   await page.locator('#mergeEditor').fill('手机和电脑');
   await page.locator('[data-action="confirm-merged-conflict"]').click();
-  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+  await expect(page.locator('#phoneSave')).toHaveText('已同步');
   expect(await page.evaluate(() => writes)).toEqual(['<p>手机和电脑</p>']);
 });
 
@@ -204,6 +208,7 @@ test('a concurrent append is retained and calendar changes are matched by stable
 test('a successful older upload cannot clear a newer draft', async ({ page }) => {
   await page.evaluate(() => { window.holdWrite = true; edit('<p>一</p>'); });
   await page.waitForFunction(() => !!window.resumeWrite);
+  await expect(page.locator('#phoneSave')).toHaveText('同步中');
   await page.evaluate(async () => {
     doc.innerHTML = '<p>二</p>';
     save();
@@ -232,7 +237,7 @@ test('a reviewed merge can be saved while offline and resumed on a later launch'
     sessionStorage.removeItem('offline');
     dispatchEvent(new Event('online'));
   });
-  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+  await expect(page.locator('#phoneSave')).toHaveText('已同步');
   expect(await page.evaluate(() => writes)).toEqual(['<p>已核对</p>']);
 });
 
@@ -256,13 +261,16 @@ test('failed local storage never acknowledges an upload or discards the live edi
     window.full = true;
     await edit('<p>本机未保存</p>');
   });
-  await expect(page.locator('#phoneSave')).toContainText('本机保存失败');
+  await expect(page.locator('#phoneSave')).toHaveText('未保存');
+  await expect(page.locator('#phoneSave')).toHaveAccessibleName(/本机保存失败/);
+  await expect(page.locator('#phoneSave')).toHaveAttribute('data-state', 'warning');
+  await expect(page.locator('#profileAndroidSync + p')).toContainText('请导出备份');
   expect(await page.evaluate(() => writes)).toEqual([]);
   await page.evaluate(async () => {
     window.full = false;
     await gravilogCheckFolder(true);
   });
-  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+  await expect(page.locator('#phoneSave')).toHaveText('已同步');
   expect(await page.evaluate(() => writes)).toEqual(['<p>本机未保存</p>']);
 });
 
@@ -286,7 +294,7 @@ test('different changes to the same calendar item require an explicit choice', a
   expect(await page.evaluate(() => writes)).toEqual([]);
   await picker.selectOption('local');
   await page.locator('[data-action="confirm-merged-conflict"]').click();
-  await expect(page.locator('#phoneSave')).toHaveText('已同步到 OneDrive');
+  await expect(page.locator('#phoneSave')).toHaveText('已同步');
   expect(await page.evaluate(() => localFile('cloud').calendar.todos['2026-12-01'][0].text)).toBe('local change');
 });
 
