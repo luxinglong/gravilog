@@ -32,6 +32,7 @@ const diaryLibrary = (() => {
   let painted = false;
   let lastFinished = null;
 
+  byId('libraryImportEpub').insertAdjacentHTML('afterbegin',icon('book'));
   byId('libraryAdd').insertAdjacentHTML('afterbegin',icon('plus'));
   shelf.querySelector('.lib-search').insertAdjacentHTML('afterbegin',icon('search'));
   advanced.innerHTML = icon('filters');
@@ -457,10 +458,10 @@ const diaryLibrary = (() => {
     selectBooks.hidden = !taskCanEdit() || !!linking || !collection.size;
     selectBooks.textContent = selected ? '取消' : '选择';
     selectAll.hidden = deleteSelected.hidden = !selected;
-    byId('libraryAdd').hidden = !!(selected || linking);
+    byId('libraryAdd').hidden = byId('libraryImportEpub').hidden = !!(selected || linking);
     byId('libraryBatch').hidden = !!(selected || linking) || !window.gravilogBookOCR?.shelf;
     byId('libraryBatch').disabled = !taskCanEdit();
-    byId('libraryAdd').disabled = !taskCanEdit();
+    byId('libraryAdd').disabled = byId('libraryImportEpub').disabled = !taskCanEdit();
     const query = byId('libraryQuery').value.trim().toLocaleLowerCase();
     const titleCounts = new Map();
     for (const book of collection.values()) {
@@ -911,10 +912,11 @@ const diaryLibrary = (() => {
     if (current) message.textContent = '已关联豆瓣';
     return search;
   }
-  function edit(existing = null, files = [], format = '纸书', chooseImage = false) {
-    panel(existing ? '编辑书籍' : format === '电子书' ? '导入电子书截图' : '添加书籍');
+  function edit(existing = null, files = [], chooseEpub = false) {
+    const importing = chooseEpub || (files.length > 0 && libraryEpub.accepts(files[0]));
+    panel(existing ? '编辑书籍' : importing ? '导入 EPUB' : '添加书籍');
     const token = generation;
-    const current = existing || {format,state:'想读'};
+    const current = existing || {format:importing ? '电子书' : '纸书',state:'想读'};
     const pending = files.slice(1);
     let cover = current.cover || '';
     const form = element('form');
@@ -1026,7 +1028,7 @@ const diaryLibrary = (() => {
     coverLabel.append(localCover);
     localCover.onchange = async () => {
       if (!localCover.files[0]) return;
-      submit.disabled = true;
+      importingFile(true);
       try {
         const bitmap = await createImageBitmap(localCover.files[0]);
         try {
@@ -1039,42 +1041,62 @@ const diaryLibrary = (() => {
           renderCover();
         } finally { bitmap.close(); }
       } catch { message.textContent='无法读取本地封面。'; }
-      finally { submit.disabled = false; }
+      finally { importingFile(false); }
     };
-    if (window.gravilogBookSources?.epub) {
-      const epub = element('input');
-      epub.type = 'file';
-      epub.accept = '.epub,application/epub+zip';
-      const label = element('label','从 EPUB 读取书目与封面');
-      label.append(epub);
-      form.append(label);
-      epub.onchange = async () => {
-        const file = epub.files[0];
-        if (!file) return;
-        submit.disabled = true;
-        try {
-          if (file.size > 80_000_000) throw Error('文件过大');
-          const book = await window.gravilogBookSources.epub(new Uint8Array(await file.arrayBuffer()));
-          if (!detail.open || generation !== token) return;
-          catalog = null;
-          alternative = book;
-          for (const key of ['title','author','edition','published','isbn']) {
-            if (book[key]) fields[key].value = book[key];
-          }
-          fields.format.value = '电子书';
-          if (book.cover) cover = book.cover;
-          renderCover();
-          message.textContent = '已读取 EPUB 资料，请核对后保存。';
-        } catch { message.textContent = '无法读取 EPUB，可手动填写书目。'; }
-        finally { submit.disabled = false; }
-      };
+    const epub = element('input');
+    epub.type = 'file';
+    epub.accept = '.epub,application/epub+zip';
+    epub.multiple = !existing;
+    epub.setAttribute('aria-label','从 EPUB 读取书目与封面');
+    epub.hidden = upload.hidden = true;
+    const imports = element('div','','lib-imports');
+    const chooseBook = action('导入 EPUB', () => epub.click(), 'book');
+    const choosePhoto = action('封面照片或截图', () => upload.click(), 'covers');
+    imports.append(chooseBook,choosePhoto,epub,upload);
+    const skip = button('跳过这本', () => edit(null,pending));
+    skip.hidden = !pending.length;
+    form.append(coverLabel,submit,skip);
+    body.append(imports,preview,message,form);
+
+    function importingFile(busy) {
+      chooseBook.disabled = choosePhoto.disabled = localCover.disabled = submit.disabled = skip.disabled = busy;
     }
-    form.append(coverLabel);
-    form.append(submit);
-    body.append(upload,preview,message,form);
+
+    async function readEpub(file) {
+      const relevant = () => detail.open && generation === token;
+      importingFile(true);
+      message.textContent = '正在本机读取 ' + file.name + '…';
+      try {
+        if (file.size > 80_000_000) {
+          message.textContent = 'EPUB 超过 80 MB，请选择较小的文件。';
+          return;
+        }
+        let book;
+        if (window.gravilogBookSources?.epub) {
+          try { book = await window.gravilogBookSources.epub(new Uint8Array(await file.arrayBuffer())); }
+          catch { /* The desktop OCR environment is optional. */ }
+        }
+        book ||= await libraryEpub.readBook(file);
+        if (!relevant()) return;
+        alternative = book;
+        catalog = null;
+        for (const key of ['title','author','edition','published','isbn']) {
+          if (book[key] || !existing) fields[key].value = book[key] || '';
+        }
+        if (!fields.title.value) fields.title.value = file.name.replace(/\.epub$/i,'');
+        fields.format.value = '电子书';
+        cover = book.cover || existing?.cover || '';
+        if (book.cover) style.selectedIndex = 0;
+        renderCover();
+        message.textContent = (book.cover ? '已读取书目和封面。' : '已读取书目，未找到可用封面。') + '请核对后保存，正文保留在原文件中。';
+      } catch {
+        if (relevant()) message.textContent = '无法读取 EPUB，请检查文件是否损坏或加密，也可以手动填写书目。';
+      } finally { if (relevant()) importingFile(false); }
+    }
+
     async function recognize(file) {
       const relevant = () => detail.open && generation === token;
-      submit.disabled = upload.disabled = true;
+      importingFile(true);
       const initialValues = Object.fromEntries(Object.entries(fields).map(([k,v]) => [k,v.value]));
       try {
         const bitmap = await createImageBitmap(file);
@@ -1109,15 +1131,23 @@ const diaryLibrary = (() => {
         preview.append(evidence);
         if (searchCatalog && !existing) await searchCatalog();
       } catch { if (relevant()) message.textContent='未能识别这张图片，可重新选择或手动填写。'; }
-      finally { if (relevant()) submit.disabled = upload.disabled = false; }
+      finally { if (relevant()) importingFile(false); }
     }
-    function accept(list) {
-      if (!list.length || upload.disabled) return;
+    function readFile(file, asEpub = false) {
+      if (asEpub || libraryEpub.accepts(file)) readEpub(file);
+      else recognize(file);
+    }
+    function accept(list, asEpub = false) {
+      if (!list.length || submit.disabled || !taskCanEdit()) return;
       if (!existing) pending.push(...list.slice(1));
+      skip.hidden = !pending.length;
       submit.textContent = pending.length ? '保存并核对下一本' : '保存';
-      recognize(list[0]);
+      readFile(list[0],asEpub);
     }
-    upload.onchange = () => accept(Array.from(upload.files));
+    for (const input of [epub,upload]) input.onchange = () => {
+      accept(Array.from(input.files),input === epub);
+      input.value = '';
+    };
     detail.ondragover = e => e.preventDefault();
     detail.ondrop = e => { e.preventDefault(); accept(Array.from(e.dataTransfer.files)); };
     detail.onpaste = e => {
@@ -1133,13 +1163,13 @@ const diaryLibrary = (() => {
         ...(catalog && {rating:catalog.rating,catalogSource:'douban',sourceURL:''}),
         cover,designCover:style.selectedIndex===1,id:existing?.id || crypto.randomUUID(),addedOn:existing?.addedOn || todayStr()};
       saveBook(existing,book,()=>{
-        if (pending.length) edit(null,pending,format);
+        if (pending.length) edit(null,pending);
         else if (existing) details(book);
         else detail.close();
       });
     };
-    if (files.length) recognize(files[0]);
-    else if (chooseImage) upload.click();
+    if (files.length) readFile(files[0]);
+    else if (chooseEpub) epub.click();
   }
   docLibraryListeners();
   function docLibraryListeners() {
@@ -1407,6 +1437,7 @@ const diaryLibrary = (() => {
   }
   byId('libraryBatch').onclick = () => batchImport();
   byId('libraryAdd').onclick = () => edit();
+  byId('libraryImportEpub').onclick = () => edit(null,[],true);
   byId('bookClose').onclick = () => detail.close();
   shelf.onpaste = e => {
     if (taskCanEdit() && e.clipboardData.files.length) { e.preventDefault(); edit(null,Array.from(e.clipboardData.files)); }

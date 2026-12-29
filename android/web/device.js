@@ -19,7 +19,7 @@ window.gravilogAppearance = {
   };
   function check(json) {
     const result = JSON.parse(json);
-    if (result?.error) throw new Error(result.error);
+    if (result?.error) throw Object.assign(new Error(result.error), { retryable: result.retryable === true });
     return result;
   }
   function oneDrive(operation, args = {}) {
@@ -28,6 +28,20 @@ window.gravilogAppearance = {
       requests.set(request, { resolve, reject });
       cloud.request(request, operation, JSON.stringify(args));
     });
+  }
+  // Keep the same pending UI operation through brief connection drops.
+  // Writes already have their own revision-aware recovery queue.
+  async function readCloud(operation, args) {
+    const start = performance.now();
+    for (let attempt = 0; ; attempt++) {
+      try { return await oneDrive(operation, args); }
+      catch (error) {
+        if (!error.retryable || attempt >= 2 || performance.now() - start >= 16000 ||
+            document.hidden || !navigator.onLine) throw error;
+        await new Promise(resolve => setTimeout(resolve, attempt ? 1000 : 300));
+        if (document.hidden || !navigator.onLine) throw error;
+      }
+    }
   }
   window.gravilogOneDriveResult = (request, result) => {
     const action = request === 'signin'
@@ -82,12 +96,12 @@ window.gravilogAppearance = {
       await oneDrive('suspend');
     },
     async revision(id) {
-      const result = isCloud(id) ? await oneDrive('revision', { id }) : check(files.readRevision(id));
+      const result = isCloud(id) ? await readCloud('revision', { id }) : check(files.readRevision(id));
       return result.revision;
     },
     async read(id, path) {
       const result = isCloud(id) && path !== 'draft.json' && path !== 'base.json'
-        ? await oneDrive('read', { id, path })
+        ? await readCloud('read', { id, path })
         : check(files.readFile(id, path));
       if (result.transfer) {
         const bytes = new Uint8Array(result.length);

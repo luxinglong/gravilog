@@ -180,7 +180,15 @@
       closeMenu(inDock);
       return;
     }
-    if (!inDock || writingGrid.contains(event.target) || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    if (!inDock || writingGrid.contains(event.target)) return;
+    if (event.target.matches('.profile-shortcut') && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      event.preventDefault();
+      const shortcuts = menuItems().filter(item => item.matches('.profile-shortcut'));
+      const step = event.key === 'ArrowRight' ? 1 : -1;
+      shortcuts[(shortcuts.indexOf(event.target) + step + shortcuts.length) % shortcuts.length].focus();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     if (menu.hidden) {
       if (event.target !== trigger || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
       showMenu();

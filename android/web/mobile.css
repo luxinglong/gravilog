@@ -7,6 +7,9 @@ body.android-app {
   --phone-header:68px;
   background:var(--page);color:var(--ink);transition:none;
 }
+/* The WebView can paint the static directory panel before boot.js runs. */
+.phone-starting > :not(#journalOpening) {visibility:hidden}
+.android-app .mount-gate.checking,.android-app.phone-refreshing .mount-gate {display:none}
 .android-app .phone-header {
   display:flex;align-items:center;gap:6px;flex:none;min-height:var(--phone-header);
   padding:8px calc(var(--phone-gutter) - 10px) 8px var(--phone-gutter);
@@ -17,6 +20,32 @@ body.android-app {
 /* Use the transparent four-line asset in both themes. The dark favicon has a tile. */
 .phone-logo {display:block;flex:none;width:30px;height:auto;margin-left:-2px;user-select:none}
 .dark .phone-logo {filter:invert(1)}
+.phone-mark {position:relative;flex:none}
+.phone-sync-lines {display:none;position:absolute;inset:0 0 0 -2px;pointer-events:none}
+.phone-heading[data-syncing] .phone-logo {opacity:0}
+.phone-heading[data-syncing] .phone-sync-lines {display:block}
+.phone-sync-lines i {
+  position:absolute;left:7.8125%;top:10.9375%;height:9.375%;width:84.375%;
+  transform-origin:left center;background:var(--ink);border-radius:999px;
+  animation:phone-sync-line 2.4s infinite;
+}
+.phone-sync-lines i:nth-child(2) {animation-delay:-.6s}
+.phone-sync-lines i:nth-child(3) {animation-delay:-1.2s}
+.phone-sync-lines i:nth-child(4) {animation-delay:-1.8s}
+/* Follow the four positions and widths of symbol-light.svg. Recycle each
+   bottom stroke while transparent so the loop has no jump. */
+@keyframes phone-sync-line {
+  0%,100% {transform:translateY(0) scaleX(1);opacity:1}
+  25% {transform:translateY(266.67%) scaleX(.704);opacity:.85}
+  50% {transform:translateY(533.33%) scaleX(1);opacity:.68}
+  75% {transform:translateY(733.33%) scaleX(.519);opacity:.52}
+  84% {transform:translateY(850%) scaleX(.35);opacity:0}
+  85% {transform:translateY(0) scaleX(.08);opacity:0}
+}
+@media (prefers-reduced-motion:reduce) {
+  .phone-heading[data-syncing] .phone-logo {opacity:1}
+  .phone-heading[data-syncing] .phone-sync-lines {display:none}
+}
 .phone-save {
   display:block;min-width:0;font-size:13px;color:var(--muted);line-height:1.4;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
@@ -36,6 +65,7 @@ body.android-app {
 .android-app .profile-trigger[aria-expanded=true] .profile-face {background:var(--ink);color:var(--page);border-color:var(--ink)}
 .android-app .profile-trigger.has-update::after {display:none}
 .android-app .has-update + .profile-menu [data-action="open-profile-settings"]::after {
+  width:auto;height:auto;border:0;transform:none;
   content:"有更新";margin-left:auto;font-size:12px;color:var(--muted);
 }
 .android-app .profile-menu {

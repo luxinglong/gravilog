@@ -124,6 +124,11 @@ test('keeps the cover display read-only and restores the inner screen layout and
     await profile.tap();
     const heatmapDay = await page.locator('#profileWritingGrid button').first().boundingBox();
     expect(heatmapDay.width).toBe(heatmapDay.height);
+    const square = await page.locator('#profileWritingGrid button').first().evaluate(el =>
+      parseFloat(getComputedStyle(el, '::before').width));
+    expect(square).toBe(16);
+    expect(heatmapDay.width - square).toBe(6);
+    expect((await page.locator('#taskTrigger').boundingBox()).y).toBe((await page.locator('#libraryTrigger').boundingBox()).y);
     const settings = page.getByRole('navigation', { name: '个人菜单' }).getByRole('button', { name: '设置' });
     await settings.tap();
     await expect(page.getByRole('dialog', { name: '设置' })).toBeVisible();

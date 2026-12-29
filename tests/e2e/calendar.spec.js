@@ -204,6 +204,14 @@ test('shows saved and new writing for the current month in the avatar heatmap', 
   expect(await largestCellSkew()).toBeLessThan(0.05);
   await expect(heatmap.getByText('写作热力图', { exact: true })).toHaveCount(0);
   await expect(heatmap.getByText('2026年12月')).toBeVisible();
+  const size = await day('2026-12-06').evaluate(el => ({
+    square: parseFloat(getComputedStyle(el, '::before').width),
+    target: el.getBoundingClientRect().width,
+  }));
+  expect(size.square).toBe(14);
+  expect(size.target - size.square).toBe(4);
+  const originalHeight = (await heatmap.boundingBox()).height;
+  expect((await detail.boundingBox()).y).toBe((await heatmap.locator('#profileWritingMonth').boundingBox()).y);
   await expect(detail).toHaveText('6日 · 1,100 字');
   await expect(day('2026-12-06')).toHaveAccessibleName('2026-12-06 · 1,100 字');
   await expect(day('2026-12-06')).toHaveAttribute('data-level', '4');
@@ -214,6 +222,7 @@ test('shows saved and new writing for the current month in the avatar heatmap', 
   await expect(detail).toHaveText('5日 · 380 字');
   await day('2026-12-04').click();
   await expect(detail).toHaveText('4日 · 字数未记录');
+  expect((await heatmap.boundingBox()).height).toBe(originalHeight);
   await day('2026-12-04').press('ArrowLeft');
   await expect(detail).toHaveText('3日 · 0 字');
   await day('2026-12-06').click();

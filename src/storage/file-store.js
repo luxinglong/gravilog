@@ -113,10 +113,25 @@ async function writeSnapshotToDirectoryHandle(handle,snapshot){
 async function hydrateDirectorySnapshotAssets(raw,handle,strict=false){
   if(!raw||raw.version!==SNAPSHOT_VERSION_V2||!raw.assets)return raw;
   const out={...raw,assets:{...raw.assets}};
+  let cached;
   for(const [id,source] of Object.entries(out.assets)){
     if(source?.type!=='excalidraw')continue;
     const asset=out.assets[id]={...source};
     try{
+      // Only reuse a matching content-addressed pair from this cloud directory.
+      // Legacy paths and changed diagrams still go through the normal reader.
+      if(handle.offlineSync?.cachedCanvases&&!asset.data&&asset.preview&&typeof asset.scene==='string'){
+        if(cached===undefined)cached=handle.offlineSync.cachedCanvases(handle.id);
+        const prior=cached?.[id];
+        if(prior?.type==='excalidraw'&&prior.data&&prior.scene){
+          const folder=await handle.canvasResourceFolder(canvasAssetFolderName(id),prior);
+          const prefix='resources/'+folder+'/';
+          if(asset.preview===prefix+'preview.png'&&asset.scene===prefix+'scene.excalidraw.json'){
+            asset.data=prior.data;
+            asset.scene=prior.scene;
+          }
+        }
+      }
       if(!asset.data&&asset.preview)asset.data=await fileStoreReadDataURL(handle,asset.preview);
       if(typeof asset.scene==='string')asset.scene=JSON.parse(await fileStoreReadText(handle,asset.scene));
       if(strict&&(!asset.data||!asset.scene||typeof asset.scene!=='object'))throw new Error('Incomplete canvas resource');

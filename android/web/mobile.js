@@ -24,6 +24,13 @@
   syncDetail.setAttribute('role', 'status');
   syncActions.after(syncDetail);
   let folderBusy = false;
+  let checkInFlight = null;
+  let syncPhase = null;
+  const pullThreshold = 64;
+  let pullDistance = 0;
+  let syncNotice = '';
+  let noticeTimer;
+  let folderError = '';
   let composing = false;
   doc.addEventListener('compositionstart', () => { composing = true; });
   doc.addEventListener('compositionend', () => { composing = false; });
@@ -118,27 +125,39 @@
     connectButton.textContent = cloudLinked() ? '重新连接 OneDrive' : '连接 OneDrive';
     reloadButton.textContent = cloudLinked() ? '立即同步' : '读取目录更新';
     const cloud = cloudLinked();
-    const problem = cloud && oneDriveSync.failure;
+    const problem = cloud ? oneDriveSync.failure : linked() && folderError;
     const pending = hasPendingSync();
     const failed = unsavedRecovery || (pending && cacheWriteFailed);
     const warning = failed ? '本机保存失败，请导出备份。' : problem;
     syncDetail.hidden = !warning;
     syncDetail.textContent = warning || '';
 
+    // Keep the same four animation tracks alive as the operation changes phase.
+    const syncing = !mountConflict && (!!syncPhase || (fileWritePending && linked()));
+    appStatus.parentElement.toggleAttribute('data-syncing', syncing);
+    if (syncing || localSaveTimer || !syncReady) syncNotice = '';
     if (failed) return showStatus('未保存', warning, 'warning');
+    if (syncing) {
+      if (fileWritePending) return cloud ? showStatus('同步中', '正在同步到 OneDrive', 'busy')
+        : showStatus('保存中', '正在写入同步目录', 'busy');
+      return showStatus(syncPhase.label, syncPhase.detail, 'busy');
+    }
     if (!syncReady) {
-      if (mountConflict || pending) return showStatus('已暂停', '同步已暂停，请检查日记状态', 'warning');
+      if (mountConflict || pending || document.getElementById('mountMsg').classList.contains('err')) return showStatus('已暂停', '同步已暂停，请检查日记状态', 'warning');
       return showStatus('打开中', '正在打开日记', 'busy');
     }
+    if (pullDistance >= pullThreshold) return showStatus('松开同步', '松开手指立即同步', 'pull');
+    if (pullDistance >= 12) return showStatus('下拉同步', '继续下拉以同步日记', 'pull');
+    if (syncNotice && !pending && !problem) return showStatus(syncNotice, syncNotice, 'saved');
     if (!cloud) {
+      if (problem) return showStatus('读取失败', problem, 'warning');
       if (pending || fileWritePending) return showStatus('保存中', '正在保存日记', 'busy');
       return showStatus('已保存', linked() ? '已保存到手机同步目录' : '已保存在此设备', 'saved');
     }
     if (localSaveTimer) return showStatus('保存中', '正在保存到本机', 'busy');
-    if (fileWritePending) return showStatus('同步中', '正在同步到 OneDrive', 'busy');
     if (pending) return showStatus('待同步', '已存本机，等待同步到 OneDrive', problem ? 'warning' : 'pending');
-    if (problem) return showStatus('仅本机', '当前使用本机副本，请检查同步设置', 'warning');
-    if (oneDriveSync.checking) return showStatus('检查中', '正在检查 OneDrive', 'busy');
+    if (problem) return showStatus('仅本机', '当前使用本机副本，' + problem, 'warning');
+    if (oneDriveSync.checking) return showStatus('仅本机', '已载入本机副本，等待检查 OneDrive', 'pending');
     showStatus('已同步', '已同步到 OneDrive', 'saved');
   }
   new MutationObserver(updateStatus).observe(cloudStatus, { childList: true });
@@ -151,6 +170,7 @@
         alert('检测到新的本机修改，请保存后再连接。');
         return;
       }
+      folderError = '';
       await readNativeLocation(selection, { remember: true, protectLocal: directoryHandle?.id !== selection.id,
         candidate, snapshot });
     });
@@ -259,36 +279,135 @@
   });
 
   window.gravilogFolderBusy = () => folderBusy || composing;
-  window.gravilogCheckFolder = async (manual = false) => {
-    if (settings.hasAttribute('data-installing') || updateDialog.hasAttribute('data-installing')) return;
-    if (folderBusy || !linked() || !syncReady || document.hidden) return;
-    folderBusy = true;
-    const clean = () => syncReady && !fileWritePending && !composing && !saveTimer && !localSaveTimer && !latestFileSnapshot && !hasPendingSync();
-    try {
-      if (manual && !composing) {
-        flushEditorDraft();
+  function setSyncPhase(label, detail) {
+    syncPhase = label ? { label, detail } : null;
+    updateStatus();
+  }
+
+  const clean = () => syncReady && !fileWritePending && !composing && !saveTimer &&
+    !localSaveTimer && !latestFileSnapshot && !hasPendingSync();
+
+  async function checkFolder(manual) {
+    const hadChanges = fileWritePending || hasPendingSync() || !!latestFileSnapshot;
+    folderError = '';
+    setSyncPhase('检查中', cloudLinked() ? '正在检查 OneDrive' : '正在检查同步目录');
+    if (!syncReady) return await mountStartupFile() ? '同步完成' : '';
+    if (manual) {
+      flushEditorDraft();
+      await fileWritePromise;
+      // A successful automatic merge leaves the combined draft queued for
+      // retry. Finish that write now, without retrying network failures in a loop.
+      if (cloudLinked() && fileRetryTimer && latestFileSnapshot && !oneDriveSync.failure &&
+          !saveTimer && !localSaveTimer && !composing && syncReady) {
+        queueFileWrite();
         await fileWritePromise;
-        if (cloudLinked() && hasPendingSync() && oneDriveSync.failure) alert(oneDriveSync.failure);
       }
-      if (!clean()) return;
-      const current = directoryHandle;
-      const version = editVersion;
-      const unchanged = () => clean() && current === directoryHandle && editVersion === version;
-      if (await current.hasExternalChange()) {
-        if (!unchanged()) return;
-        const candidate = nativeSyncDirectory(current);
-        const snapshot = await readSnapshotFromDirectoryHandle(candidate, { requireDiary: true });
-        // Refreshing the open diary on resume or polling should not replay the opening.
-        if (unchanged()) await readNativeLocation(current, { candidate, snapshot });
-      } else if (unchanged() && cloudLinked()) oneDriveSync.succeeded();
-    } catch (error) {
-      if (cloudLinked()) oneDriveSync.failed(error);
-      if (manual) alert(cloudLinked() ? error.message : '暂时无法读取目录更新。请先查看 FolderSync 的同步状态，再重试。');
-    } finally {
-      folderBusy = false;
-      updateStatus();
     }
+    if (!clean()) return;
+    const current = directoryHandle;
+    const version = editVersion;
+    const unchanged = () => clean() && current === directoryHandle && editVersion === version;
+    if (!await current.hasExternalChange()) {
+      if (!unchanged()) return;
+      if (cloudLinked()) oneDriveSync.succeeded();
+      return hadChanges ? '同步完成' : '已是最新';
+    }
+    if (!unchanged()) return;
+    setSyncPhase(cloudLinked() ? '下载中' : '读取中', cloudLinked() ? '正在下载 OneDrive 更新' : '正在读取目录更新');
+    const candidate = nativeSyncDirectory(current);
+    const snapshot = await readSnapshotFromDirectoryHandle(candidate, { requireDiary: true });
+    if (!unchanged()) return;
+    setSyncPhase('更新中', '正在更新日记');
+    // Keep the diary visible until the refresh finishes or needs conflict review.
+    document.body.classList.add('phone-refreshing');
+    try {
+      const mounted = await readNativeLocation(current, { candidate, snapshot });
+      if (mounted) return '日记已更新';
+    } finally {
+      document.body.classList.remove('phone-refreshing');
+    }
+  }
+
+  let pollTimer;
+  let pollDelay = 20000;
+  function schedulePoll(delay) {
+    clearTimeout(pollTimer);
+    if (document.hidden) return;
+    pollTimer = setTimeout(() => {
+      pollDelay = Math.min(delay * 2, 20000);
+      if (!window.gravilogCheckFolder(false, true)) schedulePoll(pollDelay);
+    }, delay);
+  }
+
+  window.gravilogCheckFolder = (manual = false, periodic = false) => {
+    if (settings.hasAttribute('data-installing') || updateDialog.hasAttribute('data-installing')) return;
+    if (checkInFlight) return checkInFlight;
+    if (folderBusy || !linked() || document.hidden || mountConflict || composing || (!syncReady && committingSelection) ||
+        (!manual && !clean())) return;
+    folderBusy = true;
+    clearTimeout(pollTimer);
+    checkInFlight = checkFolder(manual).then(result => {
+      // A second device may still be uploading when this one comes into focus.
+      // Check again promptly, then back off to the normal idle cadence.
+      if (cloudLinked() && !periodic) pollDelay = manual ? 4000 : 2000;
+      return result;
+    }).catch(error => {
+      pollDelay = 20000;
+      if (cloudLinked()) oneDriveSync.failed(error);
+      else folderError = error.message || '暂时无法读取目录更新，请检查手机同步目录。';
+    }).finally(() => {
+      schedulePoll(cloudLinked() ? pollDelay : 20000);
+      checkInFlight = null;
+      folderBusy = false;
+      setSyncPhase();
+    });
+    return checkInFlight;
   };
+
+  async function syncNow() {
+    const result = await gravilogCheckFolder(true);
+    if (!result || !clean()) return;
+    syncNotice = result;
+    updateStatus();
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { syncNotice = ''; updateStatus(); }, 2200);
+  }
+
+  // Only a deliberate single-finger pull from the top of the diary can sync.
+  // Never consume scrolling, text selection, table gestures or pinch zoom.
+  let pullStart = null;
+  function finishPull() {
+    pullStart = null;
+    const hinted = pullDistance >= 12;
+    pullDistance = 0;
+    if (hinted) updateStatus();
+  }
+  docWrap.addEventListener('touchstart', event => {
+    if (pullStart) finishPull();
+    if (event.touches.length !== 1 || doc.scrollTop > 0 || !linked() || !syncReady ||
+        folderBusy || composing || getDocSelectionRange() ||
+        event.target.closest('button,a,input,select,textarea,pre,table,img,.tex-editing,.todo-hit')) return;
+    pullStart = event.touches[0];
+  }, { passive: true });
+  docWrap.addEventListener('touchmove', event => {
+    if (!pullStart) return;
+    if (event.touches.length !== 1 || doc.scrollTop > 0 || getDocSelectionRange()) return finishPull();
+    const touch = event.touches[0];
+    const dy = touch.clientY - pullStart.clientY;
+    const dx = Math.abs(touch.clientX - pullStart.clientX);
+    if (dy < -6 || (dx > 10 && dx > dy)) return finishPull();
+    const change = (dy >= pullThreshold) !== (pullDistance >= pullThreshold) ||
+      (dy >= 12) !== (pullDistance >= 12);
+    pullDistance = dy;
+    if (change) updateStatus();
+  }, { passive: true });
+  docWrap.addEventListener('touchcancel', finishPull, { passive: true });
+  docWrap.addEventListener('touchend', event => {
+    if (!pullStart) return;
+    const ready = !event.touches.length && pullDistance >= pullThreshold && doc.scrollTop <= 0 && !getDocSelectionRange();
+    finishPull();
+    if (ready) syncNow();
+  }, { passive: true });
   document.getElementById('profileDirectoryChoose').addEventListener('click', () => {
     settings.close();
     chooseFolder();
@@ -301,14 +420,18 @@
   document.getElementById('phoneRelinkOneDrive').addEventListener('click', connectOneDrive);
   reloadButton.addEventListener('click', () => {
     settings.close();
-    gravilogCheckFolder(true);
+    syncNow();
   });
   window.addEventListener('online', () => {
     if (!cloudLinked() || !syncReady || composing) return;
     if (fileRetryTimer && !saveTimer) queueFileWrite();
     else gravilogCheckFolder();
   });
-  setInterval(() => gravilogCheckFolder(false), 20000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearTimeout(pollTimer);
+    else if (!window.gravilogCheckFolder()) schedulePoll(20000);
+  });
+  schedulePoll(20000);
   // Finger scrolling uses the platform's native momentum.
   docWrap.removeEventListener('wheel', handleEditorWheel);
   toolbar.addEventListener('pointerdown', event => {

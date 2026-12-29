@@ -52,6 +52,11 @@ const oneDriveSync = (() => {
     return true;
   }
 
+  function cachedCanvases(id) {
+    if (base?.id !== id || !base.snapshot.doc.includes('data-canvas-scene')) return null;
+    return snapshotToV2(base.snapshot).assets;
+  }
+
   function blocks(html) {
     const tpl = document.createElement('template');
     tpl.innerHTML = html;
@@ -204,7 +209,7 @@ const oneDriveSync = (() => {
   }
 
   return {
-    accept, forgetBase, restore, reconcile, stageResolution, reviewCalendar, failed, succeeded, merge,
+    accept, cachedCanvases, forgetBase, restore, reconcile, stageResolution, reviewCalendar, failed, succeeded, merge,
     retryDelay: () => Math.min(120000, 3000 * 2 ** Math.min(6, attempts++)),
     get failure() { return failure; },
     get checking() { return checking; },

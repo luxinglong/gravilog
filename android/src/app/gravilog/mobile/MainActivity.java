@@ -145,9 +145,17 @@ public final class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = callback;
-                boolean image = String.join(",", params.getAcceptTypes()).contains("image");
+                String accept = String.join(",", params.getAcceptTypes());
+                boolean image = accept.contains("image");
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
+                if (accept.contains("epub")) {
+                    // Some document providers classify EPUB as an ordinary ZIP or binary file.
+                    intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                            "application/epub+zip", "application/zip", "application/octet-stream"
+                    });
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                }
                 try {
                     startActivityForResult(intent, OPEN);
                 } catch (ActivityNotFoundException error) {
@@ -300,7 +308,14 @@ public final class MainActivity extends Activity {
         } else if (request == OPEN && fileCallback != null) {
             ValueCallback<Uri[]> callback = fileCallback;
             fileCallback = null;
-            callback.onReceiveValue(uri == null ? null : new Uri[]{uri});
+            android.content.ClipData items = result == RESULT_OK && data != null ? data.getClipData() : null;
+            if (items != null && items.getItemCount() > 0) {
+                Uri[] files = new Uri[items.getItemCount()];
+                for (int i = 0; i < files.length; i++) files[i] = items.getItemAt(i).getUri();
+                callback.onReceiveValue(files);
+            } else {
+                callback.onReceiveValue(uri == null ? null : new Uri[]{uri});
+            }
         } else if (request == SAVE) {
             byte[] bytes = pendingExport;
             pendingExport = null;

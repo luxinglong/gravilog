@@ -33,6 +33,10 @@ test('opens the profile menu from the avatar and preserves local profile and app
   await trigger.press('ArrowDown');
   await expect(menu.getByRole('button', { name: '日历', exact: true })).toBeFocused();
   await expect(menu.getByRole('button', { name: '任务' })).toBeDisabled();
+  await page.keyboard.press('ArrowRight');
+  await expect(menu.getByRole('button', { name: '图书馆' })).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(menu.getByRole('button', { name: '日历', exact: true })).toBeFocused();
   await expect(menu.getByText('旧用户名')).toBeVisible();
   const headerAvatar = menu.locator('.profile-identity img');
   await expect(headerAvatar).toBeVisible();
@@ -47,6 +51,7 @@ test('opens the profile menu from the avatar and preserves local profile and app
   await trigger.click();
   await menu.getByRole('button', { name: '切换深色' }).click();
   await expect(page.locator('body')).toHaveClass(/dark/);
+  await expect(menu.locator('#darkBtn')).toHaveAttribute('aria-pressed', 'true');
   await expect(menu.getByRole('button', { name: '切换浅色' })).toBeVisible();
   await settingsButton.click();
   await expect(settings).toBeVisible();

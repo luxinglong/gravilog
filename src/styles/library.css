@@ -287,6 +287,14 @@ body:not(.dark) #libraryScene{filter:sepia(.44) saturate(.8)}
 .lib-cover-preview{display:flex;align-items:center;flex-wrap:wrap;gap:16px}
 .lib-cover-preview label{flex:1;min-width:140px}
 .lib-cover-preview details{width:100%}
+.lib-imports{display:grid;grid-template-columns:1fr 1.2fr;gap:8px}
+#libraryDetail .lib-imports button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:7px 4px}
+#libraryDetail .lib-imports button:first-child{color:var(--lib-purple);background:var(--lib-pale)}
+@media(max-width:520px){
+  .lib-heading .lib-controls{width:100%;justify-content:flex-end}
+  #library .lib-controls #libraryImportEpub{margin-right:auto}
+  #libraryDetail .lib-imports button{font-size:12px;gap:4px}
+}
 #bookClose{display:flex;align-items:center;justify-content:center}
 #bookBody .lib-catalog {display:grid;grid-template-columns:minmax(0,1fr)}
 #bookBody .lib-row{flex-wrap:wrap}

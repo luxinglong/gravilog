@@ -133,6 +133,199 @@ test('enforces the WIP limit and retains existing in-progress tasks during upgra
   await expect(card(page, '已取消旧任务')).toBeVisible();
 });
 
+test('review releases a slot, survives reload, and remains due until accepted', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => changeTasks(() => {
+    taskStore.tasks = [
+      { ...createTask('核对报告'), status: 'doing', priority: '1', deadline: todayStr() },
+      { ...createTask('整理照片'), status: 'doing' },
+      createTask('准备提纲'),
+    ];
+  }));
+  await openTasks(page);
+  const board = workspace(page);
+  const doing = board.getByRole('region', { name: '进行中', exact: true });
+  const review = board.getByRole('region', { name: '待验收', exact: true });
+  const submit = doing.getByRole('button', { name: '提交验收，核对报告' });
+  const revise = review.getByRole('button', { name: '退回修改，核对报告' });
+  const accept = review.getByRole('button', { name: '验收通过，核对报告' });
+  const report = () => page.evaluate(() => taskStore.tasks.find(task => task.title === '核对报告'));
+  await expect(doing).toContainText('WIP 2/2');
+  await submit.click();
+  await expect(doing).toContainText('WIP 1/2');
+  await expect(review).toContainText('P1');
+  await expect(revise).toBeEnabled();
+  await board.getByRole('button', { name: '开始，准备提纲' }).click();
+  await expect(revise).toBeDisabled();
+  await expect(accept).toBeEnabled();
+
+  await page.reload();
+  await page.evaluate(() => window.unlockEditor());
+  await openTasks(page);
+  expect(await report()).toMatchObject({ status: 'review', completedAt: '' });
+  await expect(revise).toBeDisabled();
+  await review.getByRole('button', { name: '核对报告', exact: true }).click();
+  await expect(inspector(page).locator('.task-detail-state')).toHaveText('待验收');
+  await inspector(page).getByRole('button', { name: '关闭任务详情' }).click();
+  await view(page, '四象限').click();
+  await expect(card(page, '核对报告')).toHaveCount(0);
+  await view(page, '日历').click();
+  await expect(card(page, '核对报告')).toContainText('待验收');
+  await view(page, '看板').click();
+  await doing.getByRole('button', { name: '直接完成，整理照片' }).click();
+  await revise.click();
+  await expect(doing).toContainText('WIP 2/2');
+  await submit.click();
+  await accept.click();
+  await expect(doing).toContainText('WIP 1/2');
+  await expect(card(page, '核对报告')).toContainText('今天完成');
+  expect(await report()).toMatchObject({ status: 'done', statusBeforeDone: 'review', completedAt: expect.stringMatching(/^\d{4}-/) });
+  await view(page, '日历').click();
+  await expect(card(page, '核对报告')).toHaveCount(0);
+});
+
+test('drags board cards through the button workflow and counts hidden tasks against WIP', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => changeTasks(() => {
+    taskStore.tasks = [
+      createTask('校对文稿'),
+      { ...createTask('核对图表'), status: 'doing' },
+      { ...createTask('整理资料'), status: 'doing' },
+      { ...createTask('复查报告'), status: 'review' },
+    ];
+  }));
+  await openTasks(page);
+  const board = workspace(page);
+  const lane = name => board.locator('[data-task-lane="' + name + '"]');
+  const search = board.locator('#taskSearch');
+  const drag = async (title, target, expected) => {
+    await card(page, title).dragTo(lane(target), { targetPosition: { x: 30, y: 30 } });
+    await expect(lane(expected)).toContainText(title);
+    await expect(board.locator('[data-task-drop], .task-dragging, .task-drop-target, .task-drop-blocked')).toHaveCount(0);
+  };
+  await search.fill('校对');
+  await expect(lane('doing')).toContainText('WIP 2/2');
+  await drag('校对文稿', 'doing', 'ready');
+  await drag('校对文稿', 'review', 'ready');
+  await search.clear();
+  await drag('复查报告', 'doing', 'review');
+  await drag('核对图表', 'review', 'review');
+  await expect(lane('doing')).toContainText('WIP 1/2');
+  await drag('校对文稿', 'doing', 'doing');
+  await expect(lane('doing')).toContainText('WIP 2/2');
+  await drag('校对文稿', 'done', 'done');
+  await expect(card(page, '校对文稿')).toContainText('今天完成');
+  await drag('校对文稿', 'ready', 'ready');
+  await drag('复查报告', 'doing', 'doing');
+  await drag('复查报告', 'ready', 'ready');
+  await drag('核对图表', 'done', 'done');
+  await page.reload();
+  await page.evaluate(() => window.unlockEditor());
+  await openTasks(page);
+  await expect(lane('done')).toContainText('核对图表');
+  await expect(lane('doing')).toContainText('WIP 1/2');
+  await card(page, '复查报告').getByRole('button', { name: '开始，复查报告' }).click();
+  await expect(lane('doing')).toContainText('WIP 2/2');
+});
+
+test('reorders each lane independently and keeps the manual order after reload', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => changeTasks(() => {
+    taskStore.tasks = [
+      { ...createTask('普通待办'), priority: '3' },
+      { ...createTask('优先待办'), priority: '0' },
+      { ...createTask('执行甲'), status: 'doing' },
+      { ...createTask('执行乙'), status: 'doing' },
+      { ...createTask('验收甲'), status: 'review', priority: '0' },
+      { ...createTask('验收乙'), status: 'review', priority: '3' },
+      { ...createTask('旧成果'), status: 'done', completedAt: '2026-12-01T00:00:00Z' },
+      { ...createTask('新成果'), status: 'done', completedAt: '2026-12-02T00:00:00Z' },
+    ];
+  }));
+  await openTasks(page);
+  const tasks = () => page.evaluate(() => taskStore.tasks);
+  const initial = await tasks();
+  const titles = lane => workspace(page).locator('[data-task-lane="' + lane + '"] .task-card-title');
+  const orders = {
+    ready: ['普通待办', '优先待办'], doing: ['执行乙', '执行甲'],
+    review: ['验收乙', '验收甲'], done: ['旧成果', '新成果'],
+  };
+  for (const [lane, [first, second]] of Object.entries(orders)) {
+    await expect(titles(lane)).toHaveText([second, first]);
+    if (lane === 'doing' || lane === 'done') {
+      const target = card(page, first);
+      await card(page, second).dragTo(target, { targetPosition: { x: 24, y: (await target.boundingBox()).height - 10 } });
+    } else {
+      await card(page, first).dragTo(card(page, second), { targetPosition: { x: 24, y: 10 } });
+    }
+    await expect(titles(lane)).toHaveText([first, second]);
+    await expect(workspace(page).locator('[data-task-insert]')).toHaveCount(0);
+  }
+  expect(await tasks()).toEqual(initial);
+  await expect(workspace(page).locator('.task-wip')).toContainText('WIP 2/2');
+  await page.reload();
+  await page.evaluate(() => window.unlockEditor());
+  await openTasks(page);
+  for (const [lane, order] of Object.entries(orders)) await expect(titles(lane)).toHaveText(order);
+  expect(await tasks()).toEqual(initial);
+  await card(page, '执行甲').getByRole('button', { name: '直接完成，执行甲' }).click();
+  await expect(titles('done')).toHaveText(['执行甲', '旧成果', '新成果']);
+  await expect(titles('doing')).toHaveText(['执行乙']);
+});
+
+test('filtered moves preserve hidden slots, support undo and survive metadata merging', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => changeTasks(() => {
+    taskStore.tasks = ['报告甲', '读书', '报告乙', '散步', '报告丙'].map(createTask);
+  }));
+  await openTasks(page);
+  const before = await page.evaluate(() => editorSnapshotHTML());
+  const search = workspace(page).locator('#taskSearch');
+  const titles = workspace(page).locator('[data-task-lane=ready] .task-card-title');
+  await search.fill('报告');
+  await card(page, '报告丙').dragTo(card(page, '报告甲'), { targetPosition: { x: 20, y: 8 } });
+  await expect(titles).toHaveText(['报告丙', '报告甲', '报告乙']);
+  await search.clear();
+  const expected = ['报告丙', '读书', '报告甲', '散步', '报告乙'];
+  await expect(titles).toHaveText(expected);
+  const merged = await page.evaluate(original => {
+    const current = editorSnapshotHTML();
+    const template = document.createElement('template');
+    template.innerHTML = mergeDiaryTaskMetadata(current, { doc: current }, { doc: original });
+    const store = readTaskMetadata(template.content.querySelector(TASK_METADATA));
+    return store.boardOrder.ready.ids.map(id => store.tasks.find(item => item.id === id).title);
+  }, before);
+  expect(merged).toEqual(expected);
+  await workspace(page).getByRole('button', { name: /返回日记/ }).click();
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await openTasks(page);
+  await expect(titles).toHaveText(['报告甲', '读书', '报告乙', '散步', '报告丙']);
+  await workspace(page).getByRole('button', { name: /返回日记/ }).click();
+  await page.getByRole('button', { name: '重做', exact: true }).click();
+  await openTasks(page);
+  await expect(titles).toHaveText(expected);
+});
+
+test('keeps the four board headers and their actions within the lanes at responsive widths', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => changeTasks(() => {
+    taskStore.tasks = ['ready', 'doing', 'review', 'done'].map(status => ({
+      ...createTask('任务' + status), status, deadline: todayStr(),
+    }));
+  }));
+  await openTasks(page);
+  for (const [width, columns] of [[1280, 4], [1000, 4], [900, 2], [561, 2], [340, 1]]) {
+    await page.setViewportSize({ width, height: 800 });
+    const layout = await workspace(page).locator('.task-lane').evaluateAll(lanes => ({
+      columns: new Set(lanes.map(lane => lane.offsetLeft)).size,
+      fits: lanes.every(lane => lane.scrollWidth <= lane.clientWidth + 1 &&
+        Math.abs(lane.querySelector('header').offsetWidth - lane.clientWidth) <= 1),
+      actions: lanes.every(lane => new Set([...lane.querySelectorAll('[data-task-move]')].map(b => b.offsetTop)).size === 1),
+    }));
+    expect(layout, 'viewport ' + width).toEqual({ columns, fits: true, actions: true });
+  }
+});
+
 test('shares quadrant, deadline, and priority changes with the board and calendar after reload', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-12T12:00:00+08:00'));
   await openEditor(page, '<p><span data-written-on="2027-01-18">当日原文</span></p><ul><li>跑通任务安排</li></ul>');
@@ -295,6 +488,7 @@ test('renders a neutral, readable task workspace at narrow widths in read-only m
   await expect(page.locator('#doc').getByRole('checkbox')).toHaveCount(0);
   await openTasks(page);
   await expect(workspace(page).getByRole('button', { name: '新建任务' })).toBeHidden();
+  await expect(workspace(page).locator('[data-task-drag], .task-drag-grip')).toHaveCount(0);
   await expect(card(page, '短屏任务').getByRole('button', { name: /开始/ })).toHaveCount(0);
   await view(page, '四象限').click();
   await expect(workspace(page).locator('.task-axis-x')).toBeVisible();
@@ -306,8 +500,70 @@ test('renders a neutral, readable task workspace at narrow widths in read-only m
   await expect(inspector(page).getByRole('button', { name: /定位原文/ })).toBeVisible();
 });
 
-test.describe('touch quadrant controls', () => {
+test.describe('touch task controls', () => {
   test.use({ viewport: { width: 380, height: 740 }, isMobile: true, hasTouch: true });
+
+  test('moves a card up within its own lane on touch and shows the insertion point', async ({ page }) => {
+    await openEditor(page);
+    await page.evaluate(() => changeTasks(() => {
+      taskStore.tasks = ['阅读', '写作', '校对'].map(createTask);
+    }));
+    await openTasks(page);
+    const source = await card(page, '校对').locator('.task-drag-grip').boundingBox();
+    const target = await card(page, '写作').boundingBox();
+    const touch = await page.context().newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchStart', touchPoints: [{ x: source.x + 15, y: source.y + 15 }],
+    });
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchMove', touchPoints: [{ x: target.x + 42, y: target.y + 14 }],
+    });
+    await expect(card(page, '写作')).toHaveAttribute('data-task-insert', 'before');
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(workspace(page).locator('.task-card-title')).toHaveText(['阅读', '校对', '写作']);
+    await expect(workspace(page).locator('[data-task-insert], .task-drag-preview')).toHaveCount(0);
+  });
+
+  test('scrolls while dragging a board grip and respects full WIP on touch', async ({ page }) => {
+    await openEditor(page);
+    await page.evaluate(() => changeTasks(() => {
+      taskStore.tasks = [
+        ...Array.from({ length: 7 }, (_, i) => createTask('待办' + i)),
+        { ...createTask('执行甲'), status: 'doing' },
+        { ...createTask('执行乙'), status: 'doing' },
+      ];
+    }));
+    await openTasks(page);
+    const touch = await page.context().newCDPSession(page);
+    const send = (type, x, y) => touch.send('Input.dispatchTouchEvent', {
+      type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+    });
+    const board = workspace(page);
+    const doing = board.locator('[data-task-lane="doing"]');
+    const start = async title => {
+      const grip = card(page, title).locator('.task-drag-grip');
+      const from = await grip.boundingBox();
+      await send('touchStart', from.x + from.width / 2, from.y + from.height / 2);
+    };
+    await start('待办0');
+    await send('touchMove', 190, 730);
+    await expect(doing).toHaveAttribute('data-task-drop', 'full');
+    await expect(doing.locator('header')).toBeInViewport({ ratio: 1 });
+    await send('touchMove', 190, 670);
+    await expect(doing).toHaveClass(/task-drop-blocked/);
+    await send('touchEnd');
+    await expect(board.locator('[data-task-lane="ready"]')).toContainText('待办0');
+    await expect(board.locator('.task-drag-preview')).toHaveCount(0);
+    await doing.getByRole('button', { name: '提交验收，执行甲' }).click();
+    await card(page, '待办6').scrollIntoViewIfNeeded();
+    await start('待办6');
+    const to = await doing.boundingBox();
+    await send('touchMove', to.x + 40, to.y + 28);
+    await expect(doing).toHaveClass(/task-drop-target/);
+    await send('touchEnd');
+    await expect(doing).toContainText('待办6');
+    await expect(doing).toContainText('WIP 2/2');
+  });
 
   test('moves a task by dragging its grip on a touch screen', async ({ page }) => {
     await openEditor(page, '<ul><li>触屏待办</li></ul>');

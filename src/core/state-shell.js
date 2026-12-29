@@ -22,6 +22,7 @@ function applyAppearance(){
   document.documentElement.style.colorScheme=dark?'dark':'light';
   window.gravilogAppearance?.setDark?.(dark,automatic);
   const btn=document.getElementById('darkBtn');
+  btn.setAttribute('aria-pressed',String(dark));
   btn.querySelector('span').textContent=dark?'切换浅色':'切换深色';
   btn.title=automatic?'当前跟随系统，点击可固定外观':'可在设置中恢复跟随系统';
   document.getElementById('appIcon').href=`./src/assets/symbol-${dark?'dark':'light'}.svg?v=toolbar`;

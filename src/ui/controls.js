@@ -284,43 +284,21 @@ function clipboardBlockEdge(range,block,start){
 }
 
 function writeEditorClipboard(e){
-  if(e.defaultPrevented||!e.clipboardData||!editorHost().isContentEditable)return;
+  if(e.defaultPrevented||!e.clipboardData||(e.type==='cut'&&(!editorHost().isContentEditable||editorReadOnly)))return;
   const range=editorClipboardRange();
   if(!range||range.collapsed)return;
 
-  const contents=document.createElement('div');
-  contents.append(range.cloneContents());
-  let ancestor=range.commonAncestorContainer;
-  if(ancestor.nodeType!==Node.ELEMENT_NODE)ancestor=ancestor.parentElement;
-  const taskRow=ancestor.closest('li[data-task-id]');
+  const taskRow=rangeElement(range.commonAncestorContainer).closest('li[data-task-id]');
   const wholeTask=taskRow&&clipboardBlockEdge(range,taskRow,true)&&clipboardBlockEdge(range,taskRow,false);
-  const block=editorBlockRootFromNode(ancestor);
-  while(ancestor&&ancestor!==doc&&ancestor!==block&&!ancestor.matches('p,div,li,td,th,pre')){
-    const wrapper=ancestor.cloneNode(false);
-    wrapper.append(...contents.childNodes);
-    contents.append(wrapper);
-    ancestor=ancestor.parentElement;
-  }
-  if(wholeTask){
-    const item=taskRow.cloneNode(false);
-    const list=taskRow.parentElement.cloneNode(false);
-    item.append(...contents.childNodes);
-    list.append(item);
-    contents.append(list);
-  }else if(block&&block.matches(EDITOR_CLIPBOARD_BLOCKS)&&
-      ((clipboardBlockEdge(range,block,true)&&clipboardBlockEdge(range,block,false))||
-       (ancestor===block&&range.commonAncestorContainer===block&&block.matches('ul,ol')))){
-    const wrapper=block.cloneNode(false);
-    wrapper.append(...contents.childNodes);
-    contents.append(wrapper);
-  }
-  contents.querySelectorAll('.code-highlight-layer,'+TASK_SOURCE_UI).forEach(layer=>layer.remove());
+  const contents=clipboardSelectionContents(range,wholeTask);
   if(e.type!=='cut')contents.querySelectorAll(TASK_SOURCE).forEach(block=>block.removeAttribute('data-task-id'));
   const token=crypto.getRandomValues(new Uint32Array(4)).join('-');
-  editorClipboard={token,html:editorSnapshotElement(contents).innerHTML};
+  const snapshot=editorSnapshotElement(contents);
+  editorClipboard={token,html:internalClipboardHTML(snapshot,range)};
+  const external=externalClipboardContents(snapshot,e.type==='cut');
   e.clipboardData.setData(EDITOR_CLIPBOARD_TYPE,token);
-  e.clipboardData.setData('text/html',editorClipboard.html);
-  e.clipboardData.setData('text/plain',window.getSelection().toString());
+  e.clipboardData.setData('text/html',external.innerHTML);
+  e.clipboardData.setData('text/plain',clipboardStructuredText(external));
   e.preventDefault();
   if(e.type==='cut'){
     pushUndo();
@@ -361,21 +339,19 @@ function pasteEditorSelection(range){
     if(canvasIds.has(img.dataset.canvasId))img.dataset.canvasId=canvasId();
     canvasIds.add(img.dataset.canvasId);
   });
+  pasteEditorFragment(range,fragment);
+}
+
+function pasteEditorFragment(range,fragment,external=false){
   pushUndo();
-  const block=editorBlockRootFromNode(range.startContainer);
-  // At a block boundary, insert sibling blocks so Chromium does not merge the first one into the destination.
-  if(range.collapsed&&fragment.querySelector(EDITOR_CLIPBOARD_BLOCKS)&&
-      (range.startContainer===doc||(block&&clipboardBlockEdge(range,block,true)))){
-    if(block)range.setStartBefore(block);
-    const last=fragment.lastChild;
-    range.insertNode(fragment);
-    if(last)range.setStartAfter(last);
-    range.collapse(true);
-    const selection=window.getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-  }else{
-    document.execCommand('insertHTML',false,template.innerHTML);
+  if(external){
+    replacedChars=selectedWritingChars();
+    trackDailyWriting({data:fragment.textContent});
+  }
+  if(!insertClipboardBlocks(range,fragment)){
+    const container=document.createElement('div');
+    container.append(fragment);
+    document.execCommand('insertHTML',false,container.innerHTML);
   }
   renderAllContent();
   pushUndo();
@@ -383,83 +359,8 @@ function pasteEditorSelection(range){
   save();
 }
 
-// Build fresh nodes. Clipboard markup, styles and event attributes stay inert.
-function clipboardTableHTML(html,text){
-  const out=document.createElement('div');
-  const addLine=value=>{
-    const p=document.createElement('p');
-    p.textContent=value;
-    if(!value)p.append(document.createElement('br'));
-    out.append(p);
-  };
-  const source=/<table[\s>]/i.test(html)?html:/^\s*<table[\s>]/i.test(text)?text:'';
-  if(source){
-    const template=document.createElement('template');
-    template.innerHTML=source;
-    template.content.querySelectorAll('script,style,noscript,iframe,object,template').forEach(el=>el.remove());
-    template.content.querySelectorAll('br').forEach(el=>el.replaceWith('\n'));
-    function visit(node){
-      if(node.nodeName==='TABLE'&&node.rows?.length){
-        const table=document.createElement('table');
-        for(const row of node.rows){
-          const heading=row.parentElement.localName==='thead'||
-            (row.rowIndex===0&&row.cells.length>0&&Array.from(row.cells).every(cell=>cell.localName==='th'));
-          const section=heading?table.createTHead():table.tBodies[0]||table.createTBody();
-          const tr=section.insertRow();
-          for(const cell of row.cells){
-            const dest=document.createElement(heading?'th':cell.localName);
-            if(cell.colSpan>1)dest.colSpan=cell.colSpan;
-            if(cell.rowSpan>1)dest.rowSpan=cell.rowSpan;
-            const value=cell.textContent.trim();
-            value.split('\n').forEach((line,i)=>{
-              if(i||!value)dest.append(document.createElement('br'));
-              dest.append(line);
-            });
-            tr.append(dest);
-          }
-        }
-        out.append(table);
-      }else if(node.querySelector?.('table'))node.childNodes.forEach(visit);
-      else if(node.nodeType!==8&&node.textContent.trim())addLine(node.textContent.trim());
-    }
-    visit(template.content);
-  }else{
-    if(!text.includes('|')||!text.includes('-'))return '';
-    const lines=text.replace(/\r\n?/g,'\n').trim().split('\n');
-    const cells=line=>line.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(x=>x.trim().replace(/\\\|/g,'|'));
-    let start=0;
-    for(let i=0;i+1<lines.length;i++){
-      if(!lines[i].includes('|')||!lines[i+1].includes('|'))continue;
-      const labels=cells(lines[i]),dividers=cells(lines[i+1]);
-      if(labels.length!==dividers.length||!dividers.every(x=>/^:?-+:?$/.test(x)))continue;
-      lines.slice(start,i).forEach(addLine);
-      const table=document.createElement('table');
-      function addRow(values,heading){
-        const row=(heading?table.createTHead():table.tBodies[0]||table.createTBody()).insertRow();
-        dividers.forEach((align,j)=>{
-          const cell=document.createElement(heading?'th':'td');
-          cell.textContent=values[j]||'';
-          if(!cell.textContent)cell.append(document.createElement('br'));
-          if(align.endsWith(':'))cell.style.textAlign=align.startsWith(':')?'center':'right';
-          row.append(cell);
-        });
-      }
-      addRow(labels,true);
-      i++;
-      while(lines[i+1]?.includes('|')&&cells(lines[i+1]).length<=labels.length)addRow(cells(lines[++i]),false);
-      out.append(table);
-      start=i+1;
-    }
-    if(!start)return '';
-    lines.slice(start).forEach(addLine);
-  }
-  if(!out.querySelector('td,th'))return '';
-  if(out.lastElementChild.matches('table'))addLine('');
-  return out.innerHTML;
-}
-
 function pasteEditorContent(e,clipboard){
-  if(e.defaultPrevented||!clipboard)return;
+  if(e.defaultPrevented||!clipboard||editorReadOnly||!editorHost().isContentEditable)return;
   const inCode=getCursorCode()||e.target.closest?.('pre code:not(.code-highlight-layer)');
   const html=clipboard.getData('text/html')||'';
   const text=clipboard.getData('text/plain')||plainTextFromHTML(html);
@@ -477,14 +378,18 @@ function pasteEditorContent(e,clipboard){
     e.preventDefault();
     handleCodePaste(inCode,text);
   }else{
-    const table=clipboardTableHTML(html,text);
-    if(!table&&!text)return;
+    const out=range&&externalPasteContents(html,text);
+    if(!out&&!text)return;
     e.preventDefault();
-    if(table){
-      pushUndo();
-      document.execCommand('insertHTML',false,table);
-      rememberEditorSelection();
-    }else insertDatedPaste(text);
+    if(out){
+      const fragment=document.createDocumentFragment();
+      const only=out.childElementCount===1&&out.firstElementChild;
+      const source=only&&only.matches('p')?only:out;
+      fragment.append(...source.childNodes);
+      pasteEditorFragment(range,fragment,true);
+      return;
+    }
+    insertDatedPaste(text);
     pushUndo();save();
   }
 }
@@ -496,7 +401,8 @@ doc.addEventListener('beforeinput',function(e){
 });
 doc.addEventListener('paste',function(e){
   if(e.defaultPrevented||!e.clipboardData)return;
-  if(/<table[\s>]/i.test(e.clipboardData.getData('text/html'))){
+  if(editorReadOnly||!editorHost().isContentEditable)return;
+  if(/<(?:table|ol|ul|li|h[1-6]|pre|blockquote)\b/i.test(e.clipboardData.getData('text/html'))){
     pasteEditorContent(e,e.clipboardData);
     if(e.defaultPrevented)return;
   }

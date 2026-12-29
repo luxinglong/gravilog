@@ -1486,22 +1486,48 @@ function handleTab(e){
 function changeListLevel(event) {
   const selection = window.getSelection();
   if (!selection.rangeCount) return;
-  const range = selection.getRangeAt(0);
+  const range = selection.getRangeAt(0).cloneRange();
+  const backwards = selection.anchorNode === range.endContainer && selection.anchorOffset === range.endOffset;
+  // The browser can leave an endpoint on the list itself after a paste or
+  // when selecting whole rows. Anchor inside the moved items before reparenting.
+  const collapsed = range.collapsed;
+  if (range.startContainer.matches?.('ul,ol')) {
+    const list = range.startContainer;
+    const next = list.childNodes[range.startOffset];
+    const item = next?.nodeType === Node.TEXT_NODE ? next.nextElementSibling : next;
+    if (collapsed && range.startOffset > 0) {
+      const previous = list.childNodes[range.startOffset - 1];
+      const row = previous.nodeType === Node.TEXT_NODE ? previous.previousElementSibling : previous;
+      if (row?.matches('li')) range.setStart(row, row.childNodes.length);
+    } else if (item?.matches('li')) range.setStart(item, 0);
+    if (collapsed) range.collapse(true);
+  }
+  if (!collapsed && range.endContainer.matches?.('ul,ol')) {
+    const previous = range.endContainer.childNodes[range.endOffset - 1];
+    const row = previous?.nodeType === Node.TEXT_NODE ? previous.previousElementSibling : previous;
+    if (row?.matches('li')) range.setEnd(row, row.childNodes.length);
+  }
   const first = rangeElement(range.startContainer)?.closest('li');
-  const last = rangeElement(range.endContainer)?.closest('li');
+  let last = rangeElement(range.endContainer)?.closest('li');
   const list = first?.parentElement;
-  if (!list?.matches('ul,ol') || !doc.contains(list) || last?.parentElement !== list) return;
+  if (!list?.matches('ul,ol') || !doc.contains(list)) return;
+  event.preventDefault();
+  if (last?.parentElement !== list) return;
+  if (first !== last && atFoldBlockEdge(last, range.endContainer, range.endOffset, true) && last.previousElementSibling?.matches('li')) {
+    last = last.previousElementSibling;
+    range.setEnd(last, last.childNodes.length);
+  }
   const siblings = Array.from(list.children);
   const end = siblings.indexOf(last) + 1;
   const items = siblings.slice(siblings.indexOf(first), end);
   if (!items.every(item => item.matches('li'))) return;
 
-  event.preventDefault();
-  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+  const { startContainer, startOffset, endContainer, endOffset } = range;
   if (event.shiftKey) {
     if (!outdentListItems(list, items, siblings.slice(end))) return;
   } else if (!indentListItems(list, items)) return;
-  selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+  if (backwards) selection.setBaseAndExtent(endContainer, endOffset, startContainer, startOffset);
+  else selection.setBaseAndExtent(startContainer, startOffset, endContainer, endOffset);
   rememberEditorSelection();
   commitKeyboardEdit();
 }

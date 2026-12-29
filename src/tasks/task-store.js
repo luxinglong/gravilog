@@ -13,7 +13,14 @@ const TASK_QUADRANTS = {
   q3: { label: '紧急但不重要', importance: 'low', urgency: 'high' },
 };
 const TASK_WIP_LIMIT = 2;
-let taskStore = { tasks: [], weeks: {}, deletions: Object.create(null) };
+const TASK_BOARD_MOVES = {
+  ready: ['doing'],
+  doing: ['ready', 'done', 'review'],
+  review: ['doing', 'done'],
+  done: ['ready'],
+  cancelled: ['ready'],
+};
+let taskStore = { tasks: [], weeks: {}, deletions: Object.create(null), boardOrder: {} };
 
 function taskVersion(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : 0;
@@ -67,8 +74,16 @@ function normalizeTaskStore(raw) {
       completedAt: typeof item.completedAt === 'string' ? item.completedAt : '',
     });
   }
+  const boardOrder = {};
+  for (const lane of ['ready', 'doing', 'review', 'done']) {
+    const order = raw?.boardOrder?.[lane];
+    if (!Array.isArray(order?.ids)) continue;
+    const ids = [...new Set(order.ids)].filter(id => tasks.has(id) && taskBoardState(tasks.get(id)) === lane);
+    if (ids.length) boardOrder[lane] = { ids, updatedAt: typeof order.updatedAt === 'string' ? order.updatedAt : '' };
+  }
   return {
     tasks: Array.from(tasks.values()),
+    boardOrder,
     deletions,
     weeks: taskMap(raw?.weeks, item => ({
       minutes: taskMinutes(item?.minutes, 168 * 60),
@@ -202,6 +217,7 @@ function diaryHTMLWithTasks(html) {
   if (!taskStore.tasks.length) return appendTaskMetadata(html, taskStore);
   const sources = taskSourceBlocks();
   return appendTaskMetadata(html, {
+    boardOrder: taskStore.boardOrder,
     tasks: taskStore.tasks.map(task => ({
       ...task, title: liveTaskTitle(task, sources),
       notes: sources.has(task.id) ? taskBlockNotes(sources.get(task.id)) : task.notes,
@@ -219,12 +235,17 @@ function mergeDiaryTaskMetadata(html, ...snapshots) {
   const tasks = new Map();
   const weeks = new Map();
   const deletions = new Map();
+  const boardOrder = {};
   for (const snapshot of snapshots) {
     const source = document.createElement('template');
     source.innerHTML = snapshot.doc;
     const element = source.content.querySelector(TASK_METADATA);
     if (!element) continue;
     const store = readTaskMetadata(element);
+    // An ordering edit shouldn't supersede a concurrent change to task details.
+    for (const [lane, order] of Object.entries(store.boardOrder)) {
+      if (!boardOrder[lane] || order.updatedAt >= boardOrder[lane].updatedAt) boardOrder[lane] = order;
+    }
     for (const task of store.tasks) {
       const existing = tasks.get(task.id);
       const version = task.deletionVersion || 0;
@@ -241,6 +262,7 @@ function mergeDiaryTaskMetadata(html, ...snapshots) {
     }
   }
   const merged = normalizeTaskStore({
+    boardOrder,
     tasks: Array.from(tasks.values()), weeks: Object.fromEntries(weeks), deletions: Object.fromEntries(deletions),
   });
   const retained = new Set(merged.tasks.map(task => task.id));
@@ -254,6 +276,7 @@ function deleteTask(id) {
   const task = taskStore.tasks.find(item => item.id === id);
   if (!task) return false;
   return changeTasks(() => {
+    removeFromTaskOrder(task);
     taskStore.deletions[id] = (task.deletionVersion || 0) + 1;
     taskStore.tasks = taskStore.tasks.filter(item => item.id !== id);
   });
@@ -279,6 +302,7 @@ function taskIsOpen(task) {
 
 function setTaskStatus(task, status) {
   const now = new Date().toISOString();
+  removeFromTaskOrder(task);
   if (status === 'done' && task.status !== 'done') task.statusBeforeDone = task.status;
   task.completedAt = status === 'done' ? task.completedAt || now : '';
   task.status = status;
@@ -286,22 +310,39 @@ function setTaskStatus(task, status) {
 }
 
 function taskBoardState(task) {
-  if (task.status === 'doing' || !taskIsOpen(task)) return task.status;
-  return 'ready';
+  return Object.hasOwn(TASK_BOARD_MOVES, task.status) ? task.status : 'ready';
 }
 
-function taskWipCount() {
-  return taskStore.tasks.filter(task => task.status === 'doing').length;
+function removeFromTaskOrder(task) {
+  const order = taskStore.boardOrder[taskBoardState(task)];
+  if (order) order.ids = order.ids.filter(id => id !== task.id);
+}
+
+function saveTaskLaneOrder(lane, ids) {
+  const tasks = taskStore.tasks.filter(task => taskBoardState(task) === lane);
+  const requested = new Set(ids);
+  if (lane === 'cancelled' || ids.length < 2 || ids.length !== tasks.length ||
+      requested.size !== ids.length || !tasks.every(task => requested.has(task.id))) return false;
+  return changeTasks(() => {
+    taskStore.boardOrder[lane] = { ids, updatedAt: new Date().toISOString() };
+  });
+}
+
+function taskWipCount(tasks = taskStore.tasks) {
+  return tasks.filter(task => task.status === 'doing').length;
+}
+
+function taskBoardDropState(task, status) {
+  if (!task || !taskCanEdit()) return 'blocked';
+  const current = taskBoardState(task);
+  if (current === status) return 'origin';
+  if (!TASK_BOARD_MOVES[current].includes(status)) return 'blocked';
+  if (status === 'doing' && taskWipCount() >= TASK_WIP_LIMIT) return 'full';
+  return 'allowed';
 }
 
 function moveBoardTask(task, status) {
-  if (!task) return false;
-  const current = taskBoardState(task);
-  const allowed = {
-    ready: ['doing'], doing: ['ready', 'done'], done: ['ready'], cancelled: ['ready'],
-  };
-  if (!allowed[current].includes(status)) return false;
-  if (status === 'doing' && taskWipCount() >= TASK_WIP_LIMIT) return false;
+  if (taskBoardDropState(task, status) !== 'allowed') return false;
   return changeTasks(() => setTaskStatus(task, status));
 }
 

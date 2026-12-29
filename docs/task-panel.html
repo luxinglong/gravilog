@@ -1,0 +1,1634 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gravilog · 任务面板预览</title>
+<style>:root {
+  --editor-font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Helvetica Neue",Arial,sans-serif;
+  --writing-font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC",system-ui,sans-serif;
+  --book-font-family:Georgia,"Songti SC",STSong,"Noto Serif CJK SC","Source Han Serif SC",SimSun,serif;
+  --editor-font-size:16px;
+  --writing-line-height:1.8;
+  --editor-code-font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",Menlo,monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:var(--editor-font-family);background:var(--page);color:var(--ink);height:100vh;height:100dvh;display:flex;flex-direction:column;transition:background .3s,color .3s}
+.main{display:flex;flex:1;overflow:hidden}
+
+body {
+  --page:#fdfcf8;
+  --paper-dot:#7e67481a;
+  --print-mark:#b45437;
+  --ink:#322f2c;
+  --heading:#28241f;
+  --muted:#746e68;
+  --subtle:#f3f1eb;
+  --line:#e5e1d8;
+  --accent:#674c91;
+  --accent-soft:#f0ebf7;
+  --on-accent:white;
+  --float-shadow:0 2px 5px #28203906,0 12px 34px -8px #28203921;
+  --dialog-shade:rgb(35 29 51 / 24%);
+  --column:760px;
+  --calendar-width:clamp(296px,calc((100vw - var(--column)) / 2 - 40px),360px);
+}
+body.dark {
+  --page:#191918;
+  --paper-dot:#ecd7b917;
+  --print-mark:#eca685;
+  --ink:#e7e3da;
+  --heading:#f6f2e9;
+  --muted:#bbb6ad;
+  --subtle:#232321;
+  --line:#3d3b36;
+  --accent:#cbb5ed;
+  --accent-soft:#393049;
+  --on-accent:#231931;
+  --float-shadow:0 10px 36px #0005;
+  --dialog-shade:#0007;
+}
+
+body {
+  --task-paper: #fff;
+  --task-page: var(--page);
+  --task-panel: #f6f5f8;
+  --task-ink: #292733;
+  --task-muted: #706d7d;
+  --task-line: #e8e6ed;
+  --task-accent: var(--accent);
+  --task-on-accent: var(--on-accent);
+  --task-axis: #cbc5d5;
+  --task-active: #eee9f6;
+  --task-active-line: #b3a1cd;
+  --task-shadow: #35274814;
+  --task-red: #b44943;
+  --task-red-fill: #fcece9;
+  --task-amber: #916020;
+  --task-amber-fill: #faf0dd;
+  --task-blue: #42678d;
+  --task-blue-fill: #eaf1fa;
+  --task-green: #357362;
+  --task-green-fill: #e5f3ec;
+  --task-purple: #654c88;
+  --task-card-shadow: 0 1px 2px #271e3910, 0 5px 12px -6px #271e3910;
+}
+body.dark {
+  --task-paper: #222126;
+  --task-page: #121212;
+  --task-panel: #1a191d;
+  --task-ink: #edeaf1;
+  --task-muted: #b8b3c4;
+  --task-line: #3d3943;
+  --task-accent: var(--accent);
+  --task-on-accent: var(--on-accent);
+  --task-axis: #52495e;
+  --task-active: #393049;
+  --task-active-line: #806799;
+  --task-shadow: #0006;
+  --task-red: #ffb3aa;
+  --task-red-fill: #482827;
+  --task-amber: #f5cc87;
+  --task-amber-fill: #422f18;
+  --task-blue: #b2d2ff;
+  --task-blue-fill: #22354e;
+  --task-green: #a3ddbd;
+  --task-green-fill: #203c31;
+  --task-purple: #d4bef1;
+  --task-card-shadow: 0 2px 7px #0003;
+}
+:is(.task-center, .task-inspector) [hidden],
+.task-selection-action[hidden] { display: none; }
+:is(.task-center, .task-inspector) {
+  color: var(--task-ink);
+  background: var(--task-paper);
+  font: 14px/1.5 var(--editor-font-family);
+}
+body.dark :is(.task-center, .task-inspector) { color-scheme: dark; }
+:is(.task-center, .task-inspector) :is(button, input, select),
+.task-selection-action {
+  min-width: 0;
+  border: 1px solid var(--task-line);
+  border-radius: 6px;
+  color: inherit;
+  background: var(--task-paper);
+  font: inherit;
+}
+:is(.task-center, .task-inspector) button,
+.task-selection-action { padding: 4px 8px; cursor: pointer; }
+:is(.task-center, .task-inspector) button:hover:not(:disabled),
+.task-selection-action:hover { background: var(--task-active); }
+:is(.task-center, .task-inspector) button:disabled { color: var(--task-muted); opacity: .65; cursor: default; }
+:is(.task-center, .task-inspector) :focus-visible,
+.task-selection-action:focus-visible { outline: 2px solid var(--task-accent); outline-offset: 2px; }
+:is(.task-center, .task-inspector) button.task-primary {
+  color: var(--task-on-accent);
+  background: var(--task-accent);
+  border-color: var(--task-accent);
+}
+:is(.task-center, .task-inspector) button.task-primary:hover { filter: contrast(.84); }
+:is(.task-center, .task-inspector) button.task-quiet { background: transparent; border-color: transparent; color: var(--task-muted); }
+:is(.task-center, .task-inspector) button.task-quiet:hover:not(:disabled) { background: var(--task-active); color: var(--task-ink); }
+
+.task-feedback,
+.task-panel-feedback,
+.task-selection-action {
+  position: fixed;
+  padding: 6px 10px;
+  border: 1px solid var(--task-line);
+  border-radius: 8px;
+  color: var(--task-ink);
+  background: var(--task-paper);
+  box-shadow: 0 3px 12px var(--task-shadow);
+  font: 13px/1.4 var(--editor-font-family);
+}
+.task-selection-action { z-index: 104; }
+.task-feedback {
+  z-index: 105;
+  bottom: calc(var(--profile-bottom) + 7px);
+  inset-inline-start: calc(var(--profile-left) + 48px);
+}
+.task-panel-feedback { right: 16px; bottom: 16px; }
+:is(.task-feedback, .task-panel-feedback) { pointer-events: none; max-width: calc(100% - 74px); overflow-wrap: anywhere; }
+:is(.task-feedback, .task-panel-feedback):empty {
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+}
+
+.task-center {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  overflow: hidden;
+}
+.task-center[open] { display: grid; grid-template-rows: auto minmax(0,1fr); }
+.task-center::backdrop { background: var(--task-paper); }
+.task-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 10px clamp(14px, 3vw, 28px);
+  border-bottom: 1px solid var(--task-line);
+}
+.macos-client .desktop-titlebar {
+  background: inherit;
+}
+body.dark.macos-client .desktop-titlebar { background: inherit; }
+.macos-client .desktop-titlebar .desktop-brand { display: none; }
+:is(.macos-client,.windows-client) .task-header {
+  min-height: var(--desktop-titlebar-height, 38px);
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  -webkit-app-region: drag;
+}
+:is(.macos-client,.windows-client) .task-header > :is(strong, img, button) { display: none; }
+.mac-diary-back { display: none; }
+:is(.macos-client,.windows-client) :is(#library,#taskCenter) button.mac-diary-back {
+  display: inline-block;
+  padding: 4px 7px;
+  margin: 0 0 8px -7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--profile-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+:is(.macos-client,.windows-client) :is(#library,#taskCenter) button.mac-diary-back:hover {
+  background: var(--profile-hover);
+}
+.task-brand { display: block; }
+
+.task-center { --task-edge:max(clamp(16px,3vw,52px),calc((100% - 1400px)/2)) }
+.task-center .task-header { padding-inline:var(--task-edge); background:var(--task-page) }
+.task-center button.task-back { margin-inline-start:auto; border:0; background:none; color:var(--task-muted); font-size:13px; padding-inline:2px }
+.task-main { min-width:0; min-height:0; overflow:auto; overscroll-behavior:contain; padding:32px var(--task-edge) 56px; background:var(--task-page); scrollbar-width:thin; scrollbar-color:var(--task-line) transparent }
+:is(.macos-client,.windows-client) .task-main { padding-top:6px }
+.task-icon { display:block; flex:none; width:17px; height:17px; pointer-events:none }
+
+.task-page-head { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:20px; margin-bottom:28px }
+.task-page-title { display:flex; align-items:baseline; gap:15px; min-width:0 }
+#taskHeading { font-family:var(--book-font-family); font-size:27px; line-height:1.5; letter-spacing:1px; font-weight:700; white-space:nowrap; outline:none }
+#taskToday { font-size:13px; color:var(--task-muted); white-space:nowrap }
+.task-nav { display:flex; gap:3px; padding:4px; border-radius:11px; background:var(--task-panel) }
+.task-center .task-nav button { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-width:88px; border:none; border-radius:8px; color:var(--task-muted); font-size:13px; padding:7px 14px; background:transparent }
+.task-center .task-nav button[aria-pressed=true] { background:var(--task-paper); box-shadow:0 1px 5px #3425461c; font-weight:600; color:var(--task-purple) }
+.task-search { display:flex; align-items:center; gap:9px; justify-self:end; width:min(198px,100%); min-width:0; padding:7px 11px; border:1px solid var(--task-line); border-radius:9px; color:var(--task-muted) }
+.task-search:focus-within { border-color:var(--task-active-line); box-shadow:0 0 0 3px var(--task-active) }
+#taskSearch { width:100%; padding:0; border:0; background:none; font:inherit; font-size:13px; outline:none; color:var(--task-ink) }
+#taskSearch::placeholder { color:var(--task-muted) }
+#taskViewBody:not(:has(.task-board)) { max-width:1120px; margin-inline:auto }
+.task-board { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:clamp(12px,1.25vw,20px); align-items:start }
+.task-lane {
+  container-type:inline-size;
+  --lane-padding:clamp(9px,.85vw,13px);
+  min-width:0;
+  padding:0 var(--lane-padding) var(--lane-padding);
+  border-radius:16px;
+  background:var(--lane-paper);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mountain) 9%,transparent);
+}
+.task-lane[data-task-lane=ready] { --lane-paper:#f7f4ef; --sky:#ffebce; --mountain:#b36f37; --lane-ink:var(--task-amber) }
+.task-lane[data-task-lane=doing] { --lane-paper:#f0f5fa; --sky:#d7ebfc; --mountain:#426e9e; --lane-ink:var(--task-blue) }
+.task-lane[data-task-lane=review] { --lane-paper:#f4f1f8; --sky:#e8defa; --mountain:#78609e; --lane-ink:var(--task-purple) }
+.task-lane[data-task-lane=done] { --lane-paper:#eff6f2; --sky:#d7efe6; --mountain:#387965; --lane-ink:var(--task-green) }
+.dark .task-lane[data-task-lane=ready] { --lane-paper:#26221e; --sky:#48372b; --mountain:#e3ac77 }
+.dark .task-lane[data-task-lane=doing] { --lane-paper:#1d232c; --sky:#223e59; --mountain:#8dbce9 }
+.dark .task-lane[data-task-lane=review] { --lane-paper:#25212e; --sky:#3f3255; --mountain:#bea3ea }
+.dark .task-lane[data-task-lane=done] { --lane-paper:#192621; --sky:#214438; --mountain:#85b9a7 }
+.task-group-heading, .task-group-heading h3 { display:flex; align-items:center; gap:8px }
+.task-group-heading { justify-content:space-between; margin-bottom:12px; padding:0 4px }
+.task-group-heading h3 { min-width:0; font-size:15px; font-weight:620 }
+.task-lane .task-group-heading {
+  position:relative;
+  isolation:isolate;
+  flex-direction:column;
+  justify-content:flex-start;
+  align-items:flex-start;
+  margin:0 calc(-1 * var(--lane-padding)) var(--lane-padding);
+  padding:clamp(17px,1.65vw,25px) 0 0 clamp(15px,1.4vw,22px);
+  height:clamp(90px,7.9vw,118px);
+  gap:6px;
+  overflow:hidden;
+  border-radius:16px 16px 0 0;
+  background:linear-gradient(108deg,var(--lane-paper) -18%,var(--sky) 85%);
+  color:var(--lane-ink);
+}
+.task-lane .task-group-heading h3 { font-size:17px; letter-spacing:.4px }
+.task-lane h3 .task-icon { width:20px; height:20px; stroke-width:2 }
+.task-landscape {
+  position:absolute;
+  inset:0 0 0 auto;
+  width:100%;
+  height:100%;
+  max-width:380px;
+  z-index:-1;
+  color:var(--mountain);
+  mask-image:linear-gradient(90deg,#0003,#000 60%);
+  pointer-events:none;
+}
+.dark .task-landscape { opacity:.72 }
+.task-count,.task-wip { font:500 12px/1.5 var(--editor-font-family); font-variant-numeric:tabular-nums; white-space:nowrap }
+.task-count { background:color-mix(in srgb, currentColor 9%,transparent); border-radius:20px; padding:1px 7px; text-align:center; min-width:23px }
+.task-wip { display:inline-flex; align-items:center; gap:7px; padding-left:1px; font-size:11.5px }
+.task-wip-slots { display:flex; gap:3px }
+.task-wip-slots i { width:14px; height:4px; border-radius:2px; background:color-mix(in srgb,currentColor 19%,transparent) }
+.task-wip-slots i[data-filled] { background:currentColor }
+.task-empty,.task-wip-message { color:var(--task-muted); font-size:13px; line-height:1.8; padding:36px 16px; text-align:center; text-wrap:balance }
+.task-lane .task-empty { display:grid; place-items:center; min-height:112px; padding:18px; border:1px dashed color-mix(in srgb,var(--lane-ink) 21%,transparent); border-radius:11px }
+.task-wip-message { padding:12px 4px 2px; font-size:12px; color:var(--lane-ink) }
+.task-cards { display:grid; grid-template-columns:minmax(0,1fr); gap:11px }
+.task-card { min-width:0; padding:16px 17px 13px; border-radius:12px; background:var(--task-paper); box-shadow:var(--task-card-shadow); transition:box-shadow .18s,transform .18s }
+.task-lane .task-card { padding:14px 15px 12px; border:1px solid color-mix(in srgb,var(--lane-ink) 10%,transparent) }
+.task-lane .task-card-title { text-wrap:balance }
+.dark .task-card { background:#2b292f }
+.dark .task-lane .task-card { background:color-mix(in srgb,var(--lane-paper),#fff 5%) }
+.task-lane .task-card-foot { gap:5px }
+.task-lane .task-card-actions { gap:5px }
+.task-lane:is([data-task-lane=doing],[data-task-lane=review]) .task-card-actions { width:100%; padding-top:10px; border-top:1px solid var(--task-line) }
+.task-lane .task-card-actions button:first-child:not(:only-child) { margin-inline-end:auto }
+.task-lane .task-meta .task-date { flex-basis:100%; margin-top:3px }
+.task-card-muted { color:var(--task-muted) }
+.task-card-heading { display:flex; align-items:flex-start; gap:6px }
+.task-center button.task-card-title { display:block; flex:1; min-width:0; padding:0; border:0; background:transparent; text-align:start; overflow-wrap:anywhere; font-size:15px; line-height:1.6; font-weight:600; border-radius:3px }
+.task-center button.task-card-title:hover:not(:disabled) { background:transparent; color:var(--task-purple) }
+.task-center .task-card-muted button.task-card-title { font-weight:500 }
+.task-meta,.task-card-foot,.task-card-actions,.task-date,.task-inline-state,.task-detail-state,.task-meta button,.task-chip,.task-card-actions button,.task-inspector .task-action-row button { display:flex; align-items:center; gap:6px }
+.task-meta,.task-card-foot { flex-wrap:wrap; margin-top:10px; font-size:12px; font-variant-numeric:tabular-nums; color:var(--task-muted) }
+.task-card-foot { justify-content:space-between; gap:8px }
+.task-card-actions { margin-inline-start:auto; flex-wrap:wrap; justify-content:flex-end }
+.task-meta .task-icon,.task-card-foot .task-icon,.task-action-row .task-icon { width:14px; height:14px }
+.task-date.task-overdue,.task-meta .task-overdue { color:var(--task-red); font-weight:600 }
+.task-date.task-due-today,.task-meta .task-due-today { color:var(--task-amber); font-weight:550 }
+.task-completed { color:var(--task-green) }
+.task-center button.task-field-control { padding:2px 4px; border:0; background:transparent; min-width:0; overflow-wrap:anywhere }
+.task-center button.task-field-control:hover { background:var(--task-active) }
+.task-card-foot .task-meta { margin-top:0 }
+.task-center .task-meta .task-chip { gap:4px; padding:2px 7px; border-radius:5px; color:var(--task-chip-ink); background:var(--task-chip-fill); font-weight:500; font-size:11.5px }
+.task-center .task-meta button.task-chip:hover { color:var(--task-chip-ink); background:var(--task-chip-fill); text-decoration:underline }
+.task-priority-0 { --task-chip-ink:var(--task-red); --task-chip-fill:var(--task-red-fill) }
+.task-priority-1,.task-urgent { --task-chip-ink:var(--task-amber); --task-chip-fill:var(--task-amber-fill) }
+.task-priority-2 { --task-chip-ink:var(--task-blue); --task-chip-fill:var(--task-blue-fill) }
+.task-priority-3,.task-important { --task-chip-ink:var(--task-green); --task-chip-fill:var(--task-green-fill) }
+.task-center .task-card-actions button { padding:5px 9px; font-size:12px; border-radius:7px; white-space:nowrap; gap:4px }
+.task-center [data-task-lane=ready] button[data-task-move=doing] { color:var(--task-blue); background:var(--task-blue-fill); font-weight:550 }
+.task-center [data-task-lane=ready] button[data-task-move=doing]:hover:not(:disabled) { background:var(--task-blue); color:var(--task-paper) }
+.task-center .task-card-actions button:disabled { color:var(--task-muted); background:var(--task-panel) }
+.task-center [data-task-lane=doing] button[data-task-move=ready] { padding-inline:3px; margin-left:-4px }
+.task-center [data-task-lane=doing] button[data-task-move=done] { border-color:var(--task-line); color:var(--task-green) }
+.task-center [data-task-lane=doing] button[data-task-move=done]:hover:not(:disabled) { background:var(--task-green-fill) }
+.task-center .task-card-actions button.task-primary { font-weight:550 }
+.task-center .task-card-actions button.task-primary:hover:not(:disabled) { background:var(--task-accent); filter:brightness(1.1) }
+.task-center [data-task-lane=review] button.task-primary { --task-accent:var(--task-green); --task-on-accent:var(--task-paper) }
+.task-center [data-task-lane=review] button[data-task-move=doing] { padding-inline:4px }
+.task-archived { margin-top:24px; padding-top:12px; border-top:1px solid var(--task-line); font-size:13px; color:var(--task-muted) }
+.task-archived summary { padding:6px 0; cursor:pointer }
+.task-archived .task-cards { margin-top:10px; grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr)) }
+.task-archived .task-card { border:1px solid var(--task-line) }
+@media(hover:hover) and (prefers-reduced-motion:no-preference) {
+  .task-card:hover { box-shadow:0 6px 18px -4px var(--task-shadow),0 1px 3px var(--task-shadow); transform:translateY(-2px) }
+}
+.task-quadrants {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 24px minmax(0,1fr);
+  grid-template-rows: 26px auto 34px auto 25px;
+}
+.task-quadrant[data-task-quadrant="q2"] { grid-area: 2 / 1; }
+.task-quadrant[data-task-quadrant="q1"] { grid-area: 2 / 3; }
+.task-quadrant[data-task-quadrant="q4"] { grid-area: 4 / 1; }
+.task-quadrant[data-task-quadrant="q3"] { grid-area: 4 / 3; }
+.task-drag-grip { flex: none; color: var(--task-muted); cursor: grab; touch-action: none; user-select: none; }
+.task-dragging { opacity: .55; }
+.task-lane [data-task-drag] { cursor:grab; user-select:none; -webkit-user-select:none }
+.task-lane .task-drag-grip {
+  order:1;
+  align-self:flex-start;
+  color:var(--task-muted);
+  opacity:.65;
+  margin:0 -6px 0 0;
+}
+.task-lane .task-drag-grip:hover { color:var(--lane-ink); opacity:1 }
+.task-lane[data-task-drop] { align-self:stretch }
+.task-lane[data-task-drop] .task-card { transform:none }
+.task-card[data-task-insert] { position:relative }
+.task-card[data-task-insert]::before,
+.task-card[data-task-insert]::after {
+  content:'';
+  position:absolute;
+  pointer-events:none;
+  left:0;
+  right:0;
+  height:3px;
+  border-radius:3px;
+  background:var(--lane-ink);
+  top:-8px;
+}
+.task-card[data-task-insert]::after {
+  width:9px;
+  height:9px;
+  border-radius:50%;
+  transform:translateY(-3px);
+}
+.task-card[data-task-insert=after]::before,
+.task-card[data-task-insert=after]::after { top:calc(100% + 5px) }
+.task-lane[data-task-drop=allowed] {
+  outline:1.5px dashed color-mix(in srgb,var(--lane-ink) 60%,transparent);
+  outline-offset:2px;
+}
+.task-lane.task-drop-target {
+  background:color-mix(in srgb,var(--lane-ink) 11%,var(--lane-paper));
+  outline:2px solid var(--lane-ink);
+}
+.task-lane.task-drop-blocked { outline:2px solid var(--task-red); outline-offset:2px }
+.task-lane.task-drop-target .task-empty { border-color:var(--lane-ink); color:var(--lane-ink) }
+.task-lane:is(.task-drop-target,.task-drop-blocked,[data-task-drop=full]) .task-group-heading::after {
+  content:'松开移入';
+  position:absolute;
+  right:10px;
+  bottom:8px;
+  padding:3px 9px;
+  border-radius:6px;
+  background:var(--task-paper);
+  color:var(--lane-ink);
+  box-shadow:var(--task-card-shadow);
+  font-size:12px;
+  font-weight:600;
+  pointer-events:none;
+}
+.task-lane.task-drop-blocked .task-group-heading::after { content:'不可直接移入'; color:var(--task-red) }
+.task-lane[data-task-drop=full] .task-group-heading::after { content:'WIP 已满'; color:var(--task-red) }
+.task-drag-preview {
+  position:fixed;
+  inset:0 auto auto 0;
+  pointer-events:none;
+  max-width:min(74vw,300px);
+  padding:9px 15px;
+  border:1px solid var(--task-active-line);
+  border-radius:10px;
+  background:var(--task-paper);
+  box-shadow:0 5px 20px var(--task-shadow);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  font-weight:600;
+}
+.task-axis { position: relative; pointer-events: none; }
+.task-axis-x { grid-area: 3 / 1 / 4 / 4; }
+.task-axis-y { grid-area: 2 / 2 / 5 / 3; }
+.task-axis::before,
+.task-axis::after { content: ''; position: absolute; }
+.task-axis-x::before { inset: 50% 2px auto 0; border-top: 1px solid var(--task-axis); }
+.task-axis-y::before { inset: 3px auto 0 50%; border-left: 1px solid var(--task-axis); }
+.task-axis::after { width: 7px; height: 7px; border-top: 1.5px solid var(--task-axis); border-right: 1.5px solid var(--task-axis); }
+.task-axis-x::after { top: 50%; right: 1px; transform: translateY(-50%) rotate(45deg); }
+.task-axis-y::after { top: 2px; left: 50%; transform: translateX(-45%) rotate(-45deg); }
+.task-axis-label {
+  z-index: 1;
+  align-self: center;
+  width: max-content;
+  background: var(--task-page);
+  color: var(--task-muted);
+  font-size: 12px;
+  line-height: 1.2;
+  pointer-events: none;
+}
+.task-axis-top,
+.task-axis-right { color: var(--task-ink); font-weight: 620; }
+.task-axis-top { grid-area: 1 / 1 / 2 / 4; justify-self: center; align-self: start; }
+.task-axis-bottom { grid-area: 5 / 1 / 6 / 4; justify-self: center; align-self: end; }
+.task-axis-left { grid-area: 3 / 1; justify-self: start; padding-inline-end: 7px; }
+.task-axis-right { grid-area: 3 / 3; justify-self: end; margin-inline-end: 10px; padding: 0 5px; }
+.task-unassessed { margin-top: 12px; }
+.task-unassessed .task-group-heading { justify-content: flex-start; gap: 8px; }
+.task-unassessed .task-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.task-quadrant,.task-unassessed { min-width:0; border-radius:15px; padding:16px; min-height:145px; background:color-mix(in srgb,var(--quad-ink) 6%,var(--task-page)); transition:background .15s }
+.task-quadrant[data-task-quadrant=q1] { --quad-ink:var(--task-red) }
+.task-quadrant[data-task-quadrant=q2] { --quad-ink:var(--task-purple) }
+.task-quadrant[data-task-quadrant=q3] { --quad-ink:var(--task-amber) }
+.task-quadrant[data-task-quadrant=q4] { --quad-ink:var(--task-green) }
+.task-unassessed { --quad-ink:var(--task-muted); min-height:0 }
+.task-quadrant .task-group-heading { color:var(--quad-ink) }
+.task-quadrant-key { font:600 12px/1.2 var(--editor-font-family); letter-spacing:.04em; border-right:1px solid currentColor; padding-right:8px }
+.task-quadrant.task-drop-target { background:color-mix(in srgb,var(--quad-ink) 14%,var(--task-page)); outline:2px dashed var(--quad-ink); outline-offset:-3px }
+.task-quadrant .task-empty { padding:18px 0 }
+.task-drag-grip { align-self:stretch; display:flex; align-items:flex-start; padding:3px 2px; margin-inline-start:-6px }
+.task-quadrant .task-card,.task-unassessed .task-card { padding:13px 14px }
+.task-quadrant .task-card[draggable] .task-meta,.task-unassessed .task-card[draggable] .task-meta { margin-inline-start:18px }
+.task-calendar { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(290px,1fr); gap:24px; align-items:start }
+.task-month-grid,.task-day-list { padding:22px; border-radius:16px; min-width:0 }
+.task-month-grid { border:1px solid var(--task-line); box-shadow:var(--task-card-shadow) }
+.task-day-list { background:var(--task-panel); min-height:240px }
+.task-calendar-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:20px }
+.task-calendar-header h3 { font-size:18px }
+.task-calendar-header h4 { font-size:15px; line-height:2 }
+.task-month-nav { display:flex; align-items:center; gap:6px }
+.task-center .task-month-nav button { display:grid; place-items:center; padding:5px 8px; min-height:32px; border-color:transparent; font-size:13px; background:none }
+.task-center button[data-task-month="0"] { border:1px solid var(--task-line); border-radius:8px; padding-inline:13px; color:var(--task-purple) }
+.task-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; text-align:center }
+.task-weekday { color:var(--task-muted); font-size:12px; padding:5px 0 8px }
+.task-center button.task-day { display:grid; justify-items:center; align-content:center; gap:3px; min-height:58px; padding:4px 1px; border-radius:10px; border:1px solid transparent; background:none; font-variant-numeric:tabular-nums }
+.task-center button.task-day[aria-current=date] { border-color:var(--task-active-line); font-weight:600; color:var(--task-purple) }
+.task-center button.task-day[aria-pressed=true],.task-center button.task-day[aria-pressed=true]:hover { background:var(--task-accent); color:var(--task-on-accent); font-weight:650 }
+.task-day-marks { height:14px; display:flex; align-items:center; gap:4px }
+.task-writing-dot { display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--task-purple) }
+.task-day[aria-pressed=true] .task-writing-dot { background:currentColor }
+.task-day-count { padding:1px 4px; border-radius:4px; color:var(--task-amber); background:var(--task-amber-fill); font:650 11px/1.15 var(--editor-font-family) }
+.task-calendar-legend { display:flex; flex-wrap:wrap; gap:18px; margin-top:18px; padding-top:14px; border-top:1px solid var(--task-line); color:var(--task-muted); font-size:12px }
+.task-calendar-legend>span { display:flex; align-items:center; gap:6px }
+.task-day-list button.task-quiet { font-size:12px; color:var(--task-purple) }
+.task-inspector { width:min(456px,92vw); max-height:90dvh; overflow:auto; margin:auto; padding:26px; border:0; border-radius:17px; box-shadow:0 18px 80px #21183733 }
+.task-inspector::backdrop { background:#251c3659; backdrop-filter:blur(3px) }
+body.dark .task-inspector::backdrop { background:#0009 }
+.task-detail-header { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:22px }
+.task-detail-title { min-width:0 }
+.task-detail-state { color:var(--task-purple); font-weight:550; font-size:13px; margin-bottom:8px }
+:is(.task-detail-state,.task-inline-state)[data-state=doing] { color:var(--task-blue) }
+.task-inline-state[data-state=review] { color:var(--task-purple) }
+.task-detail-state[data-state=done] { color:var(--task-green) }
+:is(.task-detail-state,.task-inline-state)[data-state=ready] { color:var(--task-amber) }
+.task-detail-header h2 { font-size:21px; line-height:1.48; overflow-wrap:anywhere }
+.task-inspector button.task-close { display:grid; place-items:center; width:30px; height:30px; flex:none; padding:0; border:0; color:var(--task-muted); margin:-5px -5px 0 0 }
+.task-inspector fieldset { min-width:0; border:0 }
+.task-inspector label { display:grid; gap:6px; min-width:0; color:var(--task-muted); font-size:13px }
+.task-inspector :is(input,select) { width:100%; min-height:40px; padding:7px 10px; color:var(--task-ink); font-size:14px; border-radius:8px }
+.task-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px }
+.task-detail-actions { margin-top:24px; padding-top:17px; border-top:1px solid var(--task-line) }
+.task-action-row,.task-delete-confirm>div { display:flex; align-items:center; flex-wrap:wrap; gap:6px; font-size:13px }
+.task-inspector .task-action-row .task-primary { margin-inline-start:auto; padding:8px 16px; border-radius:8px }
+.task-inspector button[data-task-command=request-delete] { color:var(--task-red) }
+.task-inspector button[data-task-command=confirm-delete] { background:var(--task-red); border-color:transparent }
+.task-delete-confirm p { color:var(--task-muted); margin-bottom:12px }
+.task-delete-confirm>div { justify-content:flex-end }
+@container (max-width:300px) {
+  .task-lane[data-task-lane=doing] .task-card-actions button { padding-inline:6px }
+  .task-lane[data-task-lane=doing] .task-card-actions button[data-task-move=ready] { padding-inline:2px }
+}
+@container (max-width:283px) {
+  .task-lane[data-task-lane=doing] .task-card-actions button .task-icon { display:none }
+}
+@container (max-width:250px) {
+  .task-lane .task-card { padding:12px 10px 10px }
+  .task-center .task-card-actions button { padding-inline:6px }
+  .task-lane .task-card-actions { gap:3px }
+  .task-lane[data-task-lane=doing] .task-card-actions button { padding-inline:4px }
+}
+@media(max-width:999px) {
+  .task-board { grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px }
+  .task-lane { --lane-padding:11px }
+  .task-lane .task-group-heading { padding:20px 0 0 18px; height:clamp(90px,15vw,106px) }
+  .task-landscape { max-width:305px; mask-image:linear-gradient(90deg,transparent,#000 58%) }
+}
+@media(max-width:960px) {
+  .task-page-head { gap:12px }
+  .task-card { padding:13px }
+  .task-calendar { gap:16px }
+  .task-month-grid,.task-day-list { padding:16px }
+}
+@media(max-width:780px) {
+  .task-main { padding-top:20px }
+  .task-page-head { grid-template-columns:minmax(0,1fr) auto; margin-bottom:20px }
+  .task-nav { grid-area:2 / 1 / 3 / -1 }
+  .task-center .task-nav button { flex:1; min-width:0; padding-inline:5px }
+  .task-search { width:160px }
+  .task-page-head:has(.task-search[hidden]) .task-page-title { grid-column:1/-1 }
+  .task-calendar { grid-template-columns:minmax(0,1fr) }
+  .task-calendar { max-width:620px; margin:auto }
+  .task-card { padding:14px 16px 12px }
+  .task-empty { padding:18px 10px }
+  .task-unassessed .task-cards { grid-template-columns:minmax(0,1fr) }
+}
+@media(max-width:560px) {
+  .task-board { grid-template-columns:minmax(0,1fr) }
+  .task-lane .task-group-heading { height:85px; padding-top:16px }
+  .task-landscape { max-width:265px }
+  .task-lane .task-empty { padding:12px; min-height:64px }
+  #taskHeading { font-size:23px }
+  .task-page-title { gap:8px }
+  #taskToday { font-size:12px }
+  .task-search { width:130px; padding:6px 8px }
+  .task-quadrants { grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr) }
+  .task-quadrant { min-height:94px; padding:8px }
+  .task-quadrant .task-card { padding:9px }
+  .task-quadrant .task-card[draggable] .task-meta { margin-inline-start:0 }
+  .task-quadrant .task-group-heading { padding:0; gap:3px; margin-bottom:8px }
+  .task-quadrant .task-group-heading h3 { font-size:12px; line-height:1.5 }
+  .task-quadrant .task-count { font-size:11px; min-width:16px; padding:0 3px }
+  .task-quadrant-key { display:none }
+  .task-quadrant button.task-card-title { font-size:13px }
+  .task-quadrant .task-card-heading { gap:2px }
+  .task-quadrant .task-field-control { font-size:11px; padding-inline:1px; gap:3px }
+  .task-weekday { padding-block:2px }
+  .task-days { gap:2px }
+  .task-center button.task-day { min-height:47px; border-radius:7px }
+  .task-inspector { padding:20px }
+  .task-fields { gap:12px }
+  .task-inspector .task-action-row button { padding-inline:5px }
+  .task-inspector .task-action-row .task-primary { padding-inline:10px }
+}
+@media(max-width:390px) {
+  #taskToday { display:none }
+  .task-search { width:150px }
+  .task-fields { grid-template-columns:minmax(0,1fr) }
+  .task-inspector .task-action-row .task-primary { margin-inline-start:0; width:100%; justify-content:center }
+  .task-month-grid,.task-day-list { padding:11px }
+  .task-calendar-header h3 { font-size:15px }
+  .task-month-nav { gap:1px }
+}
+@media(pointer:coarse) {
+  .task-drag-grip { padding:5px; min-height:36px }
+  .task-lane .task-drag-grip { margin:-8px -10px -8px 0; padding:11px; min-height:40px }
+  .task-selection-action, :is(.task-center,.task-inspector) :is(button:not(.task-card-title),select,input) { min-height:40px }
+  .task-inspector :is(select,input) { font-size:16px }
+}
+@media(prefers-reduced-motion:reduce) { .task-card,.task-quadrant { transition:none } }
+body{display:grid;place-items:center}
+body.dark{background:#121212}
+.demo-tag{color:var(--task-muted);font-size:12px;padding-left:12px;margin-left:3px;border-left:1px solid var(--task-line)}
+#resetDemo{font-size:13px}
+#taskTrigger{background:#654c88;color:white;border:0;border-radius:9px;cursor:pointer;padding:12px 18px}
+@media(max-width:480px){.demo-tag{display:none}.task-header{gap:6px}}
+</style></head>
+<body><button id="taskTrigger">打开任务面板预览</button><span id="taskFeedback" hidden></span>
+<dialog id="taskCenter" class="task-center" aria-labelledby="taskHeading">
+  <header class="task-header">
+    <img class="task-brand" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgZmlsbD0ibm9uZSIgc3Ryb2tlLXdpZHRoPSI4IiBzdHJva2UtbGluZWNhcD0icm91bmQiPgogIDxwYXRoIGQ9Ik04IDEwaDQ4IiBzdHJva2U9IiM1Mjk3ODMiLz4KICA8cGF0aCBkPSJNOCAyNWgzMiIgc3Ryb2tlPSIjZTlhZDQ3Ii8+CiAgPHBhdGggZD0iTTggNDBoNDgiIHN0cm9rZT0iI2Q3NmE1NCIvPgogIDxwYXRoIGQ9Ik04IDU0aDIyIiBzdHJva2U9IiM2NDc4YWUiLz4KPC9zdmc+Cg==" width="22" height="22" alt="">
+    <strong>Gravilog</strong>
+    <span class="demo-tag">交互预览</span><button type="button" class="task-back" id="theme">深色</button><button type="button" class="task-quiet" id="resetDemo">重置示例</button>
+  </header>
+  <section class="task-main" aria-labelledby="taskHeading">
+    <button type="button" class="mac-diary-back" data-task-command="close" aria-label="返回日记">‹ 日记</button>
+    <div class="task-page-head">
+      <div class="task-page-title"><h2 id="taskHeading" tabindex="-1">任务</h2><span id="taskToday"></span></div>
+      <nav class="task-nav" aria-label="任务视图">
+        <button type="button" data-task-view="priority" aria-pressed="false">四象限</button>
+        <button type="button" data-task-view="board" aria-pressed="true">看板</button>
+        <button type="button" data-task-view="calendar" aria-pressed="false">日历</button>
+      </nav>
+      <label class="task-search"><input type="search" id="taskSearch" placeholder="搜索任务" aria-label="搜索当前视图的任务"></label>
+    </div>
+    <div id="taskViewBody"></div>
+  </section>
+  <span id="taskPanelFeedback" class="task-panel-feedback" role="status"></span>
+</dialog>
+<dialog id="taskInspector" class="task-inspector" aria-labelledby="taskDetailsHeading"></dialog>
+<script>
+
+const doc=document.createElement('div'),taskSelectionAction={hidden:true},syncReady=true;
+function taskCanEdit(){return true}
+function taskSourceBlocks(){return new Map()}
+function liveTaskTitle(task){return task.title}
+const demoStorageKey = 'gravilog.task-panel.demo.v1';
+function changeTasks(action) {
+  action();
+  notifyTaskChange();
+  try { localStorage.setItem(demoStorageKey, JSON.stringify(taskStore)); }
+  catch { showTaskFeedback('浏览器无法保存示例顺序'); }
+  return true;
+}
+function calendarWrittenDays(){return new Set([0,-1,-3,-4,-8,-10,3].map(delta=>calendarDateKey(shiftCalendarDay(new Date(),delta))))}
+function escAttr(s){return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function escHTML(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+const calendarWeekdays = ['一', '二', '三', '四', '五', '六', '日'];
+const calendarDateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' });
+const calendarLongDateFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+const calendarShortDateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' });
+
+function calendarDateKey(date) {
+  return [
+    String(date.getFullYear()).padStart(4, '0'),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+
+function todayStr() {
+  return calendarDateKey(new Date());
+}
+
+function shiftCalendarDay(date, days) {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+function calendarMonthStart(date, offset = 0) {
+  const start = new Date(date);
+  start.setDate(1);
+  start.setMonth(start.getMonth() + offset);
+  return start;
+}
+
+function shiftCalendarMonth(date, months) {
+  const start = calendarMonthStart(date, months);
+  const last = shiftCalendarDay(calendarMonthStart(start, 1), -1);
+  return shiftCalendarDay(start, Math.min(date.getDate(), last.getDate()) - 1);
+}
+
+
+const TASK_STATES = {
+  inbox: '待整理', ready: '待执行', doing: '进行中', blocked: '受阻',
+  review: '待验收', done: '已完成', someday: '暂缓', cancelled: '已取消',
+};
+const TASK_KINDS = { delivery: '交付', asset: '资产建设', exploration: '探索', maintenance: '日常维护' };
+const TASK_QUADRANTS = {
+  q2: { label: '重要但不紧急', importance: 'high', urgency: 'low' },
+  q1: { label: '重要且紧急', importance: 'high', urgency: 'high' },
+  q4: { label: '不重要也不紧急', importance: 'low', urgency: 'low' },
+  q3: { label: '紧急但不重要', importance: 'low', urgency: 'high' },
+};
+const TASK_WIP_LIMIT = 2;
+const TASK_BOARD_MOVES = {
+  ready: ['doing'],
+  doing: ['ready', 'done', 'review'],
+  review: ['doing', 'done'],
+  done: ['ready'],
+  cancelled: ['ready'],
+};
+let taskStore = { tasks: [], weeks: {}, deletions: Object.create(null), boardOrder: {} };
+
+function taskVersion(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+function taskDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value ? value : '';
+}
+
+function taskMinutes(value, max = 10080) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(0, Math.min(max, Math.round(number))) : 0;
+}
+
+function taskMap(value, transform) {
+  return Object.fromEntries(Object.entries(value || {}).filter(([day]) => taskDate(day))
+    .sort(([a], [b]) => a.localeCompare(b)).map(([day, item]) => [day, transform(item)]));
+}
+
+function normalizeTaskStore(raw) {
+  const items = Array.isArray(raw?.tasks) ? raw.tasks : [];
+  const deletions = Object.assign(Object.create(null), Object.fromEntries(Object.entries(raw?.deletions || {})
+    .filter(([id, version]) => /^[\w-]{1,80}$/.test(id) && taskVersion(version))
+    .sort(([left], [right]) => left.localeCompare(right))));
+  const tasks = new Map();
+  for (const item of items) {
+    if (!item || typeof item.id !== 'string' || !/^[\w-]{1,80}$/.test(item.id)) continue;
+    const deletionVersion = taskVersion(item.deletionVersion);
+    if (Object.hasOwn(deletions, item.id) && deletionVersion <= deletions[item.id]) continue;
+    const title = typeof item.title === 'string' ? item.title.trim() : '';
+    if (!title) continue;
+    tasks.set(item.id, {
+      id: item.id, title,
+      ...(deletionVersion ? { deletionVersion } : {}),
+      status: Object.hasOwn(TASK_STATES, item.status) ? item.status : 'inbox',
+      importance: ['high', 'low'].includes(item.importance) ? item.importance : '',
+      urgency: ['high', 'low'].includes(item.urgency) ? item.urgency : '',
+      priority: ['0', '1', '2', '3'].includes(item.priority) ? item.priority : '',
+      category: Object.hasOwn(TASK_KINDS, item.category) ? item.category : '',
+      deadline: taskDate(item.deadline), plannedDate: taskDate(item.plannedDate),
+      estimatedMinutes: taskMinutes(item.estimatedMinutes),
+      allocations: taskMap(item.allocations, value => taskMinutes(value)),
+      nextAction: typeof item.nextAction === 'string' ? item.nextAction : '',
+      notes: Array.isArray(item.notes) ? item.notes.filter(note => typeof note?.text === 'string')
+        .map(note => ({ text: note.text, depth: Math.max(1, taskMinutes(note.depth, 100)) })) : [],
+      statusBeforeDone: item.statusBeforeDone !== 'done' && Object.hasOwn(TASK_STATES, item.statusBeforeDone) ? item.statusBeforeDone : '',
+      createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
+      updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : '',
+      completedAt: typeof item.completedAt === 'string' ? item.completedAt : '',
+    });
+  }
+  const boardOrder = {};
+  for (const lane of ['ready', 'doing', 'review', 'done']) {
+    const order = raw?.boardOrder?.[lane];
+    if (!Array.isArray(order?.ids)) continue;
+    const ids = [...new Set(order.ids)].filter(id => tasks.has(id) && taskBoardState(tasks.get(id)) === lane);
+    if (ids.length) boardOrder[lane] = { ids, updatedAt: typeof order.updatedAt === 'string' ? order.updatedAt : '' };
+  }
+  return {
+    tasks: Array.from(tasks.values()),
+    boardOrder,
+    deletions,
+    weeks: taskMap(raw?.weeks, item => ({
+      minutes: taskMinutes(item?.minutes, 168 * 60),
+      buffer: taskMinutes(item?.buffer, 100),
+      updatedAt: typeof item?.updatedAt === 'string' ? item.updatedAt : '',
+    })),
+  };
+}
+
+function deleteTask(id) {
+  const task = taskStore.tasks.find(item => item.id === id);
+  if (!task) return false;
+  return changeTasks(() => {
+    removeFromTaskOrder(task);
+    taskStore.deletions[id] = (task.deletionVersion || 0) + 1;
+    taskStore.tasks = taskStore.tasks.filter(item => item.id !== id);
+  });
+}
+
+function notifyTaskChange() {
+  document.dispatchEvent(new Event('gravilog:tasks'));
+}
+
+function taskIsOpen(task) {
+  return task.status !== 'done' && task.status !== 'cancelled';
+}
+
+function setTaskStatus(task, status) {
+  const now = new Date().toISOString();
+  removeFromTaskOrder(task);
+  if (status === 'done' && task.status !== 'done') task.statusBeforeDone = task.status;
+  task.completedAt = status === 'done' ? task.completedAt || now : '';
+  task.status = status;
+  task.updatedAt = now;
+}
+
+function taskBoardState(task) {
+  return Object.hasOwn(TASK_BOARD_MOVES, task.status) ? task.status : 'ready';
+}
+
+function removeFromTaskOrder(task) {
+  const order = taskStore.boardOrder[taskBoardState(task)];
+  if (order) order.ids = order.ids.filter(id => id !== task.id);
+}
+
+function saveTaskLaneOrder(lane, ids) {
+  const tasks = taskStore.tasks.filter(task => taskBoardState(task) === lane);
+  const requested = new Set(ids);
+  if (lane === 'cancelled' || ids.length < 2 || ids.length !== tasks.length ||
+      requested.size !== ids.length || !tasks.every(task => requested.has(task.id))) return false;
+  return changeTasks(() => {
+    taskStore.boardOrder[lane] = { ids, updatedAt: new Date().toISOString() };
+  });
+}
+
+function taskWipCount(tasks = taskStore.tasks) {
+  return tasks.filter(task => task.status === 'doing').length;
+}
+
+function taskBoardDropState(task, status) {
+  if (!task || !taskCanEdit()) return 'blocked';
+  const current = taskBoardState(task);
+  if (current === status) return 'origin';
+  if (!TASK_BOARD_MOVES[current].includes(status)) return 'blocked';
+  if (status === 'doing' && taskWipCount() >= TASK_WIP_LIMIT) return 'full';
+  return 'allowed';
+}
+
+function moveBoardTask(task, status) {
+  if (taskBoardDropState(task, status) !== 'allowed') return false;
+  return changeTasks(() => setTaskStatus(task, status));
+}
+
+function taskQuadrant(task) {
+  return Object.keys(TASK_QUADRANTS).find(key =>
+    TASK_QUADRANTS[key].importance === task.importance && TASK_QUADRANTS[key].urgency === task.urgency) || '';
+}
+
+function moveTaskQuadrant(task, key) {
+  if (!task || taskBoardState(task) !== 'ready' || !Object.hasOwn(TASK_QUADRANTS, key) || taskQuadrant(task) === key) return false;
+  const { importance, urgency } = TASK_QUADRANTS[key];
+  return changeTasks(() => Object.assign(task, { importance, urgency, updatedAt: new Date().toISOString() }));
+}
+
+const taskCenter = document.getElementById('taskCenter');
+const taskTrigger = document.getElementById('taskTrigger');
+const taskHeading = document.getElementById('taskHeading');
+const taskViewBody = document.getElementById('taskViewBody');
+const taskInspector = document.getElementById('taskInspector');
+const taskFeedback = document.getElementById('taskFeedback');
+const taskPanelFeedback = document.getElementById('taskPanelFeedback');
+const taskNav = Array.from(taskCenter.querySelectorAll('[data-task-view]'));
+const taskLaneNames = { ready: '待办', doing: '进行中', review: '待验收', done: '已完成', cancelled: '已取消' };
+const taskPriorities = [['', '未设置'], ['0', 'P0'], ['1', 'P1'], ['2', 'P2'], ['3', 'P3']];
+let taskView = 'board';
+let taskCalendarDay = new Date();
+let activeTaskId = null;
+let draggedTaskId = null;
+let taskTouchDrag = null;
+let taskFeedbackTimer;
+
+function showTaskFeedback(message) {
+  clearTimeout(taskFeedbackTimer);
+  const target = taskCenter.open ? taskPanelFeedback : taskFeedback;
+  taskFeedback.textContent = taskPanelFeedback.textContent = '';
+  target.textContent = message;
+  taskFeedbackTimer = setTimeout(() => { target.textContent = ''; }, 2600);
+}
+
+function taskShortDate(day) {
+  return day.replace(/^\d{4}-0?/, '').replace(/-0?/, '/');
+}
+
+function taskDeadline(task, today) {
+  if (!task.deadline) return { label: '无截止日期', tone: '' };
+  const day = taskShortDate(task.deadline);
+  if (task.deadline < today) return { label: '逾期 ' + day, tone: 'task-overdue' };
+  if (task.deadline === today) return { label: '今天截止 ' + day, tone: 'task-due-today' };
+  return { label: '截止 ' + day, tone: '' };
+}
+
+function sortTasksForAction(tasks, today) {
+  const deadlineGroup = task => !task.deadline || task.deadline > today ? 2 : Number(task.deadline === today);
+  return tasks.slice().sort((a, b) =>
+    deadlineGroup(a) - deadlineGroup(b) ||
+    (a.priority || '4').localeCompare(b.priority || '4') ||
+    (a.deadline || '9999').localeCompare(b.deadline || '9999'));
+}
+
+const taskGlyphs = {
+  board: 'M3 4h18v16H3zM7.5 4v16M12 4v16M16.5 4v16',
+  priority: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  calendar: 'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7 3v4m10-4v4M3 10h18M8 15h1m4 0h1',
+  search: 'M17 17l4 4M19 10.8a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+  ready: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z',
+  doing: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 6a6 6 0 0 1 0 12Z',
+  review: 'M2 12Q6 5 12 5t10 7q-4 7-10 7T2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+  done: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM7.8 12l2.7 2.7 5.8-6',
+  cancelled: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM9 9l6 6m0-6-6 6',
+  send: 'M4 12h16m-7-7 7 7-7 7',
+  start: 'M6.5 4.5v15l12-7.5Z',
+  check: 'm4 12 5 5L20 6',
+  back: 'M4 10h10a6 6 0 0 1 0 12h-3M10 4l-6 6 6 6',
+  close: 'M6 6l12 12M18 6 6 18',
+  flag: 'M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0',
+  grip: 'M9 5v.1m6-.1v.1M9 12v.1m6-.1v.1M9 19v.1m6-.1v.1',
+  source: 'M13 4h7v7m0-7L10 14m-1-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4',
+  left: 'm15 6-6 6 6 6',
+  right: 'm9 6 6 6-6 6',
+};
+function taskIcon(name) {
+  return `<svg class="task-icon task-icon-${name}" aria-hidden="true" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="${name === 'grip' ? 3.7 : 1.8}" stroke-linecap="round" stroke-linejoin="round"><path d="${taskGlyphs[name]}"/></svg>`;
+}
+
+// Each landscape has its own skyline, with a clear area at the left for the lane name.
+const taskLandscapes = {
+  ready: `
+    <circle cx="235" cy="50" r="29" fill="#ffce76" opacity=".32"/>
+    <circle cx="235" cy="50" r="21" fill="#ffb454"/>
+    <path fill="#fff8e5" d="M178 45q8-4 14-3 10-13 22-1 16 0 21 4Zm78-12q8-4 13-3 9-11 18 0l18 3Z"/>
+    <path opacity=".17" d="M0 88 63 72 89 78 133 63 151 69 198 53 248 66 293 49 320 50V112H0Z"/>
+    <path opacity=".3" d="M0 86Q49 68 115 81T214 72Q258 53 320 72V112H0Z"/>
+    <path opacity=".48" d="M0 89Q54 79 119 94T239 82Q281 66 320 65V112H0Z"/>
+    <path fill="#fff4cd" d="M81 112Q86 100 178 95T202 81Q232 87 178 97T129 112Z"/>
+    <path opacity=".72" d="M0 94Q65 91 105 112H0ZM171 112Q243 105 320 78V112Z"/>
+    <g transform="translate(273 66)">
+      <path fill="#fff6df" d="M-6 9v-9l6-5 6 5v9Z"/>
+      <path d="M-9 1 0-7 4-4v-3h2v5l3 3H6L0-4-6 1ZM-2 9V4h4v5Z"/>
+    </g>`,
+  doing: `
+    <circle cx="265" cy="36" r="18" fill="#fffae6"/>
+    <path opacity=".18" d="M0 100 57 79 92 85 136 64 148 67 176 47 204 67 222 57 252 69 298 40 320 56V112H0Z"/>
+    <path opacity=".44" d="M95 105 156 76 175 62 186 61 204 44 212 43 226 26 246 46 253 48 281 76 320 84V112H95Z"/>
+    <path opacity=".36" d="m226 26 20 20 7 2 28 28 39 8v28h-81l-20-31 11-9-12-15 10-10Z"/>
+    <path fill="#fff" opacity=".92" d="m186 61 18-17 8-1 14-17 20 20 7 2 10 10-17-8-5 2-13-13 5 14-8-4-8 11-1-8-16 10 5-9Z"/>
+    <path stroke="currentColor" stroke-width="1.6" d="M226 27V10"/>
+    <path fill="#e9674e" d="M227 10q6-3 15 1l-4 3 4 3q-7-3-15 0Z"/>
+    <path opacity=".45" d="M0 85Q43 76 105 91L142 88 169 78 202 89 245 69 269 75 320 57V112H0Z"/>
+    <path opacity=".74" d="M0 99Q46 86 113 104T233 96L320 76V112H0Z"/>`,
+  review: `
+    <path opacity=".45" fill="#fff" d="M237 39 182 33 162 64 237 42Z"/>
+    <circle cx="277" cy="28" r="13" fill="#fff6db"/>
+    <circle cx="282" cy="24" r="12" fill="var(--sky)"/>
+    <path opacity=".16" d="M0 79 55 69 95 77 148 58 183 72 208 62 243 76 307 51 320 57V112H0Z"/>
+    <path opacity=".32" d="M0 70Q38 70 92 82L136 74 166 77 190 72 231 83 320 67V112H0Z"/>
+    <path fill="var(--sky)" d="M0 81H320V112H0Z"/>
+    <path opacity=".25" d="M0 81H320V112H0Z"/>
+    <path opacity=".7" fill="#fff" d="M100 86H237L163 89 213 91 129 94 182 96 83 99 141 95 84 92 152 89ZM187 100h48l-31 2Z"/>
+    <path d="M232 75 236 46H246L250 75Z" fill="#fff6e9"/>
+    <path opacity=".78" d="M234 62h14l1 6h-16Zm1-12h12l1 6h-14Zm-3-7h18v4h-18Zm2-7 7-7 7 7Zm2 0h10v7h-10Z"/>
+    <path fill="#ffe7a0" d="M238 37h6v6h-6Z"/>
+    <path opacity=".8" d="M186 86 207 81 215 75 233 71 248 72 263 79 283 77 320 69V112H235L265 99 247 94 268 88Z"/>
+    <path opacity=".56" d="M0 91 54 96 106 112H0ZM180 112 252 106 320 85V112Z"/>`,
+  done: `
+    <circle cx="229" cy="43" r="16" fill="#fff9df"/>
+    <path opacity=".18" d="M0 67 72 58 108 63 161 45 190 55 214 49 251 61 290 35 320 47V112H0Z"/>
+    <path opacity=".33" d="M0 60 51 59 104 73 147 63 183 68 217 59 244 66 280 52 320 58V112H0Z"/>
+    <path opacity=".49" d="M0 69Q57 62 152 80H0ZM249 78 281 65 320 54V78Z"/>
+    <path fill="var(--sky)" d="M0 78H320V112H0Z"/>
+    <path opacity=".28" d="M0 78H320V112H0Z"/>
+    <path fill="#fff" opacity=".76" d="M86 81H257L149 84 230 87 171 90 250 92 115 98 199 93 115 90 174 87ZM155 101h72l-35 2Z"/>
+    <path d="M202 85h37l-7 5h-24Z"/>
+    <path stroke="currentColor" stroke-width="1.4" d="M221 84V50"/>
+    <path fill="#fffdf3" d="M219 51V82H201Q215 68 219 51ZM224 58Q234 70 237 82H224Z"/>
+    <path opacity=".82" d="M0 84Q73 90 127 112H0ZM210 112 290 96 320 84V112Z"/>`,
+};
+
+function taskLandscape(lane) {
+  const trees = Array.from({ length: 15 }, (_, i) => {
+    const x = 267 + i * 4;
+    const y = (lane === 'ready' ? 99 : 105) - i * 1.3;
+    const height = (i + 4) * (.55 + (i * 17 % 11) / 8);
+    return `<path transform="translate(${x} ${y}) scale(${height/20})" d="M0-20 3-12H1L4-7H2L5 0H-5L-2-7H-4L-1-12H-3Z"/>`;
+  }).join('');
+  return `<svg viewBox="0 0 320 112" class="task-landscape" aria-hidden="true" preserveAspectRatio="none" fill="currentColor">
+    ${taskLandscapes[lane]}<g opacity=".9">${trees}</g>
+    <path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5" d="M186 27q4 0 6 3 2-4 7-4m4-9q3 0 5 2 2-3 5-3m-9 16q2 0 4 2 2-3 4-3"/>
+  </svg>`;
+}
+
+const taskSearch = document.getElementById('taskSearch');
+taskSearch.parentElement.insertAdjacentHTML('afterbegin', taskIcon('search'));
+for (const tab of taskNav) tab.insertAdjacentHTML('afterbegin', taskIcon(tab.dataset.taskView));
+taskSearch.addEventListener('input', renderTaskView);
+taskSearch.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && taskSearch.value) {
+    event.preventDefault();
+    taskSearch.value = '';
+    renderTaskView();
+  }
+});
+
+function taskMoveButton(task, status, label, glyph, { primary = false, disabled = false } = {}) {
+  const hint = disabled ? '进行中已满，请先提交验收、完成或退回待办' : '';
+  return `<button type="button" class="${primary ? 'task-primary' : 'task-quiet'}" data-task-move="${status}"
+    data-task-id="${task.id}" aria-label="${label}，${escAttr(task.title)}"${disabled ? ' disabled' : ''}${hint ? ' title="'+hint+'"' : ''}>
+    ${taskIcon(glyph)}${label}</button>`;
+}
+
+function taskBoardActions(task, lane, full) {
+  if (lane === 'ready') return taskMoveButton(task, 'doing', '开始', 'start', { disabled: full });
+  if (lane === 'doing') {
+    return taskMoveButton(task, 'ready', '退回待办', 'back')
+      + taskMoveButton(task, 'done', '直接完成', 'check')
+      + taskMoveButton(task, 'review', '提交验收', 'send', { primary: true });
+  }
+  if (lane === 'review') {
+    return taskMoveButton(task, 'doing', '退回修改', 'back', { disabled: full })
+      + taskMoveButton(task, 'done', '验收通过', 'check', { primary: true });
+  }
+  return taskMoveButton(task, 'ready', '重新打开', 'back');
+}
+
+function taskCard(task, today, { lane, full = false, calendar = false, quadrantMode = false } = {}) {
+  const {label: deadline, tone} = taskDeadline(task,today);
+  const priority = task.priority ? 'P' + task.priority : '';
+  const priorityChip = priority ? 'task-chip task-priority-chip task-priority-' + task.priority : '';
+  const editable = taskCanEdit();
+  const draggable = editable && (quadrantMode || (lane && lane !== 'cancelled'));
+  const actions = lane && editable ? taskBoardActions(task,lane,full) : '';
+  const status = taskBoardState(task);
+  const muted = status === 'done' || status === 'cancelled';
+  const fieldAction = editable ? '设置' : '查看';
+  const edit = (field,label,text,classes) => `<button type="button" class="task-field-control ${classes}"
+    data-task-open="${task.id}" data-task-field="${field}" aria-label="${label}，${escAttr(task.title)}">${text}</button>`;
+  const tags = [
+    calendar && `<span class="task-inline-state" data-state="${status}">${taskIcon(status)}${taskLaneNames[status]}</span>`,
+    priority && `<span class="${priorityChip}">${taskIcon('flag')}${priority}</span>`,
+    task.urgency === 'high' && '<span class="task-chip task-urgent">紧急</span>',
+    task.importance === 'high' && '<span class="task-chip task-important">重要</span>',
+  ].filter(Boolean).join('');
+  let date = '';
+  if (status === 'done' && task.completedAt) {
+    const when = new Date(task.completedAt);
+    if (Number.isFinite(+when)) {
+      const key = calendarDateKey(when);
+      date = `<span class="task-date task-completed">${taskIcon('done')}${key === today ? '今天' : taskShortDate(key)}完成</span>`;
+    }
+  } else if (!muted && task.deadline) {
+    date = `<span class="task-date ${tone}">${taskIcon('calendar')}${deadline}</span>`;
+  }
+  const separateActions = lane === 'doing' || lane === 'review';
+  const inlineTags = lane === 'ready' && !date && tags && actions;
+  const meta = (muted || inlineTags ? '' : tags) + (separateActions ? date : '');
+  const footerInfo = inlineTags ? `<div class="task-meta">${tags}</div>` : separateActions ? '' : date;
+  const fields = quadrantMode ? [
+    edit('deadline', fieldAction+'截止日期', taskIcon('calendar')+deadline, tone),
+    edit('priority', fieldAction+'优先级', taskIcon('flag')+(priority ? '优先级 '+priority : '未设优先级'),priorityChip)
+  ].join('') : '';
+  return `<article class="task-card${muted ? ' task-card-muted' : ''}"${draggable
+    ? ` draggable="true" data-task-drag="${task.id}"` : ''}>
+    <div class="task-card-heading">
+      ${draggable ? '<span class="task-drag-grip" aria-hidden="true" title="'+(lane ? '上下拖动排序，或拖到其他状态列' : '拖动到其他象限')+'">'+taskIcon('grip')+'</span>' : ''}
+      <button type="button" class="task-card-title" data-task-open="${task.id}">${escHTML(task.title)}</button>
+    </div>
+    ${fields || meta ? `<div class="task-meta">${fields || meta}</div>` : ''}
+    ${!quadrantMode && (footerInfo || actions) ? `<div class="task-card-foot">${footerInfo}${actions ? '<div class="task-card-actions">'+actions+'</div>' : ''}</div>` : ''}
+  </article>`;
+}
+
+function taskLaneEntries(tasks, lane, today) {
+  const entries = tasks.filter(task => taskBoardState(task) === lane);
+  const order = taskStore.boardOrder[lane];
+  const remaining = new Map(entries.map(task => [task.id, task]));
+  const ordered = (order?.ids || []).map(id => remaining.get(id)).filter(Boolean);
+  for (const task of ordered) remaining.delete(task.id);
+  // New completions stay at the top. Other incoming cards follow the manual order.
+  const incoming = Array.from(remaining.values());
+  if (lane === 'done') return incoming.sort((a, b) => b.completedAt.localeCompare(a.completedAt)).concat(ordered);
+  return ordered.concat(lane === 'doing' ? incoming : sortTasksForAction(incoming, today));
+}
+
+function taskBoard(tasks, today, allTasks = tasks) {
+  // A search hides cards, but never changes the number of occupied slots.
+  const busy = taskWipCount(allTasks);
+  const full = busy >= TASK_WIP_LIMIT;
+  const toRelease = busy - TASK_WIP_LIMIT + 1;
+  const wipMessage = toRelease > 1
+    ? `已超出上限，需先移出 ${toRelease} 项才能开始新任务。`
+    : '进行中已满，提交验收或完成可释放名额。';
+  const wip = `<span class="task-wip" title="最多同时进行 ${TASK_WIP_LIMIT} 项，待验收不占名额">
+    <span class="task-wip-slots" aria-hidden="true">${Array.from({ length: TASK_WIP_LIMIT }, (_, i) =>
+      `<i${i < busy ? ' data-filled' : ''}></i>`).join('')}</span>
+    WIP ${busy}/${TASK_WIP_LIMIT}</span>`;
+  const groups = [
+    ['ready', '在日记中选中无序列表文字，点「加入任务」'],
+    ['doing', '拖入待办任务，或点击「开始」'],
+    ['review', '提交验收后，任务会出现在这里'],
+    ['done', '已完成的任务会出现在这里'],
+  ].map(([lane, empty]) => [lane, taskLaneEntries(tasks, lane, today), empty]);
+  const cancelled = tasks.filter(task => task.status === 'cancelled');
+  const archivedOpen = taskViewBody.querySelector('.task-archived')?.open;
+  const filtering = !!taskSearch.value.trim();
+  const editable = taskCanEdit();
+  return `<div class="task-board">${groups.map(([lane, entries, empty]) => `<section class="task-lane" data-task-lane="${lane}"
+    aria-label="${taskLaneNames[lane]}">
+    <header class="task-group-heading">${taskLandscape(lane)}
+      <h3>${taskIcon(lane)}${taskLaneNames[lane]}${lane === 'doing' && !filtering ? '' : `<span class="task-count">${entries.length}</span>`}</h3>
+      ${lane === 'doing' ? wip : ''}</header>
+    <div class="task-cards">${entries.length ? entries.map(task => taskCard(task, today, { lane, full })).join('')
+      : `<p class="task-empty">${filtering ? '没有匹配的任务' : !editable ? '暂无任务' : empty}</p>`}</div>
+    ${full && editable && lane === 'doing' ? `<p class="task-wip-message">${wipMessage}</p>` : ''}
+    ${full && editable && lane === 'review' && entries.length ? '<p class="task-wip-message">进行中已满，暂时无法退回修改。</p>' : ''}
+  </section>`).join('')}</div>${cancelled.length ? `<details class="task-archived"${archivedOpen || filtering ? ' open' : ''}>
+    <summary>已取消（${cancelled.length}）</summary><div class="task-cards">
+    ${cancelled.map(task => taskCard(task, today, { lane: 'cancelled' })).join('')}</div>
+  </details>` : ''}`;
+}
+
+function taskPriority(tasks, today) {
+  const pending = sortTasksForAction(tasks.filter(task => taskBoardState(task) === 'ready'), today);
+  const empty = taskSearch.value.trim() ? '没有匹配的待办' : '暂无待办';
+  const unassessed = pending.filter(task => !taskQuadrant(task));
+  const cards = entries => entries.map(task => taskCard(task, today, { quadrantMode: true })).join('');
+  const cells = Object.entries(TASK_QUADRANTS).map(([key, { label }]) => {
+    const entries = pending.filter(task => taskQuadrant(task) === key);
+    return `<section class="task-quadrant" data-task-quadrant="${key}" aria-label="${label}">
+      <header class="task-group-heading"><h3><span class="task-quadrant-key" aria-hidden="true">${key.toUpperCase()}</span>${label}</h3><span class="task-count">${entries.length}</span></header>
+      <div class="task-cards">${entries.length ? cards(entries) : '<p class="task-empty">'+empty+'</p>'}</div>
+    </section>`;
+  });
+  return `<section class="task-quadrants" aria-label="四象限，越往右越紧急，越往上越重要">
+    <span class="task-axis task-axis-x" aria-hidden="true"></span><span class="task-axis task-axis-y" aria-hidden="true"></span>
+    <span class="task-axis-label task-axis-top" aria-hidden="true">重要程度</span>
+    <span class="task-axis-label task-axis-bottom" aria-hidden="true">不重要</span>
+    <span class="task-axis-label task-axis-left" aria-hidden="true">不紧急</span>
+    <span class="task-axis-label task-axis-right" aria-hidden="true">紧急程度</span>
+    ${cells.join('')}
+  </section>${unassessed.length ? `<section class="task-unassessed" aria-label="待评估">
+    <header class="task-group-heading"><h3>待评估</h3><span class="task-count">${unassessed.length}</span></header>
+    <div class="task-cards">${cards(unassessed)}</div></section>` : ''}`;
+}
+
+function taskWrittenSource(day) {
+  return Array.from(doc.querySelectorAll(`[data-written-on="${day}"]`))
+    .find(run => run.textContent.trim() && (run.getClientRects().length || run.closest('.folded-block')));
+}
+
+function taskCalendar(tasks, today) {
+  const selected = calendarDateKey(taskCalendarDay);
+  const start = calendarMonthStart(taskCalendarDay);
+  const nextMonth = calendarMonthStart(start, 1);
+  const written = calendarWrittenDays();
+  const deadlines = new Map();
+  for (const task of tasks) {
+    if (!taskIsOpen(task) || !task.deadline) continue;
+    if (!deadlines.has(task.deadline)) deadlines.set(task.deadline, []);
+    deadlines.get(task.deadline).push(task);
+  }
+  const cells = Array.from({ length: (start.getDay() + 6) % 7 }, () => '<span aria-hidden="true"></span>');
+  for (let date = start; date < nextMonth; date = shiftCalendarDay(date, 1)) {
+    const key = calendarDateKey(date);
+    const count = deadlines.get(key)?.length || 0;
+    const hasWriting = written.has(key);
+    const name = calendarDateFormat.format(date) + (hasWriting ? '，有写作记录' : '') + (count ? `，${count} 项截止` : '');
+    cells.push(`<button type="button" class="task-day" data-task-date="${key}" aria-label="${name}"
+      aria-pressed="${key === selected}" tabindex="${key === selected ? 0 : -1}"${key === today ? ' aria-current="date"' : ''}>
+      <span>${date.getDate()}</span><span class="task-day-marks" aria-hidden="true">
+        ${hasWriting ? '<i class="task-writing-dot"></i>' : ''}${count ? `<span class="task-day-count">${count}</span>` : ''}
+      </span></button>`);
+  }
+  const due = sortTasksForAction(deadlines.get(selected) || [], today);
+  return `<section class="task-calendar" aria-label="任务日历">
+    <div class="task-month-grid"><header class="task-calendar-header"><h3>${start.getFullYear()} 年 ${start.getMonth() + 1} 月</h3>
+      <div class="task-month-nav">
+        <button type="button" data-task-month="-1" aria-label="上个月">${taskIcon('left')}</button>
+        <button type="button" data-task-month="0">今天</button>
+        <button type="button" data-task-month="1" aria-label="下个月">${taskIcon('right')}</button>
+      </div></header>
+    <div class="task-days">${calendarWeekdays.map(day => `<span class="task-weekday">${day}</span>`).join('')}${cells.join('')}</div>
+    <div class="task-calendar-legend"><span><i class="task-writing-dot" aria-hidden="true"></i>有写作</span>
+      <span><i class="task-day-count" aria-hidden="true">1</i> 当天到期的未完成任务</span></div></div>
+    <section class="task-day-list" aria-label="所选日期的截止任务">
+      <header class="task-calendar-header"><h4>${calendarShortDateFormat.format(taskCalendarDay)} · ${due.length} 项截止</h4>
+        ${taskWrittenSource(selected) ? '<button type="button" class="task-quiet" data-task-command="writing">看当天原文 ↗</button>' : ''}</header>
+      <div class="task-cards">${due.length ? due.map(task => taskCard(task, today, { calendar: true })).join('')
+        : '<p class="task-empty">当天没有未完成的任务截止</p>'}</div>
+    </section>
+  </section>`;
+}
+
+function renderTaskView() {
+  for (const button of taskNav) {
+    button.setAttribute('aria-pressed', String(button.dataset.taskView === taskView));
+  }
+  clearTaskDrag();
+  const sources = taskSourceBlocks();
+  const tasks = taskStore.tasks.map(task => ({ ...task, title: liveTaskTitle(task, sources) }));
+  const views = { board: taskBoard, priority: taskPriority, calendar: taskCalendar };
+  const calendar = taskView === 'calendar';
+  taskSearch.parentElement.hidden = calendar;
+  document.getElementById('taskToday').textContent = calendarDateFormat.format(new Date());
+  const query = calendar ? '' : taskSearch.value.trim().toLocaleLowerCase();
+  const visible = query ? tasks.filter(task => task.title.toLocaleLowerCase().includes(query)) : tasks;
+  taskViewBody.innerHTML = views[taskView](visible, todayStr(), tasks);
+}
+
+function taskSelect(name, label, options, value) {
+  return `<label>${label}<select name="${name}">
+    ${options.map(([key, text]) => `<option value="${key}"${key === value ? ' selected' : ''}>${text}</option>`).join('')}
+  </select></label>`;
+}
+
+function renderTaskInspector(task) {
+  const sources = taskSourceBlocks();
+  const source = sources.get(task.id);
+  const title = liveTaskTitle(task, sources);
+  const editable = taskCanEdit();
+  taskInspector.innerHTML = `<header class="task-detail-header">
+    <div class="task-detail-title"><span class="task-detail-state" data-state="${taskBoardState(task)}">${taskIcon(taskBoardState(task))}${taskLaneNames[taskBoardState(task)]}</span>
+    <h2 id="taskDetailsHeading" tabindex="-1">${escHTML(title)}</h2></div>
+    <button type="button" class="task-close" data-task-command="dismiss" aria-label="关闭任务详情">${taskIcon('close')}</button>
+  </header>
+  <form id="taskDetails">
+    <fieldset${editable ? '' : ' disabled'}>
+      <div class="task-fields">
+        ${taskSelect('urgency', '紧急程度', [['', '未设置'], ['high', '紧急'], ['low', '不紧急']], task.urgency)}
+        ${taskSelect('importance', '重要程度', [['', '未设置'], ['high', '重要'], ['low', '不重要']], task.importance)}
+        ${taskSelect('priority', '优先级', taskPriorities, task.priority)}
+        <label>截止日期<input type="date" name="deadline" value="${task.deadline}"></label>
+      </div>
+    </fieldset>
+    <footer class="task-detail-actions">
+      <div class="task-action-row">
+        ${source ? `<button type="button" class="task-quiet" data-task-command="source">定位原文${taskIcon("source")}</button>` : ''}
+        ${editable ? '<button type="button" class="task-quiet" data-task-command="request-delete">删除任务</button>' : ''}
+        ${editable ? '<button type="submit" class="task-primary">保存任务</button>' : ''}
+      </div>
+      ${editable ? `<div class="task-delete-confirm" role="group" aria-label="确认删除任务" hidden>
+        <p>删除此任务？${source ? '笔记原文会保留。' : ''}</p>
+        <div><button type="button" data-task-command="cancel-delete">取消</button>
+          <button type="button" class="task-primary" data-task-command="confirm-delete">确认删除</button></div>
+      </div>` : ''}
+    </footer>
+  </form>`;
+}
+
+function openTaskInspector(id, field) {
+  const task = taskStore.tasks.find(item => item.id === id);
+  if (!task) return;
+  activeTaskId = id;
+  renderTaskInspector(task);
+  if (!taskInspector.open) taskInspector.showModal();
+  const control = taskInspector.querySelector('form').elements.namedItem(field || 'urgency');
+  (control && !control.matches(':disabled') ? control : document.getElementById('taskDetailsHeading')).focus({ preventScroll: true });
+}
+
+function openTaskCenter(id = null) {
+  if (!syncReady) return;
+  if (!taskCenter.open) {
+    taskView = 'board';
+    taskSearch.value = '';
+    taskCalendarDay = new Date();
+    taskFeedback.textContent = taskPanelFeedback.textContent = '';
+    taskSelectionAction.hidden = true;
+    renderTaskView();
+    taskCenter.showModal();
+    taskViewBody.parentElement.scrollTop = 0;
+    taskHeading.focus();
+  }
+  if (id) openTaskInspector(id);
+}
+
+function closeTaskCenter() {
+  if (taskInspector.open) taskInspector.close();
+  taskCenter.close();
+  taskPanelFeedback.textContent = '';
+}
+
+function focusTaskCard(id, preventScroll = true) {
+  (taskViewBody.querySelector(`.task-card-title[data-task-open="${id}"]`) || taskNav.find(button => button.dataset.taskView === taskView))
+    ?.focus({ preventScroll });
+}
+
+function revealTaskSource(source, placeCaret = false) {
+  if (!source) return;
+  closeTaskCenter();
+  const folded = source.closest('.folded-block');
+  if (folded && taskCanEdit()) setBlocksFolded([folded], false);
+  const target = source.getClientRects().length ? source : folded;
+  target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  target?.animate([{ outline: '2px solid gray', outlineOffset: '3px' },
+    { outline: '2px solid transparent', outlineOffset: '3px' }], { duration: 1000 });
+  if (placeCaret && target === source && (typeof editorHost === 'function' ? editorHost() : doc).isContentEditable) {
+    doc.focus({ preventScroll: true });
+    placeCursorInBlock(source);
+    rememberEditorSelection();
+  }
+}
+
+function saveTaskDetails(form) {
+  if (!taskCanEdit()) return;
+  const task = taskStore.tasks.find(item => item.id === activeTaskId);
+  if (!task) return;
+  const data = new FormData(form);
+  taskInspector.close();
+  if (changeTasks(() => Object.assign(task, {
+    priority: data.get('priority'), importance: data.get('importance'), urgency: data.get('urgency'),
+    deadline: taskDate(data.get('deadline')), updatedAt: new Date().toISOString(),
+  }))) {
+    focusTaskCard(task.id);
+    showTaskFeedback('任务属性已保存');
+  }
+}
+
+function showTaskDeleteConfirmation(show) {
+  const confirm = taskInspector.querySelector('.task-delete-confirm');
+  if (!confirm) return;
+  taskInspector.querySelector('.task-action-row').hidden = show;
+  confirm.hidden = !show;
+  const command = show ? 'cancel-delete' : 'request-delete';
+  taskInspector.querySelector(`[data-task-command="${command}"]`).focus();
+}
+
+taskCenter.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const { taskView: nextView, taskOpen, taskField, taskMove, taskId, taskMonth, taskDate: date, taskCommand } = button.dataset;
+  if (nextView) {
+    taskView = nextView;
+    taskSearch.value = '';
+    renderTaskView();
+    taskViewBody.parentElement.scrollTop = 0;
+  } else if (taskOpen) {
+    openTaskInspector(taskOpen, taskField);
+  } else if (taskMove) {
+    // Keep keyboard focus visible when a move lands in another row of the board.
+    assignTaskLane(taskId, taskMove, event.detail !== 0);
+  } else if (taskMonth !== undefined) {
+    const offset = Number(taskMonth);
+    taskCalendarDay = offset ? shiftCalendarMonth(taskCalendarDay, offset) : new Date();
+    renderTaskView();
+    taskViewBody.querySelector(`[data-task-month="${taskMonth}"]`)?.focus({ preventScroll: true });
+  } else if (date) {
+    taskCalendarDay = new Date(date + 'T12:00:00');
+    renderTaskView();
+    taskViewBody.querySelector(`[data-task-date="${date}"]`)?.focus({ preventScroll: true });
+  } else if (taskCommand === 'close') {
+    closeTaskCenter();
+  } else if (taskCommand === 'writing') {
+    revealTaskSource(taskWrittenSource(calendarDateKey(taskCalendarDay)));
+  }
+});
+
+taskViewBody.addEventListener('keydown', event => {
+  if (!event.target.matches('[data-task-date]')) return;
+  const offsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+  const shift = offsets[event.key];
+  if (!shift) return;
+  event.preventDefault();
+  taskCalendarDay = shiftCalendarDay(taskCalendarDay, shift);
+  renderTaskView();
+  taskViewBody.querySelector('[data-task-date][aria-pressed="true"]')?.focus({ preventScroll: true });
+});
+
+function assignTaskLane(id, lane, preventScroll = true) {
+  const task = taskStore.tasks.find(item => item.id === id);
+  if (!moveBoardTask(task, lane)) return;
+  focusTaskCard(id, preventScroll);
+  showTaskFeedback(taskLaneNames[lane] + ' · ' + task.title);
+}
+
+function assignTaskQuadrant(id, quadrant) {
+  const task = taskStore.tasks.find(item => item.id === id);
+  if (!moveTaskQuadrant(task, quadrant)) return;
+  focusTaskCard(id);
+  showTaskFeedback(task.title + '已移到「' + TASK_QUADRANTS[quadrant].label + '」');
+}
+
+const taskDropSelector = '[data-task-lane], [data-task-quadrant]';
+
+function beginTaskDrag(card) {
+  draggedTaskId = card.dataset.taskDrag;
+  card.classList.add('task-dragging');
+  if (taskView !== 'board') return;
+  const task = taskStore.tasks.find(item => item.id === draggedTaskId);
+  for (const lane of taskViewBody.querySelectorAll('[data-task-lane]')) {
+    lane.dataset.taskDrop = taskBoardDropState(task, lane.dataset.taskLane);
+  }
+}
+
+function clearTaskDrag() {
+  if (taskTouchDrag) {
+    cancelAnimationFrame(taskTouchDrag.frame);
+    taskTouchDrag.preview?.remove();
+    taskTouchDrag = null;
+  }
+  if (!draggedTaskId) return;
+  draggedTaskId = null;
+  taskViewBody.querySelector('.task-dragging')?.classList.remove('task-dragging');
+  highlightTaskDropTarget(null);
+  for (const lane of taskViewBody.querySelectorAll('[data-task-drop]')) delete lane.dataset.taskDrop;
+}
+
+// Use card midpoints so the marker and the final drop agree even after scrolling.
+function taskInsertionAt(cell, y) {
+  if (cell?.dataset.taskDrop !== 'origin') return null;
+  const cards = Array.from(cell.querySelectorAll('[data-task-drag]'));
+  const from = cards.findIndex(card => card.dataset.taskDrag === draggedTaskId);
+  if (from < 0) return null;
+  let low = 0, high = cards.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    const rect = cards[mid].getBoundingClientRect();
+    // A drop directly on another card's center takes its slot in either direction.
+    if (y < rect.top + rect.height / 2 + (mid < from ? 2 : -2)) high = mid;
+    else low = mid + 1;
+  }
+  if (low < from) return { card: cards[low], side: 'before' };
+  if (low > from + 1) return { card: cards[low - 1], side: 'after' };
+  return null;
+}
+
+function reorderTaskLane(cell, id, insertion) {
+  const lane = cell.dataset.taskLane;
+  const visible = Array.from(cell.querySelectorAll('[data-task-drag]'), card => card.dataset.taskDrag);
+  const from = visible.indexOf(id);
+  const to = visible.indexOf(insertion.card.dataset.taskDrag);
+  if (from < 0 || to < 0 || from === to) return;
+  visible.splice(from, 1);
+  visible.splice(to, 0, id);
+  // Only replace visible slots, leaving filtered-out tasks at their original positions.
+  const slots = new Set(visible);
+  let next = 0;
+  const ids = taskLaneEntries(taskStore.tasks, lane, todayStr())
+    .map(task => slots.has(task.id) ? visible[next++] : task.id);
+  if (saveTaskLaneOrder(lane, ids)) {
+    focusTaskCard(id);
+    showTaskFeedback('已调整「' + taskLaneNames[lane] + '」顺序');
+  }
+}
+
+function highlightTaskDropTarget(cell, y) {
+  const insertion = taskInsertionAt(cell, y);
+  const marker = taskViewBody.querySelector('[data-task-insert]');
+  if (marker && marker !== insertion?.card) delete marker.dataset.taskInsert;
+  if (insertion) insertion.card.dataset.taskInsert = insertion.side;
+  const prior = taskViewBody.querySelector('.task-drop-target, .task-drop-blocked');
+  const allowed = cell && (!cell.dataset.taskLane || cell.dataset.taskDrop === 'allowed');
+  if (prior !== cell) {
+    prior?.classList.remove('task-drop-target', 'task-drop-blocked');
+    if (cell && cell.dataset.taskDrop !== 'origin') {
+      cell.classList.add(allowed ? 'task-drop-target' : 'task-drop-blocked');
+    }
+  }
+  return allowed || !!insertion;
+}
+
+function finishTaskDrop(cell, y) {
+  const id = draggedTaskId;
+  const insertion = taskInsertionAt(cell, y);
+  clearTaskDrag();
+  if (!id || !cell) return;
+  if (insertion) return reorderTaskLane(cell, id, insertion);
+  // Use the same validation and save path as the buttons, even if capacity changed mid-drag.
+  if (cell.dataset.taskLane) assignTaskLane(id, cell.dataset.taskLane);
+  else assignTaskQuadrant(id, cell.dataset.taskQuadrant);
+}
+
+taskViewBody.addEventListener('dragstart', event => {
+  const card = event.target.closest('[data-task-drag]');
+  if (!card) return;
+  if (taskTouchDrag || !taskCanEdit()) {
+    event.preventDefault();
+    return;
+  }
+  beginTaskDrag(card);
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('application/x-gravilog-task', draggedTaskId);
+});
+taskViewBody.addEventListener('dragover', event => {
+  if (!draggedTaskId) return;
+  event.preventDefault();
+  const cell = event.target.closest(taskDropSelector);
+  event.dataTransfer.dropEffect = highlightTaskDropTarget(cell, event.clientY) ? 'move' : 'none';
+});
+taskViewBody.addEventListener('dragleave', event => {
+  const cell = event.target.closest(taskDropSelector);
+  if (cell && !cell.contains(event.relatedTarget)) {
+    cell.classList.remove('task-drop-target', 'task-drop-blocked');
+    cell.querySelector('[data-task-insert]')?.removeAttribute('data-task-insert');
+  }
+});
+taskViewBody.addEventListener('drop', event => {
+  if (!draggedTaskId) return;
+  event.preventDefault();
+  finishTaskDrop(event.target.closest(taskDropSelector), event.clientY);
+});
+taskViewBody.addEventListener('dragend', clearTaskDrag);
+
+function taskDropAtPointer(x, y) {
+  return document.elementFromPoint(x, y)?.closest(taskDropSelector);
+}
+
+// Touch drags capture the grip, so scroll the task pane explicitly near its edges.
+function updateTaskTouchDrag() {
+  const drag = taskTouchDrag;
+  if (!drag || !draggedTaskId) return;
+  const { x, y, preview } = drag;
+  const pane = taskViewBody.parentElement;
+  const { top, bottom } = pane.getBoundingClientRect();
+  const edge = 52;
+  const distance = y < top + edge ? y - top - edge : Math.max(0, y - bottom + edge);
+  const before = pane.scrollTop;
+  if (distance) pane.scrollTop += Math.sign(distance) * Math.min(14, Math.ceil(Math.abs(distance) / 4));
+  if (pane.scrollTop !== before) drag.frame = requestAnimationFrame(updateTaskTouchDrag);
+  highlightTaskDropTarget(taskDropAtPointer(x, y), y);
+  const left = Math.max(8, Math.min(x - preview.offsetWidth / 2, innerWidth - preview.offsetWidth - 8));
+  preview.style.transform = `translate(${left}px, ${Math.max(4, y - 60)}px)`;
+}
+
+taskViewBody.addEventListener('pointerdown', event => {
+  if (event.pointerType !== 'touch' || !event.isPrimary || !taskCanEdit()) return;
+  const grip = event.target.closest('.task-drag-grip');
+  const card = grip?.closest('[data-task-drag]');
+  if (!card) return;
+  event.preventDefault();
+  grip.setPointerCapture(event.pointerId);
+  taskTouchDrag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, card };
+});
+
+taskViewBody.addEventListener('pointermove', event => {
+  if (event.pointerId !== taskTouchDrag?.pointerId) return;
+  const { x, y, card } = taskTouchDrag;
+  if (!draggedTaskId) {
+    if (Math.hypot(event.clientX - x, event.clientY - y) < 8) return;
+    beginTaskDrag(card);
+    const preview = document.createElement('div');
+    preview.className = 'task-drag-preview';
+    preview.setAttribute('aria-hidden', 'true');
+    preview.textContent = card.querySelector('.task-card-title').textContent;
+    taskCenter.append(preview);
+    taskTouchDrag.preview = preview;
+  }
+  taskTouchDrag.x = event.clientX;
+  taskTouchDrag.y = event.clientY;
+  cancelAnimationFrame(taskTouchDrag.frame);
+  taskTouchDrag.frame = requestAnimationFrame(updateTaskTouchDrag);
+});
+
+taskViewBody.addEventListener('pointerup', event => {
+  if (event.pointerId !== taskTouchDrag?.pointerId) return;
+  finishTaskDrop(taskDropAtPointer(event.clientX, event.clientY), event.clientY);
+});
+
+taskViewBody.addEventListener('lostpointercapture', event => {
+  if (event.pointerId === taskTouchDrag?.pointerId) clearTaskDrag();
+});
+
+taskInspector.addEventListener('click', event => {
+  const command = event.target.closest('button')?.dataset.taskCommand;
+  switch (command) {
+    case 'dismiss': taskInspector.close(); break;
+    case 'source': revealTaskSource(taskSourceBlocks().get(activeTaskId), true); break;
+    case 'request-delete': showTaskDeleteConfirmation(true); break;
+    case 'cancel-delete': showTaskDeleteConfirmation(false); break;
+    case 'confirm-delete':
+      if (!deleteTask(activeTaskId)) return;
+      taskInspector.close();
+      taskHeading.focus();
+      showTaskFeedback('已删除任务');
+      break;
+  }
+});
+taskInspector.addEventListener('cancel', event => {
+  if (!taskInspector.querySelector('.task-delete-confirm:not([hidden])')) return;
+  event.preventDefault();
+  showTaskDeleteConfirmation(false);
+});
+taskInspector.addEventListener('input', event => {
+  if (event.target.form) event.target.form.dataset.dirty = '';
+});
+taskInspector.addEventListener('submit', event => {
+  event.preventDefault();
+  saveTaskDetails(event.target);
+});
+taskCenter.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeTaskCenter();
+});
+taskCenter.addEventListener('close', clearTaskDrag);
+
+function updateTaskCenter() {
+  taskTrigger.disabled = !syncReady;
+  if (syncReady) taskTrigger.removeAttribute('title');
+  else taskTrigger.title = '连接日记后可打开任务';
+  if (!taskCenter.open) return;
+  if (!syncReady) {
+    closeTaskCenter();
+    return;
+  }
+  renderTaskView();
+  if (!taskInspector.open) return;
+  const task = taskStore.tasks.find(item => item.id === activeTaskId);
+  if (!task) taskInspector.close();
+  else if (!taskCanEdit() || !taskInspector.querySelector('form[data-dirty]')) renderTaskInspector(task);
+}
+
+document.addEventListener('gravilog:tasks', updateTaskCenter);
+
+function resetDemo(){
+ try { localStorage.removeItem(demoStorageKey); } catch {}
+ taskStore = normalizeTaskStore(null);
+ const rows=[
+ ['整理道路巡检误报案例','ready','1','q1',0],
+ ['准备视觉 Agent 分享提纲','ready','1','q2',2],
+ ['确认下周评审时间','ready','2','q3',1],
+ ['整理书架上的摄影画册','ready','','q4',null],
+
+ ['复盘视频理解实验，标记需要补测的场景','doing','0','q1',0],
+ ['检查新版导出的 PDF 排版','review','1','q2',1],
+ ['确认周报中的实验数据','review','2','',3],
+ ['完成月度技术总结','done','','',0],
+ ['整理周末拍摄的照片','done','','',-1],
+ ['更新读书笔记索引','done','','',-3],
+ ];
+ taskStore.tasks=rows.map(([title,status,priority,q,offset],index)=>{
+   const date=offset===null?null:shiftCalendarDay(new Date(),offset);
+   return {id:'example_'+index,title,status,priority,importance:TASK_QUADRANTS[q]?.importance||'',urgency:TASK_QUADRANTS[q]?.urgency||'',deadline:date?calendarDateKey(date):'',completedAt:status==='done'?date.toISOString():''};
+ });
+ taskView='board';taskSearch.value='';taskCalendarDay=new Date();taskPanelFeedback.textContent='';
+ if(!taskCenter.open)openTaskCenter();else renderTaskView();
+ taskViewBody.parentElement.scrollTop=0;
+}
+document.getElementById('resetDemo').onclick=resetDemo;
+document.getElementById('theme').onclick=e=>{e.currentTarget.textContent=document.body.classList.toggle('dark')?'浅色':'深色'};
+taskTrigger.onclick=()=>openTaskCenter();
+let savedDemo;
+try { savedDemo = JSON.parse(localStorage.getItem(demoStorageKey)); } catch {}
+if (Array.isArray(savedDemo?.tasks)) {
+  taskStore = normalizeTaskStore(savedDemo);
+  openTaskCenter();
+} else resetDemo();
+</script></body></html>

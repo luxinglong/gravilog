@@ -45,11 +45,65 @@ function setup() {
 
 test('renders all board columns, preserves priority and deadline, and escapes the live title', () => {
   const { view } = setup();
-  expect(view().match(/class="task-landscape"/g)).toHaveLength(3);
+  expect(view().match(/class="task-landscape"/g)).toHaveLength(4);
+  expect([...view().matchAll(/data-task-lane="(\w+)"/g)].map(match => match[1]))
+    .toEqual(['ready', 'doing', 'review', 'done']);
   expect(view()).toContain('审阅 &lt;文档&gt;');
   expect(view()).toContain('P0');
   expect(view()).toContain('逾期 12/19');
   expect(view()).toContain('今天完成');
+});
+
+test('review remains open but cannot be started from the backlog or assigned to a quadrant', () => {
+  const { run, element, view } = setup();
+  expect(run("moveBoardTask(taskStore.tasks[0], 'review')")).toBe(false);
+  run("taskStore.tasks[0].status='review';renderTaskView()");
+  expect(run('taskIsOpen(taskStore.tasks[0])')).toBe(true);
+  expect(run("moveTaskQuadrant(taskStore.tasks[0], 'q1')")).toBe(false);
+  expect(run("moveBoardTask(taskStore.tasks[0], 'doing')")).toBe(false);
+  expect(run("moveBoardTask(taskStore.tasks[0], 'ready')")).toBe(false);
+  element('taskSearch').value = '文档';
+  element('taskSearch').input();
+  expect(view()).toContain('WIP 2/2');
+  expect(view()).toMatch(/aria-label="退回修改，[^>]+disabled/);
+  expect(view()).toContain('验收通过');
+  run("taskView='priority';renderTaskView()");
+  expect(view()).not.toContain('审阅');
+});
+
+test('board drops recheck capacity and editability after a drag starts', () => {
+  const { run, view } = setup();
+  expect(view().match(/draggable="true"/g)).toHaveLength(4);
+  run("taskStore.tasks[1].status = 'review'");
+  expect(run("taskBoardDropState(taskStore.tasks[0], 'doing')")).toBe('allowed');
+  expect(run("taskBoardDropState(taskStore.tasks[1], 'review')")).toBe('origin');
+  expect(run("taskBoardDropState(taskStore.tasks[1], 'ready')")).toBe('blocked');
+  run("taskStore.tasks[1].status = 'doing'");
+  expect(run("taskBoardDropState(taskStore.tasks[0], 'doing')")).toBe('full');
+  expect(run("moveBoardTask(taskStore.tasks[0], 'doing')")).toBe(false);
+  run('editorReadOnly = true; renderTaskView()');
+  expect(view()).not.toContain('data-task-drag=');
+  expect(run("moveBoardTask(taskStore.tasks[1], 'review')")).toBe(false);
+  expect(run("taskWipCount()")).toBe(2);
+});
+
+test('normalizes lane orders and rejects stale, duplicate or read-only reorders', () => {
+  const { run } = setup();
+  run(`taskStore = normalizeTaskStore({
+    ...taskStore,
+    boardOrder: {
+      doing: {ids:['c', 'missing', 'a', 'c', 'b'], updatedAt:'2026-12-20T11:00:00Z'},
+      review: {ids:['c']},
+      ready: {ids:'a'},
+    },
+  })`);
+  expect(run('taskStore.boardOrder')).toEqual({
+    doing: { ids: ['c', 'b'], updatedAt: '2026-12-20T11:00:00Z' },
+  });
+  expect(run("saveTaskLaneOrder('doing', ['a', 'c'])")).toBe(false);
+  expect(run("saveTaskLaneOrder('doing', ['c', 'c'])")).toBe(false);
+  expect(run("editorReadOnly=true;saveTaskLaneOrder('doing', ['b', 'c'])")).toBe(false);
+  expect(run("taskLaneEntries(taskStore.tasks,'doing',todayStr()).map(task=>task.id)")).toEqual(['c','b']);
 });
 
 test('search leaves occupied slots counted and the underlying tasks intact', () => {

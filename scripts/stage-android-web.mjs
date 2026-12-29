@@ -34,7 +34,9 @@ await cp(path.join(root, 'android/EXCALIDRAW-LICENSE'), path.join(destination, '
 
 const phoneLogo = '<img class="phone-logo" src="./src/assets/symbol-light.svg" alt="Gravilog" draggable="false">';
 const header = `<header class="phone-header">
-  <div class="phone-heading">${phoneLogo}<span class="phone-save" id="phoneSave" role="status">打开中</span></div>
+  <div class="phone-heading">
+    <span class="phone-mark">${phoneLogo}<span class="phone-sync-lines" aria-hidden="true"><i></i><i></i><i></i><i></i></span></span>
+    <span class="phone-save" id="phoneSave" role="status">打开中</span></div>
   <button type="button" id="phoneReadingMode" aria-controls="doc" aria-label="仅阅览" aria-pressed="false">
     <svg aria-hidden="true" viewBox="0 0 24 24">
       <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1Z"/>
@@ -48,7 +50,7 @@ const header = `<header class="phone-header">
 </dialog>`;
 html = html
   .replace('</head>', '<link rel="stylesheet" href="./mobile.css"><script src="./device.js"></script></head>')
-  .replace('<body>', '<body class="android-app">\n' + header)
+  .replace('<body>', '<body class="android-app phone-starting">\n' + header)
   .replace('打开日记</h1>', '打开本机日记</h1>')
   .replace('选择日记所在的文件夹，或用空文件夹新建日记。<br>正文保存在 diary.json，画布保存在 resources/。',
     '可以重新连接 OneDrive、选择已下载的手机目录，或导出当前日记备份。')

@@ -28,6 +28,11 @@ final class OneDriveBridge {
     private String lastToken;
     private String driveId;
     private JSONObject candidate;
+    // Reuse the metadata from a poll only for the immediately following diary
+    // read. The post-download version check still guards against concurrent edits.
+    private JSONObject checkedDiary;
+    private String checkedFolder;
+    private long checkedAt;
     private static final int READ_CHUNK = 384 * 1024;
     private String transferId;
     private byte[] transferBytes;
@@ -88,6 +93,7 @@ final class OneDriveBridge {
     void close() { worker.shutdown(); }
 
     private JSONObject run(String operation, JSONObject args) throws Exception {
+        if (!"read".equals(operation)) checkedDiary = null;
         switch (operation) {
             case "restore":
                 return savedFolder();
@@ -153,13 +159,20 @@ final class OneDriveBridge {
         String folder = selected.getString("folder");
         if ("revision".equals(operation)) {
             JSONObject file = graph.diary(folder);
+            checkedDiary = file;
+            checkedFolder = id;
+            checkedAt = android.os.SystemClock.elapsedRealtime();
             return new JSONObject().put("revision", file == null ? "" : OneDriveGraph.revision(file));
         }
         String path = args.getString("path");
         boolean diary = "diary.json".equals(path);
         if (!diary && !path.matches(RESOURCE)) throw new OneDriveHttp.Problem("OneDrive 文件路径无效。");
         if ("read".equals(operation)) {
-            JSONObject file = graph.read(folder, path);
+            JSONObject recent = checkedDiary;
+            checkedDiary = null;
+            JSONObject file = diary && recent != null && id.equals(checkedFolder)
+                    && android.os.SystemClock.elapsedRealtime() - checkedAt < 3000
+                    ? recent : graph.read(folder, path);
             if (file == null) return new JSONObject().put("data", JSONObject.NULL).put("revision", "");
             byte[] data = graph.download(file);
             String revision = diary ? OneDriveGraph.revision(file) : "";
@@ -194,6 +207,7 @@ final class OneDriveBridge {
         String token = auth.token();
         OneDriveGraph graph = new OneDriveGraph(OneDriveHttp::send, token);
         if (!token.equals(lastToken)) {
+            checkedDiary = null;
             driveId = graph.driveId();
             lastToken = token;
         }
@@ -221,6 +235,10 @@ final class OneDriveBridge {
     }
 
     private static String error(Exception error) {
+        if (error instanceof java.net.SocketTimeoutException || error instanceof java.net.SocketException
+                || error instanceof java.net.UnknownHostException || error instanceof java.io.EOFException) {
+            return "{\"retryable\":true,\"error\":\"连接 OneDrive 超时或中断，请检查网络。\"}";
+        }
         String message = error instanceof OneDriveHttp.Problem ? error.getMessage() : "无法完成 OneDrive 操作。请检查网络后重试。";
         return "{\"error\":" + JSONObject.quote(message) + "}";
     }

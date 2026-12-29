@@ -402,3 +402,269 @@ test('OneDrive applies incoming desktop profile and preserves independent offlin
   await expect(page.locator('#phoneSave')).toContainText('已同步');
   expect(await page.evaluate(() => localFile('cloud').profile)).toMatchObject({ username:'手机',avatarAt:13 });
 });
+
+test('the first Android paint and a slow restore never show directory controls', async ({ page }) => {
+  await page.evaluate(() => sessionStorage.removeItem('base.json'));
+  await page.addInitScript(() => { window.holdRead = true; });
+  let startBoot;
+  const waitForBoot = new Promise(resolve => { startBoot = resolve; });
+  await page.route('**/src/core/boot.js*', async route => {
+    await waitForBoot;
+    await route.fallback();
+  });
+  await page.reload({ waitUntil: 'commit' });
+  const startup = page.locator('#journalOpening');
+  const gate = page.locator('#mountGate');
+  try {
+    // Pause the parser at the boot script to expose the pre-JavaScript UI.
+    await page.locator('#mountPrimary').waitFor({ state: 'attached' });
+    await expect(startup).toHaveCount(0);
+    await expect(gate).toBeHidden();
+    await expect(page.locator('.phone-header')).toBeHidden();
+  } finally {
+    startBoot();
+  }
+  await page.waitForFunction(() => !!window.resumeRead);
+  await expect(startup).toBeVisible();
+  await expect(gate).toBeHidden();
+  await page.evaluate(() => window.resumeRead());
+  await expect(page.locator('#doc')).toBeVisible();
+  await expect(page.locator('#doc')).toHaveText('甲乙');
+  await expect(gate).toBeHidden();
+  await expect(startup).toBeHidden();
+});
+
+test('failed Android restore reveals the directory recovery actions', async ({ page }) => {
+  await page.evaluate(() => {
+    sessionStorage.removeItem('base.json');
+    sessionStorage.offline = '1';
+  });
+  await page.reload();
+  await expect(page.locator('#journalOpening')).toHaveCount(0);
+  await expect(page.locator('#mountMsg')).toContainText('网络不可用');
+  await expect(page.locator('#phoneRelinkFolder')).toBeVisible();
+  await expect(page.locator('#phoneRelinkOneDrive')).toBeVisible();
+  await expect(page.locator('#doc')).toHaveAttribute('contenteditable', 'false');
+});
+
+test('a delayed resume refresh keeps the diary in view without a directory prompt', async ({ page }) => {
+  await expect(page.locator('#journalOpening')).toHaveCount(0);
+  await page.evaluate(() => {
+    remote('<p>更新后</p>', '2');
+    const read = desktopDiarySync.readDraft.bind(desktopDiarySync);
+    desktopDiarySync.readDraft = async id => {
+      await new Promise(resolve => { window.continueRefresh = resolve; });
+      return read(id);
+    };
+    window.refreshDone = gravilogCheckFolder(false);
+  });
+  await page.waitForFunction(() => !!window.continueRefresh);
+  await expect(page.locator('#mountGate')).toBeHidden();
+  await expect(page.locator('#doc')).toBeVisible();
+  await expect(page.locator('#doc')).toHaveText('甲乙');
+  await page.evaluate(() => { window.continueRefresh(); return window.refreshDone; });
+  await expect(page.locator('#doc')).toHaveText('更新后');
+  await expect(page.locator('#doc')).toHaveAttribute('contenteditable', 'true');
+});
+
+async function syncFromSettings(page) {
+  await page.getByRole('button', { name: '个人菜单' }).tap();
+  await page.getByRole('navigation', { name: '个人菜单' }).getByRole('button', { name: '设置' }).tap();
+  await page.getByRole('button', { name: '立即同步' }).tap();
+}
+
+async function holdRevision(page) {
+  await page.evaluate(() => {
+    const revision = desktopDiarySync.revision.bind(desktopDiarySync);
+    window.checks = 0;
+    desktopDiarySync.revision = async id => {
+      checks++;
+      await new Promise(resolve => { window.resumeRevision = resolve; });
+      return revision(id);
+    };
+  });
+}
+
+test('manual sync shows continuous progress through revision, download and apply without a restart', async ({ page }) => {
+  await expect(page.locator('#journalOpening')).toHaveCount(0);
+  const status = page.locator('#phoneSave');
+  const indicator = page.locator('.phone-heading[data-syncing]');
+  await holdRevision(page);
+  await page.evaluate(() => {
+    remote('<p>另一台设备的更新</p>', '2');
+    window.holdRead = true;
+    const draft = desktopDiarySync.readDraft.bind(desktopDiarySync);
+    desktopDiarySync.readDraft = async id => {
+      await new Promise(resolve => { window.applyUpdate = resolve; });
+      return draft(id);
+    };
+  });
+  await syncFromSettings(page);
+  await expect(status).toHaveText('检查中');
+  await expect(indicator).toBeVisible();
+  await page.evaluate(() => {
+    window.lines = document.getAnimations().filter(a => a.animationName === 'phone-sync-line');
+    gravilogCheckFolder(true);
+    resumeRevision();
+  });
+  await expect(status).toHaveText('下载中');
+  expect(await page.evaluate(() => checks)).toBe(1);
+  await page.waitForFunction(() => !!window.resumeRead);
+  expect(await page.evaluate(() => window.lines.length)).toBe(4);
+  await page.waitForFunction(() => window.lines.every(a => a.currentTime > 2450));
+  expect(await page.evaluate(() => window.lines.every(a => a.playState === 'running'))).toBe(true);
+  await page.evaluate(() => resumeRead());
+  await expect(status).toHaveText('更新中');
+  await page.waitForFunction(() => !!window.applyUpdate);
+  expect(await page.evaluate(() => window.lines.every(a => document.getAnimations().includes(a)))).toBe(true);
+  await page.evaluate(() => applyUpdate());
+  await expect(status).toHaveText('日记已更新');
+  await expect(indicator).toHaveCount(0);
+  expect(await page.evaluate(() => document.getAnimations().some(a => a.animationName === 'phone-sync-line'))).toBe(false);
+  await expect(page.locator('#doc')).toHaveText('另一台设备的更新');
+  await expect(status).toHaveText('已同步');
+});
+
+test('a pull at the top starts one sync, regular scrolling and short or cancelled pulls do not', async ({ page }) => {
+  await expect(page.locator('#journalOpening')).toHaveCount(0);
+  const status = page.locator('#phoneSave');
+  const doc = page.locator('#doc');
+  await holdRevision(page);
+  await doc.evaluate(el => { el.innerHTML = '<p>第一段</p>'.repeat(120); el.scrollTop = 240; });
+  const touch = await page.context().newCDPSession(page);
+  const box = await doc.boundingBox();
+  const send = (type, dy = 0, dx = 0) => touch.send('Input.dispatchTouchEvent', {
+    type, touchPoints: ['touchStart', 'touchMove'].includes(type) ? [{ x: box.x + 120 + dx, y: box.y + 120 + dy }] : [],
+  });
+  await send('touchStart');
+  await send('touchMove', 95);
+  await send('touchEnd');
+  await doc.evaluate(el => { el.scrollTop = 0; });
+  await send('touchStart');
+  await send('touchMove', 32);
+  await send('touchEnd');
+  await send('touchStart');
+  await send('touchMove', 80, 145);
+  await send('touchEnd');
+  await send('touchStart');
+  await send('touchMove', 100);
+  await expect(status).toHaveText('松开同步');
+  await send('touchCancel');
+  await expect(status).toHaveText('已同步');
+  expect(await page.evaluate(() => checks)).toBe(0);
+  await send('touchStart');
+  await send('touchMove', 25);
+  await expect(status).toHaveText('下拉同步');
+  await send('touchMove', 100);
+  await expect(status).toHaveText('松开同步');
+  await send('touchEnd');
+  await expect(status).toHaveText('检查中');
+  await expect(page.locator('.phone-heading[data-syncing]')).toBeVisible();
+  expect(await page.evaluate(() => checks)).toBe(1);
+  await page.evaluate(() => resumeRevision());
+  await expect(status).toHaveText('已是最新');
+  await expect(page.locator('.phone-heading[data-syncing]')).toHaveCount(0);
+});
+
+test('manual retry uploads pending edits and stops animation on both failure and success', async ({ page }) => {
+  await expect(page.locator('#journalOpening')).toHaveCount(0);
+  const status = page.locator('#phoneSave');
+  const indicator = page.locator('.phone-heading[data-syncing]');
+  await page.evaluate(async () => {
+    sessionStorage.offline = '1';
+    await edit('<p>手机离线写作</p>');
+  });
+  await syncFromSettings(page);
+  await expect(status).toContainText('待同步');
+  await expect(indicator).toHaveCount(0);
+  await page.evaluate(() => {
+    sessionStorage.removeItem('offline');
+    window.holdWrite = true;
+  });
+  await syncFromSettings(page);
+  await expect(status).toHaveText('同步中');
+  await expect(indicator).toBeVisible();
+  await page.waitForFunction(() => !!window.resumeWrite);
+  await page.evaluate(() => resumeWrite());
+  await expect(status).toHaveText('同步完成');
+  await expect(indicator).toHaveCount(0);
+  expect(await page.evaluate(() => writes)).toEqual(['<p>手机离线写作</p>']);
+});
+
+test('a short OneDrive outage keeps progress active and recovers without a second tap', async ({ page }) => {
+  await page.evaluate(() => {
+    const send = GravilogOneDrive.request;
+    window.revisions = 0;
+    GravilogOneDrive.request = (tag, op, json) => {
+      if (op === 'revision' && ++revisions <= 2) {
+        gravilogOneDriveResult(tag, JSON.stringify({ error: '连接中断', retryable: true }));
+      } else send(tag, op, json);
+    };
+    remote('<p>重试成功</p>', '2');
+    gravilogCheckFolder();
+  });
+  const indicator = page.locator('.phone-heading[data-syncing]');
+  await expect.poll(() => page.evaluate(() => revisions)).toBe(2);
+  await expect(indicator).toBeVisible();
+  await expect(page.locator('#phoneSave')).toHaveText('检查中');
+  await expect(page.locator('#doc')).toContainText('重试成功');
+  await expect(indicator).toHaveCount(0);
+  expect(await page.evaluate(() => revisions)).toBe(3);
+});
+
+test('an authorization failure is shown immediately without repeating the request', async ({ page }) => {
+  const attempts = await page.evaluate(async () => {
+    let total = 0;
+    GravilogOneDrive.request = tag => {
+      total++;
+      gravilogOneDriveResult(tag, JSON.stringify({ error: '请重新连接 OneDrive' }));
+    };
+    await gravilogCheckFolder();
+    return total;
+  });
+  expect(attempts).toBe(1);
+  await expect(page.locator('#phoneSave')).toHaveAccessibleName(/本机副本.*请重新连接 OneDrive/);
+});
+
+test('rechecks after returning before a late remote upload has landed', async ({ page }) => {
+  await page.evaluate(async () => {
+    await gravilogCheckFolder();
+    remote('<p>刚上传的内容</p>', '2');
+  });
+  await expect(page.locator('#doc')).toContainText('刚上传的内容', { timeout: 4500 });
+});
+
+test('only matching canvas pairs from the same OneDrive base avoid repeat downloads', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const data = 'data:image/png;base64,AQID';
+    const scene = { elements: [] };
+    const doc = Array.from({ length: 12 }, (_, i) =>
+      '<img data-canvas-id="c' + i + '" data-canvas-scene="' + schemaEncodeCanvasScene(scene) + '" src="' + data + '">'
+    ).join('');
+    await oneDriveSync.accept(directoryHandle, { doc });
+    const remote = snapshotToV2({ doc });
+    for (const [id, asset] of Object.entries(remote.assets)) {
+      const folder = await directoryHandle.canvasResourceFolder(id, asset);
+      asset.preview = 'resources/' + folder + '/preview.png';
+      asset.scene = 'resources/' + folder + '/scene.excalidraw.json';
+      delete asset.data;
+    }
+    const reads = [];
+    desktopDiarySync.read = async (id, path) => {
+      reads.push(path);
+      return { data: path.endsWith('.png') ? new Uint8Array([1,2,3]) : new TextEncoder().encode('{"elements":[]}') };
+    };
+    const run = async handle => {
+      reads.length = 0;
+      const hydrated = await hydrateDirectorySnapshotAssets(remote, handle, true);
+      if (!Object.values(hydrated.assets).every(a => a.data === data && a.scene.elements.length === 0)) throw Error('missing canvas');
+      return reads.length;
+    };
+    const cold = await run(nativeSyncDirectory({ id: 'onedrive-other' }));
+    const warm = await run(directoryHandle);
+    remote.assets.c0.scene = 'resources/changed/scene.excalidraw.json';
+    const changed = await run(directoryHandle);
+    return { cold, warm, changed };
+  });
+  expect(result).toEqual({ cold: 24, warm: 0, changed: 2 });
+});
