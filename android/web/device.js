@@ -19,7 +19,10 @@ window.gravilogAppearance = {
   };
   function check(json) {
     const result = JSON.parse(json);
-    if (result?.error) throw Object.assign(new Error(result.error), { retryable: result.retryable === true });
+    if (result?.error) throw Object.assign(new Error(result.error), {
+      retryable: result.retryable === true,
+      retryAfterMs: Number(result.retryAfterMs) || 0,
+    });
     return result;
   }
   function oneDrive(operation, args = {}) {
@@ -34,11 +37,12 @@ window.gravilogAppearance = {
   async function readCloud(operation, args) {
     const start = performance.now();
     for (let attempt = 0; ; attempt++) {
-      try { return await oneDrive(operation, args); }
+      try { return await oneDrive(operation, attempt ? { ...args, retry: true } : args); }
       catch (error) {
-        if (!error.retryable || attempt >= 2 || performance.now() - start >= 16000 ||
+        const delay = Math.max(attempt ? 600 : 200, error.retryAfterMs || 0);
+        if (!error.retryable || attempt >= 2 || delay > 2000 || performance.now() - start + delay >= 12000 ||
             document.hidden || !navigator.onLine) throw error;
-        await new Promise(resolve => setTimeout(resolve, attempt ? 1000 : 300));
+        await new Promise(resolve => setTimeout(resolve, delay));
         if (document.hidden || !navigator.onLine) throw error;
       }
     }
@@ -53,6 +57,7 @@ window.gravilogAppearance = {
     catch (error) { action.reject(error); }
   };
   function encode(data) {
+    if (data.toBase64) return data.toBase64();
     const chunks = [];
     for (let i = 0; i < data.length; i += 8192) chunks.push(String.fromCharCode(...data.subarray(i, i + 8192)));
     return btoa(chunks.join(''));
@@ -67,6 +72,21 @@ window.gravilogAppearance = {
   }
 
   window.desktopDiarySync = {
+    partCache: files.cachedPart && files.cachePart && files.retainParts ? {
+      stamps(id) {
+        return id.startsWith('folder-') ? JSON.parse(files.folderPartStamps(id)) : null;
+      },
+      read([id, journal, hash], stamp = '') {
+        const value = files.cachedPart(id + ':' + journal, hash, stamp);
+        return value ? decode(value) : null;
+      },
+      put([id, journal, hash], data, stamp = '') {
+        return files.cachePart(id + ':' + journal, hash, encode(data), stamp);
+      },
+      retain(id, root) {
+        files.retainParts(id, root?.journal || '', JSON.stringify(root?.parts.map(ref => ref.hash) || []));
+      },
+    } : null,
     async restore() {
       const connected = await oneDrive('restore');
       if (connected) return connected;
@@ -95,8 +115,12 @@ window.gravilogAppearance = {
       if (error) throw new Error(error);
       await oneDrive('suspend');
     },
-    async revision(id) {
-      const result = isCloud(id) ? await readCloud('revision', { id }) : check(files.readRevision(id));
+    readCloudParts: cloud?.supportsPartBatch?.() ? async (id, refs) => {
+      const { parts } = await readCloud('parts', { id, refs: refs.map(({hash, size}) => ({hash, size})) });
+      return parts.map(part => part.error ? part : {data:decode(part.data)});
+    } : null,
+    async revision(id, revision) {
+      const result = isCloud(id) ? await readCloud('revision', { id, revision }) : check(files.readRevision(id));
       return result.revision;
     },
     async read(id, path) {

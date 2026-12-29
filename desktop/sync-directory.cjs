@@ -71,9 +71,10 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
     return link.root;
   }
 
+  const partPath = /^parts\/([a-f0-9]{64})\.json$/;
   async function filePath(root, relative, create) {
     if (relative === 'diary.json') return path.join(root, relative);
-    if (typeof relative !== 'string' || !/^resources\/[\w-]+\/(preview\.png|scene\.excalidraw\.json)$/.test(relative)) {
+    if (typeof relative !== 'string' || !partPath.test(relative) && !/^resources\/[\w-]+\/(preview\.png|scene\.excalidraw\.json)$/.test(relative)) {
       throw new Error('Invalid diary resource path');
     }
     const parts = relative.split('/');
@@ -152,9 +153,28 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
     const { dev, ino } = await fs.stat(root);
     const sameDirectory = linked?.root === root;
     const data = await readRegular(path.join(root, 'diary.json'));
+    if (!data?.length && (await fs.readdir(root)).some(name => name.toLowerCase() === 'parts')) {
+      throw new Error('Journal index is still syncing');
+    }
     candidate = { root, dev, ino, id: randomUUID() };
     return { ...describe(candidate), existing: windows ? !!data?.length : sameDirectory || data !== null };
   });
+
+  handle('journal-copy', async (_event, id, expected) => {
+    const source = await activeRoot(id);
+    if (!expected || revision(await readRegular(path.join(source, 'diary.json'))) !== expected) {
+      throw new Error('Source diary has changed');
+    }
+    // Exclusive creation leaves an earlier copy, even an interrupted one, untouched.
+    const root = path.join(source, 'Gravilog 2-' + randomUUID().slice(0, 8));
+    await fs.mkdir(root, { mode: 0o700 });
+    const { dev, ino } = await fs.lstat(root);
+    candidate = { root, dev, ino, id: randomUUID() };
+    return describe(candidate);
+  });
+
+  handle('revision', async (_event, id) =>
+    revision(await readRegular(path.join(await activeRoot(id), 'diary.json'))));
 
   handle('remember', async (_event, id) => {
     await activeRoot(id);
@@ -167,8 +187,7 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
   });
 
   handle('recovery', async (_event, id, snapshot) => {
-    const { root, dev, ino } = selectedLink(id);
-    const key = revision(JSON.stringify([root, dev, ino]));
+    const key = scopeKey(id);
     const file = path.join(profile, `sync-draft-${key}.json`);
     if (snapshot === null) return fs.rm(file, { force: true });
     if (snapshot !== undefined) {
@@ -181,14 +200,35 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
 
   handle('read', async (_event, id, relative) => {
     const root = await activeRoot(id);
-    const data = await readRegular(await filePath(root, relative, false));
+    const file = await filePath(root, relative, false);
+    const data = await readRegular(file);
+    if (data === null && partPath.test(relative)) {
+      // Displaced desktop receipts can name a retired part. Recover its
+      // value for conflict review without republishing a superseded index.
+      const hash = partPath.exec(relative)[1];
+      const archived = await require('./journal-db.cjs').recover(root, hash, revision, readRegular).catch(() => null);
+      if (archived) return { data: archived };
+    }
+    if (data && partPath.test(relative)) {
+      if (revision(data) !== partPath.exec(relative)[1]) throw new Error('Journal part failed verification');
+      resourceStamps.set(file, await resourceStamp(file));
+    }
     if (windows && relative === 'diary.json' && data?.length === 0) {
       return { data: null, revision: revision(data) };
     }
     return { data, revision: relative === 'diary.json' ? revision(data) : undefined };
   });
 
-  // Only reuse resources verified by a previous write in this session.
+  // Bound filesystem concurrency, preserving the caller's order.
+  async function mapResources(items, operation) {
+    const result = [];
+    for (let i = 0; i < items.length; i += 8) {
+      result.push(...await Promise.all(items.slice(i, i + 8).map(operation)));
+    }
+    return result;
+  }
+
+  // Only reuse resources verified previously in this session.
   // Recheck file identity and timestamps so removed or changed files are repaired.
   const resourceStamps = new Map();
   async function resourceStamp(file) {
@@ -198,25 +238,187 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
   }
   handle('resources', async (_event, id, paths) => {
     const root = await activeRoot(id);
-    const unchanged = [];
     const active = new Set(paths.map(relative => path.join(root, relative)));
     for (const key of resourceStamps.keys()) {
       if (!active.has(key)) resourceStamps.delete(key);
     }
-    for (const relative of paths) {
+    const unchanged = await mapResources(paths, async relative => {
       const key = path.join(root, relative);
-      if (!resourceStamps.has(key)) continue;
+      if (!resourceStamps.has(key)) return;
       try {
         const file = await filePath(root, relative, false);
-        if (resourceStamps.get(key) === await resourceStamp(file)) unchanged.push(relative);
+        if (resourceStamps.get(key) === await resourceStamp(file)) return relative;
       } catch (error) {
         if (error.code !== 'ENOENT') throw error;
       }
+    });
+    return unchanged.filter(Boolean);
+  });
+
+  // Directory sync can deliver a new index before its parts, or remove an
+  // old part independently. Never publish a root referencing unverified data.
+  async function verifyJournalParts(root, data) {
+    const decoder = require('node:buffer').Buffer;
+    if (!decoder.from(data.subarray(0, 80)).toString().includes('gravilog-journal')) return;
+    const index = JSON.parse(decoder.from(data).toString('utf8'));
+    if (index.format !== 'gravilog-journal') return;
+    if (!Array.isArray(index.parts) || index.parts.length > 16384) throw new Error('Invalid journal');
+    await mapResources(index.parts, async ref => {
+      const relative = 'parts/' + ref.hash + '.json';
+      if (!partPath.test(relative)) throw new Error('Invalid journal part');
+      const file = await filePath(root, relative, false);
+      const stamp = await resourceStamp(file);
+      if (resourceStamps.get(file) === stamp) return;
+      const content = await readRegular(file);
+      if (!content || content.length !== ref.size || revision(content) !== ref.hash || await resourceStamp(file) !== stamp) throw new Error('Damaged journal part');
+      resourceStamps.set(file, stamp);
+    });
+  }
+
+  function scopeKey(id) {
+    const { root, dev, ino } = selectedLink(id);
+    return revision(JSON.stringify([root, dev, ino]));
+  }
+
+  // A cache failure must leave the normal verified file reader available.
+  function journalDatabase() {
+    try { return require('./journal-db.cjs').open(profile); }
+    catch { return null; }
+  }
+
+  async function recoverMissing(root, file, hash) {
+    const bytes = await require('./journal-db.cjs').recover(root, hash, revision, readRegular);
+    if (!bytes) throw new Error('Missing journal part');
+    // Never replace a file that arrived while the archive was being read.
+    const temp = path.join(path.dirname(file), '.gravilog-' + randomUUID() + '.tmp');
+    await fs.writeFile(temp, bytes, { flag: 'wx', mode: 0o600 });
+    try {
+      await fs.link(temp, file);
+    } finally {
+      await fs.rm(temp, { force: true });
     }
-    return unchanged;
+  }
+
+  handle('parts', async (_event, id, refs) => {
+    const root = await activeRoot(id);
+    if (!Array.isArray(refs) || refs.length > 64) throw new Error('Invalid journal request');
+    const scope = scopeKey(id);
+    const db = journalDatabase();
+    let lookup;
+    try {
+      try { lookup = db?.prepare('SELECT bytes FROM cache WHERE scope=? AND hash=? AND stamp=?'); }
+      catch { /* Fall through to files. */ }
+      const rows = [];
+      let total = 0;
+      const result = [];
+      for (const { hash, size } of refs) {
+        const relative = 'parts/' + hash + '.json';
+        if (!partPath.test(relative) || !Number.isSafeInteger(size) || size <= 0 || (total += size) > 67108864)
+          throw new Error('Invalid journal reference');
+        const file = await filePath(root, relative, false);
+        let stamp;
+        try { stamp = await resourceStamp(file); }
+        catch (e) {
+          if (e.code !== 'ENOENT') throw e;
+          // Only rehydrate parts actually referenced by the current disk index.
+          const index = JSON.parse(await readRegular(path.join(root, 'diary.json')));
+          if (!validRoot(index) || !index.parts.some(ref => ref.hash === hash && ref.size === size)) throw e;
+          await recoverMissing(root, file, hash);
+          stamp = await resourceStamp(file);
+        }
+        let data;
+        try { data = lookup?.get(scope, hash, stamp)?.bytes; } catch { /* cache miss */ }
+        if (!data || data.length !== size || revision(data) !== hash) {
+          data = await readRegular(file);
+          if (!data || data.length !== size || revision(data) !== hash || await resourceStamp(file) !== stamp)
+            throw new Error('Journal part failed verification');
+          rows.push([hash, stamp, data]);
+        }
+        result.push(data);
+        resourceStamps.set(file, stamp);
+      }
+      try { if (db) require('./journal-db.cjs').store(db, scope, rows); } catch { /* optional cache */ }
+      return result;
+    } finally {
+      db?.close();
+    }
+  });
+
+  function validRoot(index) {
+    if (index?.format !== 'gravilog-journal' || index.version !== 3 || !/^[a-f0-9]{32}$/.test(index.journal) ||
+        !Array.isArray(index.parents) || index.parents.length > 32 || !Array.isArray(index.parts) ||
+        index.parts.length < 3 || index.parts.length > 16384) return false;
+    const { checksum, ...plain } = index;
+    let size = 0;
+    return revision(JSON.stringify(plain)) === checksum && index.parents.every(hash => /^[a-f0-9]{64}$/.test(hash)) &&
+      index.parts.every(ref => /^[a-f0-9]{64}$/.test(ref.hash) && Number.isSafeInteger(ref.size) &&
+        ref.size > 0 && (size += ref.size) <= 67108864);
+  }
+
+  let maintenance;
+  async function maintain(id, expected) {
+    const root = await activeRoot(id);
+    const scope = scopeKey(id);
+    const source = path.join(root, 'diary.json');
+    const draft = path.join(profile, 'sync-draft-' + scope + '.json');
+    const data = await readRegular(source);
+    if (!data || linked?.id !== id || revision(data) !== expected) return;
+    const index = JSON.parse(data);
+    if (!validRoot(index)) return;
+    const db = journalDatabase();
+    if (!db) return;
+    try {
+      const journal = require('./journal-db.cjs');
+      const hashes = journal.observe(db, scope, index);
+      if (!hashes.length) return;
+      const safe = async () => {
+        if (linked?.id !== id || await activeRoot(id) !== root || await readRegular(draft) !== null) return false;
+        const names = await fs.readdir(root);
+        if (names.some(name => name !== 'diary.json' && /\.json$/i.test(name))) return false;
+        return revision(await readRegular(source)) === expected;
+      };
+      if (!await safe()) return;
+      await verifyJournalParts(root, data);
+      const live = new Set(index.parts.map(ref => ref.hash));
+      const rows = [];
+      let total = 0;
+      const forget = db.prepare('DELETE FROM inventory WHERE scope=? AND hash=? AND retired IS NOT NULL');
+      for (const hash of hashes) {
+        if (live.has(hash) || !/^[a-f0-9]{64}$/.test(hash)) continue;
+        const relative = 'parts/' + hash + '.json';
+        const file = await filePath(root, relative, false);
+        const stat = await fs.lstat(file).catch(error => { if (error.code !== 'ENOENT') throw error; });
+        if (!stat) { forget.run(scope, hash); continue; }
+        if (!stat.isFile() || stat.nlink !== 1 || stat.mtimeMs > Date.now() - journal.grace || stat.size > 4194304) continue;
+        if (total + stat.size > 4194304) break;
+        const stamp = await resourceStamp(file);
+        const content = await readRegular(file);
+        if (revision(content) !== hash) continue;
+        total += stat.size;
+        rows.push({ file, relative, stamp, hash, data: content });
+      }
+      if (!rows.length || !await safe()) return;
+      const pack = await journal.pack(root, rows, revision, readRegular);
+      const packStamp = await resourceStamp(pack);
+      for (const { hash, relative, file, stamp } of rows) {
+        if (!await safe() || await resourceStamp(pack) !== packStamp ||
+            await filePath(root, relative, false) !== file || await resourceStamp(file) !== stamp) return;
+        await fs.unlink(file);
+        resourceStamps.delete(file);
+        forget.run(scope, hash);
+      }
+    } finally {
+      db.close();
+    }
+  }
+  handle('maintain', async (_event, id, expected) => {
+    if (maintenance) return;
+    maintenance = maintain(id, expected);
+    try { await maintenance; } finally { maintenance = null; }
   });
 
   handle('write', async (_event, id, relative, data, expected) => {
+    await maintenance?.catch(() => {});
     const root = await activeRoot(id);
     if (!(data instanceof Uint8Array)) throw new Error('Invalid diary data');
     const unchanged = async () => {
@@ -224,8 +426,12 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
       return revision(await readRegular(path.join(root, 'diary.json'))) === expected;
     };
     const file = await filePath(root, relative, true);
+    if (relative === 'diary.json') await verifyJournalParts(root, data);
     if (relative !== 'diary.json') {
       const previous = await readRegular(file);
+      if (partPath.test(relative) && (revision(data) !== partPath.exec(relative)[1] || previous && !previous.equals(data))) {
+        throw new Error('Invalid or damaged immutable journal part');
+      }
       if (previous?.equals(data)) {
         resourceStamps.set(file, await resourceStamp(file));
         return { changed: false };

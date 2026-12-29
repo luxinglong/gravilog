@@ -36,10 +36,41 @@ function commitTexSource(el, source, emptyText = '') {
   el.textContent = emptyText;
 }
 
+// Attach large journals with Chromium's native lazy image loading. Explicit
+// loading preferences are preserved. Generated hints stay out of history.
+const journalImages = new WeakSet();
+let hasLazyImages = false;
+function mountDiaryHTML(html) {
+  hasLazyImages = false;
+  if (!directoryHandle?.journal || !/<img\b/i.test(html) || !('loading' in HTMLImageElement.prototype)) {
+    doc.innerHTML = html;
+    return;
+  }
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  for (const img of template.content.querySelectorAll('img:not([loading])')) {
+    img.loading = 'lazy';
+    journalImages.add(img);
+    hasLazyImages = true;
+  }
+  doc.replaceChildren(template.content);
+}
+
 function editorSnapshotElement(root) {
-  if (!root.matches(TEX_EDITING) && !root.querySelector(TEX_EDITING + ',' + TASK_SOURCE_UI)) return root;
+  let hints;
+  if (hasLazyImages) {
+    const images = root.matches('img') ? [root] : root.querySelectorAll('img[loading="lazy"]');
+    for (let i = 0; i < images.length; i++) {
+      if (journalImages.has(images[i])) (hints ??= []).push(i);
+    }
+  }
+  if (!hints && !root.matches(TEX_EDITING) && !root.querySelector(TEX_EDITING + ',' + TASK_SOURCE_UI)) return root;
   // Keep the live caret while serializing formulas and removing editor controls.
   const copy = root.cloneNode(true);
+  if (hints) {
+    const copies = copy.matches('img') ? [copy] : copy.querySelectorAll('img[loading="lazy"]');
+    for (const i of hints) copies[i].removeAttribute('loading');
+  }
   const drafts = copy.matches(TEX_EDITING) ? [copy] : copy.querySelectorAll(TEX_EDITING);
   for (const el of drafts) commitTexSource(el, texSource(el.textContent), el.dataset.tex ? '' : texDelimiter(el));
   copy.querySelectorAll(TASK_SOURCE_UI).forEach(element => element.remove());

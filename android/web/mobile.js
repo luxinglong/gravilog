@@ -19,7 +19,14 @@
   const connectButton = document.getElementById('phoneLinkOneDrive');
   const disconnectButton = document.getElementById('phoneDisconnectOneDrive');
   const syncActions = document.getElementById('profileAndroidSync');
+  const browsePages = document.createElement('button');
+  browsePages.type = 'button';
+  browsePages.className = 'profile-storage-actions';
+  browsePages.textContent = '按需浏览云端日记';
+  browsePages.id = 'phoneBrowsePages';
+  browsePages.hidden = true;
   syncActions.hidden = false;
+  syncActions.after(browsePages);
   const syncDetail = document.createElement('p');
   syncDetail.setAttribute('role', 'status');
   syncActions.after(syncDetail);
@@ -94,7 +101,7 @@
       closeProfileMenu();
       if (taskCenter.open) closeTaskCenter();
       for (const dialog of document.querySelectorAll('dialog[open]')) {
-        if (dialog === search || dialog === updateDialog || dialog.id === 'journalOpening' || dialog.id === 'oneDrivePicker') continue;
+        if (dialog === search || dialog === updateDialog || dialog.id === 'journalOpening' || dialog.id === 'oneDrivePicker' || dialog.id === 'cloudPages') continue;
         if (!dialog.hasAttribute('data-installing')) dialog.close();
       }
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -122,6 +129,7 @@
   function updateStatus() {
     reloadButton.hidden = !linked();
     disconnectButton.hidden = !cloudLinked();
+    browsePages.hidden = !cloudLinked() || !directoryHandle?.journal || !syncReady;
     connectButton.textContent = cloudLinked() ? '重新连接 OneDrive' : '连接 OneDrive';
     reloadButton.textContent = cloudLinked() ? '立即同步' : '读取目录更新';
     const cloud = cloudLinked();
@@ -165,7 +173,7 @@
   function openSelection(selection) {
     return withJournalOpening(async () => {
       const candidate = nativeSyncDirectory(selection);
-      const snapshot = await readSnapshotFromDirectoryHandle(candidate, { requireDiary: true });
+      const snapshot = await readSnapshotFromDirectoryHandle(candidate, { requireDiary: true, opening: true });
       if (hasPendingSync() || fileWritePending || composing || mountConflict) {
         alert('检测到新的本机修改，请保存后再连接。');
         return;
@@ -247,7 +255,7 @@
         await openSelection(selection);
       }
     } catch (error) {
-      alert(error.message);
+      if (error.name !== 'AbortError') alert(error.message);
     } finally {
       folderBusy = false;
       updateStatus();
@@ -271,7 +279,7 @@
       await oneDriveSync.forgetBase(id).catch(error => console.warn('无法清除离线副本', error));
       await mountNativeLocation(await desktopDirectoryAPI.restore());
     } catch (error) {
-      alert(error.message);
+      if (error.name !== 'AbortError') alert(error.message);
     } finally {
       folderBusy = false;
       updateStatus();
@@ -329,12 +337,16 @@
   }
 
   let pollTimer;
-  let pollDelay = 20000;
+  const idlePoll = 12000;
+  let pollDelay = idlePoll;
+  let failedChecks = 0;
+  let routeVersion = 0;
+  let cooldownUntil = 0;
   function schedulePoll(delay) {
     clearTimeout(pollTimer);
     if (document.hidden) return;
     pollTimer = setTimeout(() => {
-      pollDelay = Math.min(delay * 2, 20000);
+      pollDelay = cloudLinked() ? Math.min(delay * 2, idlePoll) : 20000;
       if (!window.gravilogCheckFolder(false, true)) schedulePoll(pollDelay);
     }, delay);
   }
@@ -342,19 +354,32 @@
   window.gravilogCheckFolder = (manual = false, periodic = false) => {
     if (settings.hasAttribute('data-installing') || updateDialog.hasAttribute('data-installing')) return;
     if (checkInFlight) return checkInFlight;
+    if (cloudLinked() && performance.now() < cooldownUntil) {
+      schedulePoll(Math.ceil(cooldownUntil - performance.now()));
+      return Promise.resolve();
+    }
     if (folderBusy || !linked() || document.hidden || mountConflict || composing || (!syncReady && committingSelection) ||
         (!manual && !clean())) return;
     folderBusy = true;
     clearTimeout(pollTimer);
+    const startedOn = routeVersion;
     checkInFlight = checkFolder(manual).then(result => {
       // A second device may still be uploading when this one comes into focus.
       // Check again promptly, then back off to the normal idle cadence.
-      if (cloudLinked() && !periodic) pollDelay = manual ? 4000 : 2000;
+      if (cloudLinked() && (!periodic || failedChecks)) pollDelay = manual ? 2500 : 1000;
+      failedChecks = 0;
       return result;
     }).catch(error => {
-      pollDelay = 20000;
-      if (cloudLinked()) oneDriveSync.failed(error);
-      else folderError = error.message || '暂时无法读取目录更新，请检查手机同步目录。';
+      if (cloudLinked()) {
+        // After the short read retries, recover promptly from a longer drop.
+        // Back off on persistent failures and always respect server throttling.
+        const transient = error.retryable && navigator.onLine;
+        const delay = transient ? Math.min(30000, 1000 * 2 ** Math.min(5, failedChecks++)) : 20000;
+        const changedRoute = transient && startedOn !== routeVersion;
+        pollDelay = Math.max(error.retryAfterMs || 0, changedRoute ? 100 : delay);
+        if (error.retryAfterMs) cooldownUntil = performance.now() + error.retryAfterMs;
+        oneDriveSync.failed(error);
+      } else folderError = error.message || '暂时无法读取目录更新，请检查手机同步目录。';
     }).finally(() => {
       schedulePoll(cloudLinked() ? pollDelay : 20000);
       checkInFlight = null;
@@ -418,15 +443,35 @@
     connectOneDrive();
   });
   document.getElementById('phoneRelinkOneDrive').addEventListener('click', connectOneDrive);
+  browsePages.addEventListener('click', async () => {
+    if (folderBusy || !cloudLinked() || !syncReady || mountConflict) return;
+    const candidate = nativeSyncDirectory(directoryHandle);
+    folderBusy = true;
+    settings.close();
+    try {
+      setSyncPhase('读取中', '正在读取云端日记索引');
+      const file = await candidate.getFileHandle('diary.json');
+      const root = JSON.parse(await (await file.getFile()).text());
+      const source = await journalStore.reader(candidate, root);
+      await openJournalPages(source);
+    } catch (error) {
+      if (error.name !== 'AbortError') alert(error.message);
+    } finally {
+      folderBusy = false;
+      setSyncPhase();
+    }
+  });
   reloadButton.addEventListener('click', () => {
     settings.close();
     syncNow();
   });
-  window.addEventListener('online', () => {
-    if (!cloudLinked() || !syncReady || composing) return;
+  window.gravilogNetworkChanged = () => {
+    routeVersion++;
+    if (!cloudLinked() || !syncReady || composing || document.hidden || mountConflict) return;
     if (fileRetryTimer && !saveTimer) queueFileWrite();
     else gravilogCheckFolder();
-  });
+  };
+  window.addEventListener('online', window.gravilogNetworkChanged);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) clearTimeout(pollTimer);
     else if (!window.gravilogCheckFolder()) schedulePoll(20000);
@@ -453,6 +498,8 @@
     window.GravilogDevice.exportBackup('diary_' + todayStr() + '.json', JSON.stringify(snapshot, null, 2));
   };
   window.gravilogBack = () => {
+    const pages = document.getElementById('cloudPages');
+    if (pages?.open) { pages.close(); return true; }
     if (updateDialog.open) {
       if (!updateDialog.hasAttribute('data-installing')) updateDialog.close();
       return true;

@@ -19,6 +19,8 @@
   const usernameInput = find('profileUsername');
   const directoryChoose = find('profileDirectoryChoose');
   const directoryMessage = find('profileDirectoryMessage');
+  const migrate = find('journalMigrate');
+  const format = find('journalFormat');
   const calendarRestore = find('profileCalendarRestore');
   const settingsAPI = window.gravilogSettings || window.gravilogWindows;
   let username = defaultName;
@@ -58,6 +60,10 @@
     const location = find('profileDirectoryName');
     location.textContent = directoryHandle?.displayPath || handle?.name || (android ? '手机本地日记' : '未连接目录');
     location.title = location.textContent;
+    migrate.hidden = android || !desktopDirectoryAPI?.createJournalCopy || !directoryHandle?.nativeSync ||
+      !syncReady || !fileWritable || !!directoryHandle.journal;
+    format.hidden = !directoryHandle?.journal;
+    if (!format.hidden) format.textContent = '2.0 分片同步 · 单文件备份请用「导出备份」';
     if (android) {
       directoryChoose.textContent = directoryHandle?.id?.startsWith('folder-') ? '更换手机文件夹…' : '选择手机文件夹…';
     } else {
@@ -234,12 +240,27 @@
     const handle = directoryHandle;
     const version = editVersion;
     const revision = handle?.revision;
-    const clean = () => handle === directoryHandle && revision === handle?.revision && version === editVersion && syncReady &&
+    const clean = () => !migrating && !document.hidden && !saveTimer && !localSaveTimer && !latestFileSnapshot &&
+      handle === directoryHandle && revision === handle?.revision && version === editVersion && syncReady &&
+      !activeTex && !document.querySelector('dialog[open]') &&
       !composingStats && !fileWritePending && !hasPendingSync() && !settings.open && !mountConflict;
     if (refreshing || android || !handle?.nativeSync || !clean()) return;
     refreshing = true;
     try {
       const candidate = nativeSyncDirectory(handle);
+      if (handle.journal) {
+        if (!await handle.hasExternalChange() || !clean()) return;
+        const snapshot = await readSnapshotFromDirectoryHandle(candidate, { requireDiary: true });
+        if (!clean() || candidate.journal?.journal !== handle.journal.journal) return;
+        // Only switch after the complete revision has been received. A partial
+        // cloud update leaves the visible document and its write token untouched.
+        directoryHandle = candidate;
+        if (journalStore.diverged(handle.journal, candidate.journal) && snapshotsDiffer(handle.journalBase, snapshot)) {
+          showMountConflict(handle.journalBase, snapshot);
+          await persistDesktopDraft(handle.journalBase);
+        } else applyJournalUpdate(snapshot, handle.journalBase);
+        return;
+      }
       const file = await candidate.getFileHandle('diary.json');
       if (candidate.revision === handle.revision || !clean()) return;
       const raw = JSON.parse(await (await file.getFile()).text());
@@ -260,7 +281,10 @@
       refreshing = false;
     }
   }
-  if (desktopDirectoryAPI && !android) window.addEventListener('focus', refreshProfile);
+  if (desktopDirectoryAPI && !android) {
+    window.addEventListener('focus', refreshProfile);
+    setInterval(() => { if (directoryHandle?.journal) refreshProfile(); }, 4000);
+  }
 
   function updateProfile(field, value) {
     const stamp = field + 'At';
@@ -338,6 +362,59 @@
       avatarMessage.textContent = '图片无法打开或保存，请换一张重试。';
     } finally {
       avatarChoose.disabled = avatarRemove.disabled = false;
+    }
+  });
+
+  // The old diary stays in place. Only remember the new folder once both
+  // the source revision and a full round trip through the new reader agree.
+  let migrating = false;
+  settings.addEventListener('cancel', event => { if (migrating) event.preventDefault(); });
+  migrate.addEventListener('click', async () => {
+    if (migrating || !directoryHandle?.nativeSync || directoryHandle.journal || !syncReady) return;
+    if (!confirm('请先确认其他设备已完成同步并停止编辑。将在当前目录下创建 Gravilog 2 子目录，核对通过后切换。原日记和附件保持原样。其他设备需使用 2.0 打开新目录。继续吗？')) return;
+    const source = directoryHandle;
+    migrating = true;
+    const controls = [...settings.querySelectorAll('button,input')].filter(control => !control.disabled);
+    controls.forEach(control => { control.disabled = true; });
+    try {
+      flushEditorDraft();
+      await fileWritePromise;
+      await draftTail;
+      const version = editVersion;
+      const unchanged = () => source === directoryHandle && syncReady && !fileWritePending && !mountConflict &&
+        !hasPendingSync() && !unsavedRecovery && !latestFileSnapshot && !composingStats && editVersion === version;
+      if (!unchanged()) throw new Error('请先保存日记或处理冲突。');
+      directoryMessage.textContent = '正在核对原日记和附件…';
+      const original = nativeSyncDirectory(source);
+      const snapshot = await readSnapshotFromDirectoryHandle(original, { requireDiary: true, migrating: true });
+      const local = getLocalSnapshot();
+      // A previous save may have externalized images and re-ordered HTML
+      // attributes. Compare the canonical backup representation as well.
+      if (!unchanged() || source.revision !== original.revision || (snapshotsDiffer(snapshot, local) &&
+          snapshotsDiffer(snapshot, migrateSnapshot(snapshotToV2(local), {sanitizeHTML: normalizeEditorHTML})))) {
+        throw new Error('当前内容和原文件不一致，请重新打开日记后再试。');
+      }
+      const link = await desktopDirectoryAPI.createJournalCopy(source.id, source.revision);
+      directoryMessage.textContent = '正在创建并逐个校验分片…';
+      const target = nativeSyncDirectory(link, null);
+      await journalStore.publish(target, snapshot, { migrate: true });
+      const verified = nativeSyncDirectory(link);
+      const copy = await readSnapshotFromDirectoryHandle(verified, { requireDiary: true, migrating: true });
+      if (!verified.journal || verified.revision !== target.revision || snapshotsDiffer(snapshot, copy) ||
+          await source.hasExternalChange() || !unchanged()) throw new Error('数据有变化，未切换目录。');
+      await desktopDirectoryAPI.remember(link.id);
+      directoryHandle = verified;
+      rememberSyncedSnapshot(copy);
+      directoryMessage.textContent = '已核对并切换。请等待云盘上传完成，再在其他设备连接「' + link.name + '」。原日记已保留。';
+    } catch (error) {
+      console.warn('Journal migration stopped', error);
+      directoryMessage.textContent = '未切换目录，原日记已保留。' +
+        (error.name === 'DiarySyncUnavailable' || error.message.startsWith('当前内容') ? error.message :
+          '请确认没有待同步的修改，检查磁盘空间和同步状态后重试。');
+    } finally {
+      migrating = false;
+      controls.forEach(control => { control.disabled = false; });
+      renderDirectory();
     }
   });
 

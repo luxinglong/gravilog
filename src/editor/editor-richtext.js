@@ -259,12 +259,6 @@ function scheduleCodeHighlight(code,delay=120){
   },delay);
 }
 
-// ===== Render on load =====
-// Deferred KaTeX loads before DOMContentLoaded. Avoid a late full render in
-// the middle of the first keystrokes, and polling forever when offline.
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',renderAllContent,{once:true});
-else renderAllContent();
-
 doc.addEventListener('keydown',event=>{
   if((event.ctrlKey||event.metaKey)&&event.altKey&&!event.shiftKey&&event.code==='KeyF'&&!event.isComposing){
     event.preventDefault();
@@ -282,12 +276,7 @@ function activeEditorBlockRoot(){
   if(!sel||!sel.rangeCount)return null;
   return editorBlockRootFromNode(sel.anchorNode);
 }
-function renderEditorBlock(root){
-  if(!root)return;
-  normalizeEditorTypography(root);
-  syncTodoCheckboxState(root);
-  if(root.matches(".doc-checklist"))refreshChecklist(root);
-  root.querySelectorAll(".doc-checklist").forEach(refreshChecklist);
+function renderDecorations(root){
   const formulas=root.matches(EDITOR_TEX_SELECTOR)?[root]:root.querySelectorAll(EDITOR_TEX_SELECTOR);
   formulas.forEach(el=>{if(!el.matches(TEX_EDITING))renderEditorTex(el)});
   const pres=root.matches&&root.matches('pre')?[root]:Array.from(root.querySelectorAll('pre'));
@@ -296,6 +285,14 @@ function renderEditorBlock(root){
     const code=pre.querySelector(':scope > code:not(.code-highlight-layer)');
     if(code&&!code.classList.contains('hljs'))rehighlightCode(code,false);
   });
+}
+function renderEditorBlock(root,defer=false){
+  if(!root)return;
+  normalizeEditorTypography(root);
+  syncTodoCheckboxState(root);
+  if(root.matches(".doc-checklist"))refreshChecklist(root);
+  root.querySelectorAll(".doc-checklist").forEach(refreshChecklist);
+  if(!defer)renderDecorations(root);
   root.querySelectorAll('span[style*="background-color"]').forEach(s=>{
     if(!s.classList.contains('hl'))s.classList.add('hl');
   });
@@ -314,13 +311,48 @@ function renderActiveEditorBlock(){
   if(getCursorCode())return;
   renderEditorBlock(activeEditorBlockRoot());
 }
+// Keep searchable text and canonical markup available throughout the document.
+// Only build expensive highlight/KaTeX trees close to the viewport. The
+// observer never substitutes a placeholder into an undo or export snapshot.
+let deferredRendering;
 function renderAllContent(){
+  deferredRendering?.disconnect();
+  deferredRendering=null;
   repairListWrappers();
   normalizeEditorTypography(doc);
-  const roots=Array.from(doc.childNodes).filter(node=>node.nodeType===1);
-  if(roots.length)roots.forEach(renderEditorBlock);
-  else renderEditorBlock(doc);
+  if(!doc.firstElementChild)return renderEditorBlock(doc);
+  const longJournal=typeof directoryHandle!=='undefined' && directoryHandle?.journal &&
+    doc.childElementCount>=EDIT_WINDOW_MIN && typeof IntersectionObserver!=='undefined';
+  if(!longJournal){
+    for(const root of Array.from(doc.children))renderEditorBlock(root);
+    return;
+  }
+  const observer=new IntersectionObserver(entries=>{
+    if(observer!==deferredRendering)return;
+    for(const {target,isIntersecting} of entries){
+      if(!isIntersecting)continue;
+      observer.unobserve(target);
+      if(doc.contains(target))renderDecorations(target);
+    }
+  },{root:doc,rootMargin:'1000px 0px'});
+  deferredRendering=observer;
+  // Most days are plain paragraphs. One selector scan avoids running a set of
+  // independent tree walks per paragraph, including on low-end phones.
+  const roots=new Set();
+  for(const match of doc.querySelectorAll('.todo-item,.doc-checklist,pre,span[style*="background-color"],a[href],'+EDITOR_TEX_SELECTOR)){
+    let root=match;
+    while(root.parentNode!==doc)root=root.parentNode;
+    roots.add(root);
+  }
+  for(const root of roots){
+    const lazy=root.matches('pre,'+EDITOR_TEX_SELECTOR)||root.querySelector('pre,'+EDITOR_TEX_SELECTOR);
+    renderEditorBlock(root,!!lazy);
+    if(lazy)observer.observe(root);
+  }
 }
+// Deferred KaTeX loads before DOMContentLoaded.
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',renderAllContent,{once:true});
+else renderAllContent();
 function foldBlockFromNode(node){
   return node?.parentNode===doc&&node.nodeType===Node.TEXT_NODE?node:editorBlockRootFromNode(node);
 }

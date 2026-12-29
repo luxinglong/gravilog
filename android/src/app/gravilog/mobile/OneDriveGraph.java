@@ -16,6 +16,7 @@ final class OneDriveGraph {
     enum WriteMode { CONTENT, SESSION }
 
     private static final String GRAPH = "https://graph.microsoft.com/v1.0/me/drive";
+    private static final String DOWNLOAD = "@microsoft.graph.downloadUrl";
     private static final int JSON_LIMIT = 1024 * 1024;
     private static final int CHUNK = 5 * 1024 * 1024;
     private final OneDriveHttp.Transport transport;
@@ -98,17 +99,114 @@ final class OneDriveGraph {
         return fileMetadata(child(folder, "diary.json"));
     }
 
-    byte[] download(JSONObject file) throws Exception {
-        OneDriveHttp.Reply reply = graph("GET", item(file.getString("id")) + "/content", Map.of(), null, DiaryFiles.LIMIT);
-        for (int redirects = 0; redirects < 3 && (reply.code == 302 || reply.code == 307); redirects++) {
-            reply = transport.send("GET", storageUrl(reply.location, "下载"), Map.of(), null, DiaryFiles.LIMIT);
+    // A 304 is the only response allowed to stand in for the known revision.
+    // A missing diary can be a desktop delete/rename in progress, never a blank diary.
+    JSONObject checkDiary(String folder, String known) throws Exception {
+        int split = known.indexOf('\n');
+        String tag = split > 0 ? known.substring(split + 1) : "";
+        // Only send one quoted entity tag. Never accept wildcards, lists or
+        // header delimiters from an imported or damaged local revision.
+        Map<String, String> headers = tag.matches("(?:W/)?\"[!#-~]+\"")
+                ? Map.of("If-None-Match", tag) : Map.of();
+        return downloadMetadata(child(folder, "diary.json"), headers, true);
+    }
+
+    private JSONObject downloadMetadata(String route, Map<String, String> headers, boolean poll) throws Exception {
+        OneDriveHttp.Reply reply = graph("GET", route + "?$select=id,eTag,file,remoteItem," + DOWNLOAD,
+                headers, null, JSON_LIMIT);
+        if (reply.code == 304 && !headers.isEmpty()) return null;
+        if (reply.code == 404 && poll) throw new OneDriveHttp.Problem("暂时找不到 OneDrive 日记，请检查同步目录。", true, 0);
+        if (reply.code == 404) return null;
+        // Some providers reject the optional annotation. Keep the original
+        // metadata + /content path available without relaxing file validation.
+        if (reply.code == 400) {
+            JSONObject file = fileMetadata(route);
+            if (file == null && poll) throw new OneDriveHttp.Problem("找不到 OneDrive 日记，请检查同步目录。");
+            return file;
         }
+        reply.require(200);
+        return requireFile(reply.json());
+    }
+
+    // Only immutable GETs run in parallel. The caller owns authentication,
+    // rate limits, directory selection and all conditional writes.
+    static final int WIDTH = 4;
+    static final int MAX_PART = 256 * 1024;
+    Object[] readParts(String folder, JSONArray refs, java.util.concurrent.ExecutorService pool) throws Exception {
+        if (refs.length() < 1 || refs.length() > WIDTH) throw new OneDriveHttp.Problem("无效的分片数量。");
+        int budget = 384 * 1024;
+        java.util.List<java.util.concurrent.Callable<byte[]>> jobs = new java.util.ArrayList<>();
+        for (int i = 0; i < refs.length(); i++) {
+            JSONObject ref = refs.getJSONObject(i);
+            String hash = ref.getString("hash");
+            int size = ref.getInt("size");
+            if (!hash.matches("[a-f0-9]{64}") || size < 1 || size > MAX_PART || (budget -= size) < 0)
+                throw new OneDriveHttp.Problem("无效的分片索引。");
+            jobs.add(() -> {
+                JSONObject file = read(folder, "parts/" + hash + ".json");
+                if (file == null) throw new OneDriveHttp.Problem("部分日记仍在上传，稍后重试。", true, 0);
+                byte[] data = download(file, size);
+                if (data.length != size || !hash.equals(DiaryFiles.revision(data)))
+                    throw new OneDriveHttp.Problem("日记分片校验失败，请检查 OneDrive。");
+                return data;
+            });
+        }
+        Object[] results = new Object[jobs.size()];
+        int i = 0;
+        for (java.util.concurrent.Future<byte[]> job : pool.invokeAll(jobs)) {
+            try { results[i] = job.get(); }
+            catch (java.util.concurrent.ExecutionException failure) {
+                if (!(failure.getCause() instanceof Exception)) throw failure;
+                results[i] = failure.getCause();
+            }
+            i++;
+        }
+        return results;
+    }
+
+    byte[] download(JSONObject file) throws Exception {
+        return download(file, DiaryFiles.LIMIT);
+    }
+
+    private byte[] download(JSONObject file, int limit) throws Exception {
+        String direct = file.optString(DOWNLOAD, "");
+        if (!direct.isEmpty()) {
+            OneDriveHttp.Reply reply = followDownload(storageGet(direct, limit), limit);
+            // Signed links can expire independently of the Graph access token.
+            if (reply.code != 401 && reply.code != 403 && reply.code != 404) {
+                reply.require(200);
+                return reply.body;
+            }
+        }
+        OneDriveHttp.Reply reply = followDownload(graph("GET", item(file.getString("id")) + "/content",
+                Map.of(), null, limit), limit);
         reply.require(200);
         return reply.body;
     }
 
+    private OneDriveHttp.Reply storageGet(String url, int limit) throws IOException {
+        return transport.send("GET", storageUrl(url, "下载"), Map.of(), null, limit);
+    }
+
+    private OneDriveHttp.Reply followDownload(OneDriveHttp.Reply reply, int limit) throws IOException {
+        for (int redirects = 0; redirects < 3 && (reply.code == 302 || reply.code == 307); redirects++) {
+            reply = storageGet(reply.location, limit);
+        }
+        return reply;
+    }
+
     JSONObject read(String folder, String path) throws Exception {
-        return fileMetadata(child(folder, path));
+        return downloadMetadata(child(folder, path), Map.of(), false);
+    }
+
+    byte[] downloadDiary(String folder, JSONObject file) throws Exception {
+        String expected = revision(file);
+        byte[] data = download(file);
+        JSONObject after = diary(folder);
+        if (after == null || !expected.equals(revision(after))) {
+            throw new OneDriveHttp.Problem("OneDrive 日记刚刚更新，正在重新读取。", true, 0);
+        }
+        return data;
     }
 
     String replaceDiary(String folder, String expected, byte[] bytes, WriteMode mode) throws Exception {
@@ -178,6 +276,22 @@ final class OneDriveGraph {
         return new OneDriveHttp.Problem("OneDrive 未通过文件版本保护检查。云端日记保持原样，本机草稿已保留。");
     }
 
+    void writePart(String folder, String path, byte[] bytes) throws Exception {
+        if (!path.equals("parts/" + DiaryFiles.revision(bytes) + ".json")) {
+            throw new OneDriveHttp.Problem("日记分片校验失败。");
+        }
+        // The parts folder already exists after desktop migration. Fail on
+        // conflicts and verify a duplicate left by an interrupted upload.
+        try {
+            create(folder, path, bytes);
+        } catch (NameConflict duplicate) {
+            JSONObject current = read(folder, path);
+            if (current == null || !Arrays.equals(bytes, download(current))) {
+                throw new OneDriveHttp.Problem("OneDrive 中的日记分片损坏，请从备份恢复。");
+            }
+        }
+    }
+
     void writeResource(String folder, String path, byte[] bytes) throws Exception {
         String[] parts = path.split("/");
         String resources = ensureFolder(folder, "resources");
@@ -222,7 +336,10 @@ final class OneDriveGraph {
     }
 
     private JSONObject fileMetadata(String route) throws Exception {
-        JSONObject file = metadata(route);
+        return requireFile(metadata(route));
+    }
+
+    private static JSONObject requireFile(JSONObject file) throws Exception {
         if (file != null && (file.optJSONObject("file") == null || file.optJSONObject("remoteItem") != null)) {
             throw new OneDriveHttp.Problem("OneDrive 的日记路径没有指向普通文件。");
         }
@@ -242,7 +359,7 @@ final class OneDriveGraph {
     }
 
     private JSONObject create(String folder, String name, byte[] bytes) throws Exception {
-        String result = upload(child(folder, name) + ":/createUploadSession", name, "fail", "", false, bytes);
+        String result = upload(child(folder, name) + ":/createUploadSession", name.substring(name.lastIndexOf('/') + 1), "fail", "", false, bytes);
         return new JSONObject(result);
     }
 

@@ -23,6 +23,10 @@ contextBridge.exposeInMainWorld('gravilogAppearance', {
 
 contextBridge.exposeInMainWorld('desktopDiarySync', {
   desktopDrafts: true,
+  readJournalParts: (id, refs) => ipcRenderer.invoke('diary-sync:parts', id, refs),
+  maintainJournal: (id, revision) => ipcRenderer.invoke('diary-sync:maintain', id, revision),
+  createJournalCopy: (id, revision) => ipcRenderer.invoke('diary-sync:journal-copy', id, revision),
+  revision: id => ipcRenderer.invoke('diary-sync:revision', id),
   unchangedResources: (id, paths) => ipcRenderer.invoke('diary-sync:resources', id, paths),
   confirmCopyToEmpty: true,
   restore: () => ipcRenderer.invoke('diary-sync:restore'),

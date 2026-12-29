@@ -110,7 +110,7 @@ function appendTaskMetadata(html, store) {
 function loadDiaryDocument(html, { fromHistory = false } = {}) {
   const previous = taskStore;
   expandEditor(false);
-  doc.innerHTML = html || '';
+  mountDiaryHTML(html || '');
   diaryLibrary.load();
   const metadata = Array.from(doc.querySelectorAll(TASK_METADATA));
   taskStore = metadata.length ? readTaskMetadata(metadata[0]) : normalizeTaskStore(null);

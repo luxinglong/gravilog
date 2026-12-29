@@ -21,10 +21,12 @@ final class OneDriveBridge {
 
     private static final String RESOURCE = "resources/[A-Za-z0-9_-]+/(preview\\.png|scene\\.excalidraw\\.json)";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService downloads = Executors.newFixedThreadPool(OneDriveGraph.WIDTH);
     private final SharedPreferences settings;
     private final OneDriveAuth auth;
     private final Ui ui;
     private final Map<String, OneDriveGraph.WriteMode> verifiedFolders = new HashMap<>();
+    private long retryAt;
     private String lastToken;
     private String driveId;
     private JSONObject candidate;
@@ -68,7 +70,7 @@ final class OneDriveBridge {
         if (!request.matches("[0-9]{1,10}") || worker.isShutdown()) return;
         worker.execute(() -> {
             try {
-                JSONObject result = run(operation, new JSONObject(args));
+                JSONObject result = execute(operation, new JSONObject(args));
                 ui.deliver(request, result == null ? "null" : result.toString());
             } catch (Exception error) {
                 ui.deliver(request, error(error));
@@ -90,7 +92,34 @@ final class OneDriveBridge {
         });
     }
 
-    void close() { worker.shutdown(); }
+    @JavascriptInterface
+    public boolean supportsPartBatch() { return true; }
+
+    void close() {
+        worker.execute(downloads::shutdown);
+        worker.shutdown();
+    }
+
+    private JSONObject execute(String operation, JSONObject args) throws Exception {
+        boolean reading = "parts".equals(operation) || "revision".equals(operation) || "read".equals(operation)
+                || "browse".equals(operation) || "select".equals(operation);
+        if (reading || "write".equals(operation)) {
+            long wait = retryAt - android.os.SystemClock.elapsedRealtime();
+            if (wait > 0) throw new OneDriveHttp.Problem("OneDrive 请求受限，稍后自动重试。", true, wait);
+        }
+        try {
+            return run(operation, args);
+        } catch (ExpiredAccessToken expired) {
+            expire();
+            // Only replay reads. A write may already have committed and must
+            // go back through the normal draft and revision checks.
+            if (reading) {
+                try { return run(operation, args); }
+                catch (ExpiredAccessToken again) { expire(); throw again; }
+            }
+            throw expired;
+        }
+    }
 
     private JSONObject run(String operation, JSONObject args) throws Exception {
         if (!"read".equals(operation)) checkedDiary = null;
@@ -109,12 +138,13 @@ final class OneDriveBridge {
                 clearCandidate();
                 return null;
             case "browse":
-                OneDriveGraph drive = graph();
+                OneDriveGraph drive = graph(false);
                 return drive.browse(args.optString("id", ""), args.optBoolean("documents")).put("drive", driveId);
             case "select":
                 return select(args);
             case "remember":
                 return remember(args.getString("id"));
+            case "parts":
             case "revision":
             case "read":
             case "write":
@@ -125,7 +155,7 @@ final class OneDriveBridge {
     }
 
     private JSONObject select(JSONObject args) throws Exception {
-        OneDriveGraph graph = graph();
+        OneDriveGraph graph = graph(false);
         String path = args.getString("path").trim();
         String folderId = args.optString("id", "");
         if (!folderId.isEmpty() && !driveId.equals(args.getString("drive"))) {
@@ -152,21 +182,40 @@ final class OneDriveBridge {
     private JSONObject fileOperation(String operation, JSONObject args) throws Exception {
         String id = args.getString("id");
         JSONObject selected = folder(id);
-        OneDriveGraph graph = graph();
+        OneDriveGraph graph = graph("revision".equals(operation) && !args.optBoolean("retry"));
         if (!driveId.equals(selected.getString("drive"))) {
             throw new OneDriveHttp.Problem("请使用此前连接此日记目录的个人 OneDrive 帐户。");
         }
         String folder = selected.getString("folder");
+        if ("parts".equals(operation)) {
+            Object[] values = graph.readParts(folder, args.getJSONArray("refs"), downloads);
+            org.json.JSONArray responses = new org.json.JSONArray();
+            for (Object value : values) {
+                if (value instanceof byte[]) {
+                    responses.put(new JSONObject().put("data", Base64.encodeToString((byte[]) value, Base64.NO_WRAP)));
+                } else if (value instanceof ExpiredAccessToken) {
+                    expire();
+                    responses.put(new JSONObject().put("error", "正在更新 OneDrive 授权。").put("retryable", true));
+                } else {
+                    responses.put(new JSONObject(error((Exception) value)));
+                }
+            }
+            return new JSONObject().put("parts", responses);
+        }
         if ("revision".equals(operation)) {
-            JSONObject file = graph.diary(folder);
-            checkedDiary = file;
+            String known = args.optString("revision", "");
+            JSONObject file = graph.checkDiary(folder, known);
+            if (file == null) return new JSONObject().put("revision", known);
+            String revision = OneDriveGraph.revision(file);
+            if (!known.equals(revision)) checkedDiary = file;
             checkedFolder = id;
             checkedAt = android.os.SystemClock.elapsedRealtime();
-            return new JSONObject().put("revision", file == null ? "" : OneDriveGraph.revision(file));
+            return new JSONObject().put("revision", revision);
         }
         String path = args.getString("path");
         boolean diary = "diary.json".equals(path);
-        if (!diary && !path.matches(RESOURCE)) throw new OneDriveHttp.Problem("OneDrive 文件路径无效。");
+        boolean part = path.matches(DiaryFiles.PART);
+        if (!diary && !part && !path.matches(RESOURCE)) throw new OneDriveHttp.Problem("OneDrive 文件路径无效。");
         if ("read".equals(operation)) {
             JSONObject recent = checkedDiary;
             checkedDiary = null;
@@ -174,15 +223,8 @@ final class OneDriveBridge {
                     && android.os.SystemClock.elapsedRealtime() - checkedAt < 3000
                     ? recent : graph.read(folder, path);
             if (file == null) return new JSONObject().put("data", JSONObject.NULL).put("revision", "");
-            byte[] data = graph.download(file);
+            byte[] data = diary ? graph.downloadDiary(folder, file) : graph.download(file);
             String revision = diary ? OneDriveGraph.revision(file) : "";
-            // Version the exact bytes we downloaded. Refuse a read that raced another writer.
-            if (diary) {
-                JSONObject after = graph.diary(folder);
-                if (after == null || !revision.equals(OneDriveGraph.revision(after))) {
-                    throw new OneDriveHttp.Problem("OneDrive 日记刚刚更新，请重试读取。");
-                }
-            }
             if (data.length > READ_CHUNK) return transfer(data, revision);
             return new JSONObject().put("data", Base64.encodeToString(data, Base64.NO_WRAP)).put("revision", revision);
         }
@@ -199,13 +241,27 @@ final class OneDriveBridge {
             String revision = graph.replaceDiary(folder, args.getString("revision"), bytes, mode);
             return revision == null ? new JSONObject().put("changed", true) : new JSONObject().put("revision", revision);
         }
-        graph.writeResource(folder, path, bytes);
+        if (part) graph.writePart(folder, path, bytes);
+        else graph.writeResource(folder, path, bytes);
         return new JSONObject();
     }
 
-    private OneDriveGraph graph() throws Exception {
+    private static final class ExpiredAccessToken extends java.io.IOException {}
+
+    private void expire() {
+        auth.expireAccessToken();
+        checkedDiary = null;
+    }
+
+    private OneDriveGraph graph(boolean quickProbe) throws Exception {
         String token = auth.token();
-        OneDriveGraph graph = new OneDriveGraph(OneDriveHttp::send, token);
+        OneDriveGraph graph = new OneDriveGraph((method, url, headers, body, limit) -> {
+            OneDriveHttp.Reply reply = OneDriveHttp.send(method, url, headers, body, limit, quickProbe);
+            if (reply.code == 401 && headers.containsKey("Authorization")) {
+                throw new ExpiredAccessToken();
+            }
+            return reply;
+        }, token);
         if (!token.equals(lastToken)) {
             checkedDiary = null;
             driveId = graph.driveId();
@@ -230,16 +286,22 @@ final class OneDriveBridge {
         transferBytes = null;
         candidate = null;
         verifiedFolders.clear();
+        checkedDiary = null;
+        retryAt = 0;
         lastToken = null;
         driveId = null;
     }
 
-    private static String error(Exception error) {
-        if (error instanceof java.net.SocketTimeoutException || error instanceof java.net.SocketException
-                || error instanceof java.net.UnknownHostException || error instanceof java.io.EOFException) {
-            return "{\"retryable\":true,\"error\":\"连接 OneDrive 超时或中断，请检查网络。\"}";
+    private String error(Exception error) {
+        if (error instanceof ExpiredAccessToken) {
+            return "{\"error\":\"OneDrive 授权已失效，请重新连接。\"}";
         }
-        String message = error instanceof OneDriveHttp.Problem ? error.getMessage() : "无法完成 OneDrive 操作。请检查网络后重试。";
-        return "{\"error\":" + JSONObject.quote(message) + "}";
+        if (error instanceof OneDriveHttp.Problem) {
+            OneDriveHttp.Problem problem = (OneDriveHttp.Problem) error;
+            if (problem.retryAfterMs > 0) retryAt = Math.max(retryAt, android.os.SystemClock.elapsedRealtime() + problem.retryAfterMs);
+            return "{\"error\":" + JSONObject.quote(problem.getMessage()) + ",\"retryable\":" + problem.retryable
+                    + ",\"retryAfterMs\":" + problem.retryAfterMs + "}";
+        }
+        return "{\"error\":\"无法完成 OneDrive 操作。请检查网络后重试。\"}";
     }
 }

@@ -55,5 +55,5 @@ html = html
   .replace('选择日记所在的文件夹，或用空文件夹新建日记。<br>正文保存在 diary.json，画布保存在 resources/。',
     '可以重新连接 OneDrive、选择已下载的手机目录，或导出当前日记备份。')
   .replace('<div class="mount-conflict"', '<div class="mount-actions android-recovery"><button type="button" id="phoneRelinkOneDrive">重新连接 OneDrive</button><button type="button" id="phoneRelinkFolder">重新选择目录</button><button type="button" data-action="export-file">导出当前备份</button></div>\n    <div class="mount-conflict"')
-  .replace('<script src="./src/core/boot.js', '<script src="./onedrive-picker.js"></script>\n<script src="./onedrive-sync.js"></script>\n<script src="./mobile.js"></script>\n<script src="./src/core/boot.js');
+  .replace('<script src="./src/core/boot.js', '<script src="./onedrive-picker.js"></script>\n<script src="./onedrive-sync.js"></script>\n<script src="./cloud-pages.js"></script><script src="./mobile.js"></script>\n<script src="./src/core/boot.js');
 await writeFile(path.join(destination, 'index.html'), html);

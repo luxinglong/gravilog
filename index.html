@@ -208,6 +208,8 @@
         <button type="button" id="phoneReloadFolder" hidden>读取目录更新</button>
         <button type="button" id="phoneDisconnectOneDrive" hidden>断开 OneDrive</button>
       </div>
+      <button type="button" id="journalMigrate" class="profile-storage-actions" hidden>创建 2.0 分片副本</button>
+      <p id="journalFormat" hidden></p>
       <button type="button" id="profileCalendarRestore" class="profile-storage-actions" title="从已连接的日记恢复日程，保留当前正文">恢复日历日程</button>
       <p id="profileDirectoryMessage" role="status"></p>
     </div>
@@ -547,6 +549,8 @@
 <script src="./src/storage/conflict.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/indexed-db.js?v=20260524-calendar-room"></script>
 <script src="./src/storage/native-sync.js?v=20261205"></script>
+<script src="./src/storage/journal.js"></script>
+<script src="./src/storage/journal-merge.js"></script>
 <script src="./src/storage/file-store.js?v=20261205"></script>
 <script src="./src/editor/writing-dates.js?v=4"></script>
 <script src="./src/tasks/task-editor.js?v=3"></script>

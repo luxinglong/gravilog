@@ -193,3 +193,36 @@ body.android-app {
 #phoneUpdateLater {margin-top:6px;background:none;color:var(--muted)}
 #phoneUpdate button:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 #phoneUpdateLater:active {background:var(--subtle)}
+
+/* Separate read-only cloud pages share the journal's paper and type palette. */
+#cloudPages {
+  box-sizing:border-box;position:fixed;inset:0;margin:0;padding:0;border:0;
+  width:100%;height:100%;max-width:none;max-height:none;
+  background:var(--page);color:var(--ink);font:inherit;
+}
+#cloudPages[open] {display:flex;flex-direction:column}
+#cloudPages header,#cloudPages footer,#cloudPages nav {
+  display:flex;align-items:center;gap:12px;flex:none;padding:6px var(--phone-gutter);
+  font-size:14px;color:var(--muted);border-bottom:1px solid var(--line);
+}
+#cloudPages header strong {flex:1;text-align:center;color:var(--ink);font-weight:500}
+#cloudPages header span {font-size:12px}
+#cloudPages button,#cloudPages select {
+  flex:none;min-height:44px;padding:4px 6px;color:var(--ink);background:transparent;
+  font:inherit;border:0;touch-action:manipulation;
+}
+#cloudPages select {flex:1;min-width:0;text-align:center;border-radius:8px;background:var(--subtle)}
+#cloudPages button:disabled {opacity:.36}
+#cloudPages footer {border-top:1px solid var(--line);border-bottom:none;padding-bottom:max(8px,env(safe-area-inset-bottom))}
+#cloudPages footer span {flex:1;font-size:13px;line-height:1.5}
+#cloudPages [data-mode] {color:var(--page);background:var(--ink);border-radius:10px;padding:4px 14px}
+#cloudPages article {
+  box-sizing:border-box;flex:1;min-height:0;width:100%;max-width:760px;margin:auto;
+  overflow:auto;overscroll-behavior:contain;padding:12px var(--phone-gutter) 60px;
+  line-height:1.85;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere;
+  user-select:text;-webkit-user-select:text;outline:none;
+}
+#cloudPages article img {max-width:100%;height:auto}
+#cloudPages article pre {white-space:pre-wrap}
+#cloudPages article :is(td,th) {padding:4px;border:1px solid var(--line)}
+#cloudPages button.page-image {display:block;padding:8px 14px;margin:10px 0;border-radius:10px;background:var(--subtle);font-size:14px}

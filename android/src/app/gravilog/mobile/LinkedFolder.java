@@ -75,6 +75,32 @@ final class LinkedFolder {
         return current;
     }
 
+    // One provider listing per refresh. Missing or ambiguous metadata disables
+    // reuse, so an undownloaded file cannot be hidden by a cached part.
+    String partStamps() throws Exception {
+        Uri dir = child(root, "parts", true);
+        if (dir == null) return "{}";
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(dir));
+        String[] columns = {Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
+                Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED};
+        org.json.JSONObject stamps = new org.json.JSONObject();
+        try (Cursor cursor = resolver.query(children, columns, null, null, null)) {
+            if (cursor == null) return "{}";
+            while (cursor.moveToNext()) {
+                String name = cursor.getString(1);
+                if (name == null || name.length() != 69 || !("parts/" + name).matches(DiaryFiles.PART)) continue;
+                String hash = name.substring(0, 64);
+                if (stamps.has(hash) || stamps.length() >= 32768) return "{}";
+                String stamp = "";
+                if (!Document.MIME_TYPE_DIR.equals(cursor.getString(2)) && cursor.getLong(3) > 0 && cursor.getLong(4) > 0) {
+                    stamp = cursor.getLong(3) + ":" + cursor.getLong(4) + ":" + cursor.getString(0);
+                }
+                stamps.put(hash,stamp);
+            }
+        }
+        return stamps.toString();
+    }
+
     byte[] read(String path) throws IOException {
         Uri parent = parent(path, false);
         if (parent == null) return null;

@@ -7,6 +7,8 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.drawable.ColorDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.ActionMode;
@@ -44,6 +46,19 @@ public final class MainActivity extends Activity {
     private DiaryFiles diaryFiles;
     private OneDriveBridge oneDrive;
     private AppUpdates updates;
+    private ConnectivityManager connectivity;
+    // WebView's online event can miss a switch between two connected routes
+    // (Wi-Fi, mobile or VPN). The WebView coalesces concurrent checks.
+    private final ConnectivityManager.NetworkCallback networkChanges = new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onAvailable(Network network) {
+            runOnUiThread(() -> {
+                if (!isDestroyed() && !isFinishing()) {
+                    web.evaluateJavascript("window.gravilogNetworkChanged?.()", null);
+                }
+            });
+        }
+    };
 
     @Override
     public void onCreate(Bundle state) {
@@ -165,6 +180,13 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
+        try {
+            ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+            manager.registerDefaultNetworkCallback(networkChanges);
+            connectivity = manager;
+        } catch (RuntimeException unavailable) {
+            // The normal foreground checks still work when monitoring is unavailable.
+        }
         web.loadUrl(HOME);
         oneDrive.callback(getIntent().getData());
     }
@@ -191,6 +213,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (connectivity != null) connectivity.unregisterNetworkCallback(networkChanges);
         if (updates != null) updates.close();
         if (oneDrive != null) oneDrive.close();
         super.onDestroy();

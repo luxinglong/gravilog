@@ -3,7 +3,9 @@ async function readSnapshotFromHandle(handle){
   const file=await handle.getFile();
   const text=await file.text();
   if(!text.trim())return createEmptySnapshot();
-  return migrateSnapshot(JSON.parse(text),{sanitizeHTML:normalizeEditorHTML});
+  const raw=JSON.parse(text);
+  if(raw?.format==='gravilog-journal')throw new Error('Open the complete journal directory');
+  return migrateSnapshot(raw,{sanitizeHTML:normalizeEditorHTML});
 }
 
 async function writeSnapshotToHandle(handle,snapshot){
@@ -82,7 +84,7 @@ function fileStoreDataURLToBlob(data){
   return new Blob([encoded.subarray(0,length)],{type});
 }
 
-async function readSnapshotFromDirectoryHandle(handle,{requireDiary=false}={}){
+async function readSnapshotFromDirectoryHandle(handle,{requireDiary=false,migrating=false,metadataOnly=false,opening=false}={}){
   if(!handle)return null;
   let diary;
   try{
@@ -94,14 +96,27 @@ async function readSnapshotFromDirectoryHandle(handle,{requireDiary=false}={}){
   const text=await (await diary.getFile()).text();
   if(!text.trim()&&!requireDiary)return createEmptySnapshot();
   const parsed=JSON.parse(text);
+  if(parsed?.format==='gravilog-journal')return journalStore.read(handle,parsed,{verify:migrating,metadataOnly,opening});
+  if(handle.journal||parsed?.version>SNAPSHOT_VERSION_V2)throw new Error('Unexpected diary format');
   if(requireDiary&&!(parsed?.version===SNAPSHOT_VERSION_V2?Array.isArray(parsed.blocks):typeof parsed?.doc==='string')){
     throw new Error('Invalid diary snapshot');
+  }
+  if(migrating && parsed.version===SNAPSHOT_VERSION_V2){
+    const assets=parsed.assets||{};
+    for(const block of parsed.blocks){
+      if(!['html','legacy-html','table','image','code'].includes(block?.type))throw new Error('Unknown diary block');
+      if(block.type==='image'&&!(block.src||assets[block.assetId]?.data||assets[block.assetId]?.preview))throw new Error('Missing image');
+      for(const match of (block.html||'').matchAll(/<img\b[^>]*?\sdata-asset-id="([^"]+)"/gi)){
+        if(!assets[match[1]]?.data&&!assets[match[1]]?.preview)throw new Error('Missing inline image');
+      }
+    }
   }
   const raw=await hydrateDirectorySnapshotAssets(parsed,handle,requireDiary);
   return migrateSnapshot(raw,{sanitizeHTML:normalizeEditorHTML});
 }
 
 async function writeSnapshotToDirectoryHandle(handle,snapshot){
+  if(handle.journal)return journalStore.publish(handle,snapshot);
   const file=await handle.getFileHandle('diary.json',{create:true});
   const externalized=await externalizeDirectorySnapshotAssets(snapshotToV2(snapshot),handle);
   const encoded=await handle.encodeDiary?.(snapshot,externalized);

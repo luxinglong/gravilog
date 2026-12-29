@@ -123,10 +123,15 @@ const withJournalOpening = (() => {
         });
         errors.observe(message, { attributes: true, attributeFilter: ['class'] });
         signal.addEventListener('abort', () => errors.disconnect(), { once: true });
+        // Let a verified journal open immediately, even on a cache hit.
+        // Keep the original animation for legacy diaries and the picker.
+        if (syncReady && directoryHandle?.journal) {
+          for (const animation of mark.getAnimations({ subtree: true })) animation.finish();
+        }
         await playback;
         if (signal.aborted) return result;
         const fade = cover.animate([{ opacity: 1 }, { opacity: 0 }], {
-          duration: 300,
+          duration: syncReady && directoryHandle?.journal ? 120 : 300,
           easing: 'ease-in-out',
           fill: 'forwards',
         });

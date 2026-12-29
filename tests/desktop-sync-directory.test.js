@@ -17,6 +17,7 @@ async function setupDesktop(profile, directory, { windows, filesystem = fs } = {
   const source = await fs.readFile(desktopModule, 'utf8');
   vm.runInNewContext(source, {
     require: name => {
+      if (name === './journal-db.cjs') return require('../desktop/journal-db.cjs');
       if (name === 'electron') return electron;
       if (name === 'node:fs/promises') return filesystem;
       if (name === 'node:timers/promises') return { setTimeout: async () => {} };
@@ -123,5 +124,189 @@ test('keeps drafts across restarts and revalidates unchanged resources before sk
   } finally {
     await fs.rm(profile, { recursive: true, force: true });
     await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test.each([false, true])('2.0 migration isolates old data and rejects unverified parts, Windows=%s', async windows => {
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'gravilog-profile-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gravilog-sync-'));
+  try {
+    const api = await setupDesktop(profile, directory, {windows});
+    await fs.writeFile(path.join(directory, 'diary.json'), '{"doc":"original"}');
+    const old = await api('choose');
+    await api('remember', old.id);
+    const rev = await api('revision', old.id);
+    await expect(api('journal-copy', old.id, 'wrong')).rejects.toThrow();
+    const copy = await api('journal-copy', old.id, rev);
+    const part = Buffer.from('日记');
+    const hash = require('node:crypto').createHash('sha256').update(part).digest('hex');
+    const relative = 'parts/' + hash + '.json';
+    expect(await api('write', copy.id, relative, part, null)).toMatchObject({changed:false});
+    for (const path of [relative, 'parts/../diary.json', 'parts/anything.json']) {
+      const write = api('write', copy.id, path, Buffer.from('invalid'), null);
+      if (windows) expect((await write).error).toBeTruthy();
+      else await expect(write).rejects.toThrow();
+    }
+    expect((await api('read', copy.id, relative)).data.equals(part)).toBe(true);
+    expect((await api('restore')).id).toBe(old.id);
+    expect(await api('revision', old.id)).toBe(rev);
+    expect(await api('revision', copy.id)).toBeNull();
+  } finally {
+    await fs.rm(profile, {recursive:true,force:true});
+    await fs.rm(directory, {recursive:true,force:true});
+  }
+});
+
+const sha = data => require('node:crypto').createHash('sha256').update(data).digest('hex');
+function fixture(parts, previous, step = 0) {
+  const index = {
+    format: 'gravilog-journal', version: 3, journal: 'a'.repeat(32), savedAt: String(step),
+    parents: previous ? [previous.checksum, ...previous.parents].slice(0, 32) : [],
+    parts: parts.map(bytes => ({ hash: sha(bytes), size: bytes.length })),
+  };
+  return { ...index, checksum: sha(JSON.stringify(index)) };
+}
+
+test.each([false,true])('SQLite reuses verified parts after restart and never hides a changed file (%s)', async windows => {
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'gravilog-db-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gravilog-cache-'));
+  try {
+    const content = Buffer.from('日记');
+    const hash = sha(content);
+    const refs = [{ hash, size: content.length }];
+    await fs.mkdir(path.join(directory,'parts'));
+    const file = path.join(directory,'parts',hash+'.json');
+    await fs.writeFile(file,content);
+    await fs.writeFile(path.join(directory,'diary.json'),'{}');
+    const first = await setupDesktop(profile,directory,{windows});
+    const link = await first('choose');
+    await first('remember',link.id);
+    await first('parts',link.id,refs);
+    let reads=0;
+    const filesystem={...fs,open:(name,...rest)=>{
+      if(name.endsWith(hash+'.json'))reads++;
+      return fs.open(name,...rest);
+    }};
+    const next = await setupDesktop(profile,directory,{windows,filesystem});
+    const {id}=await next('restore');
+    const read=async()=>Buffer.from((await next('parts',id,refs))[0]);
+    expect(await read()).toEqual(content);
+    expect(reads).toBe(0);
+    const db=require('../desktop/journal-db.cjs').open(profile);
+    db.prepare('UPDATE cache SET bytes=?').run(Buffer.from('损坏'));
+    db.close();
+    expect(await read()).toEqual(content);
+    expect(reads).toBe(1);
+    await fs.writeFile(file,'文件已损坏');
+    await expect(read()).rejects.toThrow();
+    await fs.unlink(file);
+    await expect(read()).rejects.toThrow();
+  } finally {
+    await fs.rm(profile,{recursive:true,force:true});
+    await fs.rm(directory,{recursive:true,force:true});
+  }
+});
+
+test('retirement requires grace and continuous history, resets on re-use, fork or journal switch',async()=>{
+  const profile=await fs.mkdtemp(path.join(os.tmpdir(),'gravilog-retention-'));
+  const {open,observe,grace}=require('../desktop/journal-db.cjs');
+  const db=open(profile);
+  try{
+    const old=Buffer.from('old'),current=Buffer.from('live');
+    let root=fixture([old,current,current]);
+    const next=(step,now=0,body=current)=>{
+      root=fixture([body,current,current],root,step);
+      return observe(db,'one',root,now);
+    };
+    observe(db,'one',root,0);
+    for(let i=1;i<=32;i++)expect(next(i)).toEqual([]);
+    expect(observe(db,'one',root,grace)).toEqual([]);
+    expect(next(33,grace-1)).toEqual([]);
+    expect(observe(db,'one',root,grace)).toEqual([sha(old)]);
+    expect(next(34,grace,old)).toEqual([]);
+    expect(next(35,grace)).toEqual([]);
+    for(let i=36;i<69;i++)expect(next(i,grace)).toEqual([]);
+    expect(observe(db,'one',root,2*grace)).toEqual([sha(old)]);
+    expect(observe(db,'one',fixture([current,current,current]),2*grace)).toEqual([]);
+    expect(observe(db,'two',root,2*grace)).toEqual([]);
+  }finally{
+    db.close();
+    await fs.rm(profile,{recursive:true,force:true});
+  }
+});
+
+test('automatic archive pauses for drafts, conflicts and changed roots, preserves unknown files and recovers a rollback',async()=>{
+  const profile=await fs.mkdtemp(path.join(os.tmpdir(),'gravilog-gc-'));
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'gravilog-history-'));
+  try{
+    const {open,observe}=require('../desktop/journal-db.cjs');
+    const source=path.join(directory,'diary.json');
+    const parts=path.join(directory,'parts');
+    const old=Buffer.from('{"kind":"body","value":"原文"}'),live=Buffer.from('{"kind":"body","value":"新内容"}');
+    const other=Buffer.from('未提交');
+    const file=bytes=>path.join(parts,sha(bytes)+'.json');
+    await fs.mkdir(parts);
+    for(const bytes of [old,live,other]){
+      await fs.writeFile(file(bytes),bytes);
+      await fs.utimes(file(bytes),100,100);
+    }
+    const initial=fixture([old,live,live,live]);
+    let root=initial;
+    const db=open(profile);
+    const {dev,ino}=await fs.stat(directory);
+    const scope=sha(JSON.stringify([await fs.realpath(directory),dev,ino]));
+    observe(db,scope,root,1);
+    for(let i=1;i<=34;i++){
+      root=fixture([live,live,live,live],root,i);
+      observe(db,scope,root,1);
+    }
+    db.close();
+    await fs.writeFile(source,JSON.stringify(root));
+    const api=await setupDesktop(profile,directory);
+    const {id}=await api('choose');
+    await api('remember',id);
+    const expected=await api('revision',id);
+    const collect=()=>api('maintain',id,expected);
+    await api('recovery',id,{doc:'未保存'});
+    await collect();
+    expect(await fs.readFile(file(old))).toEqual(old);
+    await api('recovery',id,null);
+    const conflict=path.join(directory,'diary-copy.json');
+    await fs.writeFile(conflict,'{}');
+    await collect();
+    expect(await fs.readFile(file(old))).toEqual(old);
+    await fs.unlink(conflict);
+    await api('maintain',id,'stale');
+    expect(await fs.readFile(file(old))).toEqual(old);
+    await collect();
+    await expect(fs.stat(file(old))).rejects.toMatchObject({code:'ENOENT'});
+    expect(await fs.readFile(file(live))).toEqual(live);
+    expect(await fs.readFile(file(other))).toEqual(other);
+    expect(await api('revision',id)).toBe(expected);
+    await fs.writeFile(source,JSON.stringify(initial));
+    const restored=await api('parts',id,initial.parts);
+    expect(Buffer.from(restored[0])).toEqual(old);
+    expect(await fs.readFile(file(old))).toEqual(old);
+  }finally{
+    await fs.rm(profile,{recursive:true,force:true});
+    await fs.rm(directory,{recursive:true,force:true});
+  }
+});
+
+test('an unreadable SQLite cache never prevents verified disk reads',async()=>{
+  const profile=await fs.mkdtemp(path.join(os.tmpdir(),'gravilog-broken-db-'));
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'gravilog-fallback-'));
+  try{
+    await fs.writeFile(path.join(profile,'journal.sqlite'),'not a database');
+    const data=Buffer.from('可恢复');
+    await fs.mkdir(path.join(directory,'parts'));
+    await fs.writeFile(path.join(directory,'parts',sha(data)+'.json'),data);
+    await fs.writeFile(path.join(directory,'diary.json'),'{}');
+    const api=await setupDesktop(profile,directory);
+    const {id}=await api('choose');
+    expect(Buffer.from((await api('parts',id,[{hash:sha(data),size:data.length}]))[0])).toEqual(data);
+  }finally{
+    await fs.rm(profile,{recursive:true,force:true});
+    await fs.rm(directory,{recursive:true,force:true});
   }
 });

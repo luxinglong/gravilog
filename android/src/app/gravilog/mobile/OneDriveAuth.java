@@ -108,6 +108,10 @@ final class OneDriveAuth {
         return true;
     }
 
+    void expireAccessToken() {
+        accessToken = null;
+    }
+
     String token() throws Exception {
         requireConfiguration();
         if (accessToken != null && android.os.SystemClock.elapsedRealtime() < expiresAt) return accessToken;

@@ -22,19 +22,23 @@ async function encodeDesktopDiary(snapshot,diary){
   }
 }
 
-function nativeSyncDirectory({id,name,displayPath},revision){
+function nativeSyncDirectory({id,name,displayPath,verifiedParts,journal},revision){
   function checked(result){
     if(result?.error)throw new DOMException(result.error,'DiarySyncUnavailable');
     return result;
   }
   const directory=(prefix='')=>({
-    id,name,displayPath,kind:'directory',nativeSync:true,
+    id,name,displayPath,kind:'directory',nativeSync:true,verifiedParts,
+    parentReceipt:journal && {journal:journal.journal,checksum:journal.checksum},
     offlineSync:desktopDirectoryAPI.offlineSync?.(id),
     get revision(){return revision},
     encodeDiary:desktopDirectoryAPI.desktopDrafts?encodeDesktopDiary:null,
     unchangedResources:desktopDirectoryAPI.unchangedResources
       ?paths=>desktopDirectoryAPI.unchangedResources(id,paths):null,
-    async hasExternalChange(){return (await desktopDirectoryAPI.revision(id))!==revision},
+    async hasExternalChange(){
+      const current=this.offlineSync?await desktopDirectoryAPI.revision(id,revision):await desktopDirectoryAPI.revision(id);
+      return current!==revision;
+    },
     async getDirectoryHandle(child){return directory(prefix+child+'/')},
     async getFileHandle(child,{create=false}={}){
       const file=prefix+child;

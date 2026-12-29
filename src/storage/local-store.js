@@ -88,11 +88,22 @@ function rememberSyncedSnapshot(snapshot,fingerprint){
     clearLocalSnapshot();
     cacheWriteFailed=false;
   }
+  if(typeof desktopDirectoryAPI!=='undefined' && desktopDirectoryAPI?.partCache && directoryHandle?.journal && !directoryHandle.offlineSync){
+    try{desktopDirectoryAPI.partCache.retain(directoryHandle.id,directoryHandle.journal)}catch{ /* Optional cache. */ }
+  }
+  if(typeof desktopDirectoryAPI!=='undefined' && desktopDirectoryAPI?.maintainJournal && directoryHandle?.journal){
+    desktopDirectoryAPI.maintainJournal(directoryHandle.id,directoryHandle.revision)
+      .catch(()=>{ /* Maintenance can retry after a later verified sync. */ });
+  }
   const normalized=normalizeSnapshot(snapshot);
   try{
     localStorage.setItem(LAST_SYNC_KEY,JSON.stringify({
       schemaVersion:SNAPSHOT_VERSION_V1,
       fingerprint:fingerprint??snapshotSyncFingerprint(normalized),
+      // A cloud client can replace a desktop index after the app has quit.
+      // This receipt points to immutable parts, never to a cached editor body.
+      journal:typeof desktopDirectoryAPI!=='undefined' && desktopDirectoryAPI?.desktopDrafts
+        ?directoryHandle?.journal:undefined,
       savedAt:normalized.savedAt||new Date().toISOString()
     }));
   }catch(e){

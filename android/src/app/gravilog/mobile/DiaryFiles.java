@@ -17,14 +17,46 @@ import java.security.MessageDigest;
 import java.util.Locale;
 
 public final class DiaryFiles {
+    static final String PART = "parts/[a-f0-9]{64}\\.json";
     static final int LIMIT = 64 * 1024 * 1024;
     private final File root;
     private final Context context;
     private final SharedPreferences settings;
     private Uri candidate;
+    private final JournalDatabase journal;
+
+    @JavascriptInterface
+    public synchronized String folderPartStamps(String id) {
+        try { return new LinkedFolder(context, folder(id)).partStamps(); }
+        catch (Exception ignored) { return "{}"; }
+    }
+
+    @JavascriptInterface
+    public synchronized String cachedPart(String scope, String hash, String stamp) {
+        try {
+            byte[] bytes = journal.read(scope, hash, stamp);
+            return bytes == null ? "" : Base64.encodeToString(bytes, Base64.NO_WRAP);
+        } catch (Exception ignored) { return ""; }
+    }
+
+    @JavascriptInterface
+    public synchronized boolean cachePart(String scope, String hash, String data, String stamp) {
+        try {
+            if (data.length() > LIMIT * 4L / 3 + 4) return false;
+            journal.put(scope, hash, stamp, Base64.decode(data, Base64.DEFAULT));
+            return true;
+        } catch (Exception ignored) { return false; }
+    }
+
+    @JavascriptInterface
+    public synchronized void retainParts(String id, String key, String hashes) {
+        try { journal.retain(id, key, new org.json.JSONArray(hashes)); }
+        catch (Exception ignored) { /* Reclaim on the next verified commit. */ }
+    }
 
     DiaryFiles(Context context) {
         this.context = context;
+        journal = new JournalDatabase(context);
         root = new File(context.getFilesDir(), "journal");
         settings = context.getSharedPreferences("diary-folder", Context.MODE_PRIVATE);
     }
@@ -99,7 +131,7 @@ public final class DiaryFiles {
 
     private AtomicFile diaryFile(String name) throws IOException {
         if (!name.equals("diary.json") && !name.equals("draft.json") && !name.matches("base-onedrive-[a-f0-9]{64}\\.json") && !name.matches("draft-(folder|onedrive)-[a-f0-9]{64}\\.json") &&
-                !name.matches("resources/[A-Za-z0-9_-]+/(preview\\.png|scene\\.excalidraw\\.json)")) {
+                !name.matches(PART) && !name.matches("resources/[A-Za-z0-9_-]+/(preview\\.png|scene\\.excalidraw\\.json)")) {
             throw new IOException("Invalid diary path");
         }
         return new AtomicFile(new File(root, name));
@@ -188,6 +220,7 @@ public final class DiaryFiles {
         try {
             if (data.length() > LIMIT * 4L / 3 + 4) throw new IOException("Diary file is too large");
             byte[] decoded = Base64.decode(data, Base64.DEFAULT);
+            if (name.matches(PART) && !name.equals("parts/" + revision(decoded) + ".json")) throw new IOException("Invalid part");
             if (isCloudCache(id, name)) {
                 write((name.equals("base.json") ? "base-" : "draft-") + id + ".json", decoded);
                 return "{}";

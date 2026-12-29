@@ -214,7 +214,43 @@ async function confirmMergedConflict(){
     setMountBusy(false);
   }
 }
-function displayMountedSnapshot(snapshot){
+// Syncing a calendar or profile does not invalidate editor history. For a
+// plain paragraph update, replace only the affected DOM nodes. Complex edits
+// still use the regular task, library and rich text initialization pipeline.
+function patchJournalBody(previous, next) {
+  if (!previous || editWindow || composingStats || activeTex) return false;
+  if (previous.doc === next.doc) return true;
+  const parse = html => {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    return Array.from(tpl.content.childNodes);
+  };
+  const before = parse(previous.doc), after = parse(next.doc);
+  if (before.length !== after.length || before.length !== doc.childNodes.length) return false;
+  const replacements = [];
+  for (let i = 0; i < before.length; i++) {
+    const a = before[i], b = after[i], live = doc.childNodes[i];
+    if (a.nodeName !== 'P' || b.nodeName !== 'P' || a.outerHTML !== live.outerHTML ||
+        !a.dataset.blockId || a.dataset.blockId !== b.dataset.blockId) return false;
+    if (a.outerHTML !== b.outerHTML) {
+      if (a.querySelector('*:not(span)') || b.querySelector('*:not(span)') || a.dataset.taskId || b.dataset.taskId) return false;
+      replacements.push([live, b]);
+    }
+  }
+  for (const [live, replacement] of replacements) {
+    live.replaceWith(replacement);
+    renderEditorBlock(replacement);
+  }
+  resetWritingBaseline();
+  resetUndoHistory();
+  return true;
+}
+function applyJournalUpdate(snapshot, previous) {
+  displayMountedSnapshot(snapshot, previous);
+  rememberSyncedSnapshot(snapshot);
+  setPendingSync(false);
+}
+function displayMountedSnapshot(snapshot,previous){
   // The selected version supersedes the failed write, including its delayed callbacks.
   editVersion++;
   cancelDraftTimers();
@@ -225,17 +261,19 @@ function displayMountedSnapshot(snapshot){
   try{localStorage.removeItem(CONFLICT_BACKUP_KEY)}catch(e){}
   snapshot=trySaveLocalSnapshot(snapshot);
   diaryProfile.apply(snapshot.profile);
-  loadDiaryDocument(snapshot.doc);
-  resetWritingBaseline();
-  renderAllContent();
-  resetUndoHistory();
+  if (!patchJournalBody(previous, snapshot)) {
+    loadDiaryDocument(snapshot.doc);
+    resetWritingBaseline();
+    renderAllContent();
+    resetUndoHistory();
+  }
   renderCal();
   updateStorStatus(fileWritable);
   return snapshot;
 }
-async function applyMountedSnapshot(snapshot,writeBack){
+async function applyMountedSnapshot(snapshot,writeBack,previous){
   if(!writeBack&&directoryHandle?.offlineSync)await directoryHandle.offlineSync.accept(directoryHandle,snapshot);
-  snapshot=displayMountedSnapshot(snapshot);
+  snapshot=displayMountedSnapshot(snapshot,previous);
   if(writeBack){
     setPendingSync(true);
     if(directoryHandle?.offlineSync&&mountConflict){
@@ -330,17 +368,29 @@ async function readNativeLocation(link,{remember=false,initialize=false,protectL
     const recoveryDraft=await desktopDirectoryAPI.readDraft(link.id);
     if(!candidate&&!remember&&!protectLocal&&!unsavedRecovery&&directoryHandle.offlineSync&&
        await directoryHandle.offlineSync.restore(directoryHandle,recoveryDraft))return true;
-    const local=unsavedRecovery||recoveryDraft||getLocalSnapshot();
+    let local=unsavedRecovery||recoveryDraft||getLocalSnapshot();
     let remote;
-    try{remote=snapshot||await readFileSnapshot({reconcile:true})}
+    try{remote=snapshot||await readFileSnapshot({reconcile:true,opening:!recoveryDraft&&!unsavedRecovery&&!hasPendingSync()})}
     catch(error){
       if(!initialize||error.name!=='NotFoundError'||(!copyExistingDiary&&(snapshotHasContent(local)||hasPendingSync())))throw error;
       remote=copyExistingDiary?local:createEmptySnapshot();
       fileWritable=true;
       if(!await writeToHandle(remote,{retrySave:false}))return false;
     }
-    const different=snapshotsDiffer(local,remote);
     const baseline=getLastSyncedSnapshot();
+    let fork=candidate && journalStore.diverged(link.journal,candidate.journal);
+    if(!candidate&&!remember&&!recoveryDraft&&!unsavedRecovery&&desktopDirectoryAPI.desktopDrafts&&
+       directoryHandle.journal&&baseline?.journal?.journal===directoryHandle.journal.journal){
+      await journalStore.validate(baseline.journal);
+      if(journalStore.diverged(baseline.journal,directoryHandle.journal)){
+        // Read the old parts separately. Only the freshly mounted handle can
+        // authorize a resolution against the current root.
+        const prior=nativeSyncDirectory(link,directoryHandle.revision);
+        local=await journalStore.read(prior,baseline.journal,{verify:true});
+        fork=true;
+      }
+    }
+    const different=snapshotsDiffer(local,remote);
     if(different&&recoveryDraft&&!remember&&desktopDirectoryAPI.retrySave&&baseline&&
       !snapshotChangedSinceBaseline(remote,baseline)){
       fileWritable=true;
@@ -352,8 +402,9 @@ async function readNativeLocation(link,{remember=false,initialize=false,protectL
     const hasContent=snapshotHasContent(local);
     // A desktop pending marker alone is not a recoverable document.
     const pending=hasPendingSync()&&(!usesDesktopDrafts()||local.savedAt||hasContent);
-    const conflict=different&&(unsavedRecovery||recoveryDraft||pending||
+    const conflict=different&&(fork||unsavedRecovery||recoveryDraft||pending||
       hasContent&&(protectLocal||snapshotChangedSinceBaseline(local,baseline)));
+    if(conflict&&fork&&!recoveryDraft)await desktopDirectoryAPI.saveDraft(link.id,local);
     if(conflict&&protectLocal){
       // An unrelated diary selected on this device has no common ancestor with
       // a previously visited cloud folder. A restart must still require review.
@@ -366,7 +417,9 @@ async function readNativeLocation(link,{remember=false,initialize=false,protectL
       showMountConflict(local,remote);
       return false;
     }
-    await applyMountedSnapshot(remote,false);
+    const previous = candidate?.journal && candidate.journal.journal === link.journal?.journal && !remember
+      ? link.journalBase : null;
+    await applyMountedSnapshot(remote,false,previous);
     unlockEditor();
     return true;
   }catch(error){
@@ -581,12 +634,12 @@ async function chooseAndMountFile(){
     setMountBusy(false);
   }
 }
-async function readFileSnapshot({reconcile=false}={}){
+async function readFileSnapshot({reconcile=false,metadataOnly=false,opening=false}={}){
   if(!usingDirectoryStorage())return readSnapshotFromHandle(fileHandle);
   const native=!!directoryHandle.nativeSync;
   // A read for the calendar must not authorize overwriting a newer diary body.
   const handle=native&&!reconcile?nativeSyncDirectory(directoryHandle):directoryHandle;
-  return readSnapshotFromDirectoryHandle(handle,{requireDiary:native});
+  return readSnapshotFromDirectoryHandle(handle,{requireDiary:native,metadataOnly,opening});
 }
 async function restoreCalendarFromCloud(report){
   if(!fileHandle&&!directoryHandle){
@@ -600,7 +653,7 @@ async function restoreCalendarFromCloud(report){
       report('请授予同步目录的读写权限后再试。');
       return false;
     }
-    const remote=await readFileSnapshot();
+    const remote=await readFileSnapshot({metadataOnly:true});
     const remoteTodos=normalizeTodos(remote&&remote.todos);
     const count=Object.values(remoteTodos).reduce((sum,items)=>sum+items.length,0);
     if(!count){
@@ -815,7 +868,26 @@ async function writeToHandle(snapshot,{retrySave=true}={}){
       }
       if(e.name==='DiaryRevisionChanged'){
         try{
-          showMountConflict(draft,await readFileSnapshot({reconcile:true}));
+          const current=directoryHandle;
+          const candidate=nativeSyncDirectory(current);
+          const remote=await readSnapshotFromDirectoryHandle(candidate,{requireDiary:true});
+          directoryHandle=candidate;
+          if(retrySave && current.journalBase && current.journal.journal===candidate.journal?.journal &&
+             !journalStore.diverged(current.journal,candidate.journal)){
+            const merged=journalMerge.merge(current.journalBase,draft,remote);
+            if(merged){
+              await persistDesktopDraft(merged);
+              if(!unsavedRecovery){
+                displayMountedSnapshot(merged);
+                if(await writeToHandle(merged,{retrySave:false})){
+                  unlockEditor();
+                  return true;
+                }
+                return false;
+              }
+            }
+          }
+          showMountConflict(draft,remote);
           return false;
         }catch(readError){console.error('无法读取更新后的同步文件',readError)}
       }
@@ -848,6 +920,9 @@ function handleImport(e){
   r.onload=async ev=>{
     try{
       let raw=JSON.parse(ev.target.result);
+      if(raw?.format===journalStore.format||!(raw?.version===SNAPSHOT_VERSION_V2?Array.isArray(raw.blocks):typeof raw?.doc==='string')){
+        throw new Error('A backup must contain the complete diary');
+      }
       if(raw&&raw.version===SNAPSHOT_VERSION_V2&&usingDirectoryStorage()){
         raw=await hydrateDirectorySnapshotAssets(raw,directoryHandle);
       }

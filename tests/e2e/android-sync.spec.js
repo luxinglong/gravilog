@@ -595,7 +595,9 @@ test('a short OneDrive outage keeps progress active and recovers without a secon
   await page.evaluate(() => {
     const send = GravilogOneDrive.request;
     window.revisions = 0;
+    window.retryFlags = [];
     GravilogOneDrive.request = (tag, op, json) => {
+      if (op === 'revision') retryFlags.push(!!JSON.parse(json).retry);
       if (op === 'revision' && ++revisions <= 2) {
         gravilogOneDriveResult(tag, JSON.stringify({ error: '连接中断', retryable: true }));
       } else send(tag, op, json);
@@ -610,6 +612,7 @@ test('a short OneDrive outage keeps progress active and recovers without a secon
   await expect(page.locator('#doc')).toContainText('重试成功');
   await expect(indicator).toHaveCount(0);
   expect(await page.evaluate(() => revisions)).toBe(3);
+  expect(await page.evaluate(() => retryFlags)).toEqual([false, true, true]);
 });
 
 test('an authorization failure is shown immediately without repeating the request', async ({ page }) => {
@@ -667,4 +670,179 @@ test('only matching canvas pairs from the same OneDrive base avoid repeat downlo
     return { cold, warm, changed };
   });
   expect(result).toEqual({ cold: 24, warm: 0, changed: 2 });
+});
+
+test('after three interrupted checks the phone catches up without an online event', async ({ page }) => {
+  const times = await page.evaluate(async () => {
+    const send = GravilogOneDrive.request;
+    let attempts = 0;
+    GravilogOneDrive.request = (tag, op, json) => {
+      if (op === 'revision' && ++attempts <= 3) {
+        return gravilogOneDriveResult(tag, JSON.stringify({ error: '连接中断', retryable: true }));
+      }
+      send(tag, op, json);
+    };
+    remote('<p>电脑已上传</p>', '2');
+    const start = performance.now();
+    await gravilogCheckFolder();
+    const failed = performance.now();
+    const status = document.getElementById('phoneSave');
+    const offline = status.textContent;
+    await new Promise(resolve => {
+      const observer = new MutationObserver(() => {
+        if (status.textContent !== '已同步' || doc.textContent !== '电脑已上传') return;
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(status, { childList: true });
+    });
+    const done = performance.now();
+    return { attempts, offline, total: Math.round(done - start), recovery: Math.round(done - failed) };
+  });
+  console.log('Interrupted OneDrive checks (ms)', times);
+  expect(times.offline).toBe('仅本机');
+  expect(times.attempts).toBe(4);
+  expect(times.recovery).toBeLessThan(3000);
+});
+
+test('a route change checks the current revision and does not duplicate a pending read', async ({ page }) => {
+  await page.evaluate(() => {
+    const send = GravilogOneDrive.request;
+    window.probes = [];
+    GravilogOneDrive.request = (tag, op, json) => {
+      if (op === 'revision') probes.push(JSON.parse(json).revision);
+      send(tag, op, json);
+    };
+    window.holdRead = true;
+    remote('<p>网络切换后的版本</p>', '2');
+    gravilogNetworkChanged();
+  });
+  await page.waitForFunction(() => !!window.resumeRead);
+  await page.evaluate(async () => {
+    gravilogNetworkChanged();
+    resumeRead();
+    await gravilogCheckFolder();
+    await gravilogCheckFolder();
+  });
+  await expect(page.locator('#doc')).toHaveText('网络切换后的版本');
+  expect(await page.evaluate(() => probes)).toEqual(['1', '2']);
+});
+
+test('a long Retry-After suppresses short retries and preserves the offline base', async ({ page }) => {
+  await page.clock.install();
+  await page.evaluate(async () => {
+    const send = GravilogOneDrive.request;
+    window.probes = 0;
+    GravilogOneDrive.request = (tag, op, json) => {
+      if (op === 'revision' && ++probes === 1) {
+        return gravilogOneDriveResult(tag, JSON.stringify({ error: '请求受限', retryable: true, retryAfterMs: 15000 }));
+      }
+      send(tag, op, json);
+    };
+    remote('<p>限流结束</p>', '2');
+    await gravilogCheckFolder();
+  });
+  await page.clock.fastForward(14000);
+  expect(await page.evaluate(() => [probes, localFile('base.json').revision])).toEqual([1, '1']);
+  await page.clock.fastForward(1100);
+  await expect(page.locator('#doc')).toHaveText('限流结束');
+  expect(await page.evaluate(() => probes)).toBe(2);
+});
+
+for(const sqlite of [false,true])test('a 2.0 cloud diary reuses verified parts after restart and uploads only changes, SQLite '+sqlite, async ({page}) => {
+  if(sqlite)await page.addInitScript(()=>{
+    window.cacheHits=0;
+    Object.assign(GravilogDiary,{
+      cachedPart(scope,hash){
+        const data=sessionStorage['db:'+scope+':'+hash];
+        if(data)cacheHits++;
+        return data||'';
+      },
+      cachePart(scope,hash,data){
+        sessionStorage['db:'+scope+':'+hash]=data;
+        return true;
+      },
+      retainParts(id,journal,json){
+        const keep=JSON.parse(json).map(hash=>'db:'+id+':'+journal+':'+hash);
+        for(const key of Object.keys(sessionStorage)){
+          if(key.startsWith('db:'+id+':')&&!keep.includes(key))sessionStorage.removeItem(key);
+        }
+      }
+    });
+  });
+  await page.addInitScript(() => {
+    const send = GravilogOneDrive.request;
+    window.partReads = [];
+    window.partWrites = [];
+    GravilogOneDrive.request = (tag, op, json) => {
+      const {path, data} = JSON.parse(json);
+      const reply = value => queueMicrotask(() => gravilogOneDriveResult(tag, JSON.stringify(value)));
+      if (sessionStorage.offline) return send(tag, op, json);
+      if (path?.startsWith('parts/')) {
+        if (op==='write') {
+          partWrites.push(path);
+          sessionStorage[path]=data;
+          return reply({});
+        }
+        partReads.push(path);
+        return reply({data:sessionStorage[path] ?? null});
+      }
+      if (op==='write' && path==='diary.json') {
+        sessionStorage.cloud=data;
+        sessionStorage.rev=String(+sessionStorage.rev+1);
+        return reply({revision:sessionStorage.rev});
+      }
+      send(tag,op,json);
+    };
+  });
+  await page.reload();
+  await page.waitForFunction(()=>syncReady);
+  await page.evaluate(async () => {
+    const snapshot=normalizeSnapshot({doc:'<p data-block-id="a" data-written-on="2026-01-01">一</p><p data-block-id="b" data-written-on="2026-02-01">二</p>'});
+    // Simulate an independent desktop publishing a migrated directory.
+    const target=nativeSyncDirectory(directoryHandle, null);
+    target.offlineSync=null;
+    const revision = desktopDiarySync.revision;
+    desktopDiarySync.revision = async () => null; // New desktop directory has no index yet.
+    try { await journalStore.publish(target,snapshot,{migrate:true}); }
+    finally { desktopDiarySync.revision = revision; }
+    sessionStorage.removeItem('base.json');
+  });
+  await page.reload();
+  await expect(page.locator('#doc')).toHaveText('一二');
+  await expect(page.locator('#phoneSave')).toHaveText('已同步');
+  expect(await page.evaluate(()=>partReads.length)).toBe(5);
+  await page.evaluate(()=>{sessionStorage.offline='1';});
+  await page.reload();
+  await expect(page.locator('#phoneSave')).toHaveText('仅本机');
+  await page.evaluate(async()=>{
+    await edit('<p data-block-id="a" data-written-on="2026-01-01">一</p><p data-block-id="b" data-written-on="2026-02-01">修改</p>');
+  });
+  await expect(page.locator('#phoneSave')).toHaveText('待同步');
+  await page.reload();
+  await expect(page.locator('#doc')).toHaveText('一修改');
+  await expect(page.locator('#phoneSave')).toHaveText('待同步');
+  await page.evaluate(()=>{delete sessionStorage.offline; dispatchEvent(new Event('online'));});
+  await expect(page.locator('#phoneSave')).toHaveText('已同步');
+  const result=await page.evaluate(async()=>{
+    const snapshot=await readSnapshotFromDirectoryHandle(nativeSyncDirectory(directoryHandle),{requireDiary:true});
+    return {written:partWrites.length,reads:partReads.length,doc:snapshot.doc,
+      format:localFile('cloud').format,draft:localFile('draft.json')};
+  });
+  expect(result).toMatchObject({format:'gravilog-journal',draft:null,reads:0});
+  expect(result.doc).toContain('修改');
+  expect(result.written).toBeGreaterThan(0);
+  expect(result.written).toBeLessThanOrEqual(2);
+  if(sqlite){
+    const cache=await page.evaluate(async()=>{
+      const keys=Object.keys(sessionStorage).filter(k=>k.startsWith('db:'));
+      const hitCount=cacheHits;
+      sessionStorage[keys[0]]=btoa('corrupt');
+      const fresh=nativeSyncDirectory({id:directoryHandle.id,name:'cold'});
+      const copy=await readSnapshotFromDirectoryHandle(fresh);
+      return {count:keys.length,hits:cacheHits-hitCount,reads:partReads.length,same:copy.doc===directoryHandle.journalBase.doc};
+    });
+    expect(cache.hits).toBeGreaterThan(0);
+    expect(cache).toMatchObject({count:5,reads:1,same:true});
+  }
 });
