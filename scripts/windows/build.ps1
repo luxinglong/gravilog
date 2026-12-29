@@ -78,9 +78,21 @@ try {
     [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), $utf8)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'main.cjs'), (Join-Path $PSScriptRoot 'preload.cjs'), (Join-Path $PSScriptRoot 'release.json'), (Join-Path $root 'desktop/release-info.cjs'), (Join-Path $root 'desktop/download.cjs'), (Join-Path $root 'desktop/windows-update.cjs'), (Join-Path $root 'desktop/sync-directory.cjs'), (Join-Path $root 'desktop/editor-menu.cjs'), (Join-Path $root 'desktop/douban.cjs'), (Join-Path $root 'desktop/library-sources.cjs') -Destination $app
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'titlebar.css'), (Join-Path $PSScriptRoot 'settings.js') -Destination $web
-    & $rcedit $launcher --set-icon $icon --set-version-string FileDescription 'Gravilog' --set-version-string ProductName 'Gravilog' --set-version-string OriginalFilename 'Gravilog.exe' --set-file-version $version --set-product-version $version
-    if ($LASTEXITCODE -ne 0) { throw 'Electron executable metadata update failed.' }
-    Rename-Item -LiteralPath $launcher -NewName 'Gravilog.exe'
+    # The icon builder's Electron helpers may still hold its executable open.
+    # Edit a fresh copy and never package a partially updated executable.
+    $product = Join-Path $runtime 'Gravilog.exe'
+    for ($attempt = 1; $attempt -le 4; $attempt++) {
+        Copy-Item -LiteralPath $launcher -Destination $product -Force
+        & $rcedit $product --set-icon $icon --set-version-string FileDescription 'Gravilog' --set-version-string ProductName 'Gravilog' --set-version-string OriginalFilename 'Gravilog.exe' --set-file-version $version --set-product-version $version
+        if ($LASTEXITCODE -eq 0) { break }
+        if ($attempt -eq 4) { throw "Electron executable metadata update failed (exit $LASTEXITCODE)." }
+        Start-Sleep -Seconds $attempt
+    }
+    $metadata = [Diagnostics.FileVersionInfo]::GetVersionInfo($product)
+    if ($metadata.ProductName -ne 'Gravilog' -or $metadata.ProductVersion -notin @($version, "$version.0")) {
+        throw "Unexpected Windows executable metadata: $($metadata.ProductName) $($metadata.ProductVersion)"
+    }
+    Remove-Item -LiteralPath $launcher
     if ($UnpackedDirectory) {
         if (Test-Path -LiteralPath $UnpackedDirectory) { throw 'Unpacked output directory already exists.' }
         Copy-Item -LiteralPath $runtime -Destination $UnpackedDirectory -Recurse
