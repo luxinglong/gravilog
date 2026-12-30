@@ -101,11 +101,11 @@ test('mixed shelves keep the current read and available cover photos face out wi
   books[5].cover = 'photo';
   const rows = shelves.layout(books, 1040, 'mixed');
   expect(rows).toEqual(shelves.layout(books, 1040, 'mixed'));
-  const items = rows.flatMap(row => row.items);
-  expect(items.map(item => item.book.id)).toEqual(books.map(book => book.id));
+  const items = rows.flatMap((row) => row.items);
+  expect(items.map((item) => item.book.id)).toEqual(books.map((book) => book.id));
   expect(items[3].cover).toBe(true);
   expect(items[5].cover).toBe(true);
-  expect(items.some(item => !item.cover)).toBe(true);
+  expect(items.some((item) => !item.cover)).toBe(true);
 });
 
 test('shelf layout fits each group at mobile and desktop widths without dropping or repeating books', () => {
@@ -113,11 +113,11 @@ test('shelf layout fits each group at mobile and desktop widths without dropping
   for (const width of [256, 288, 351, 480, 500, 720, 910, 1040]) {
     for (const mode of ['mixed', 'spines']) {
       const rows = shelves.layout(books, width, mode);
-      expect(rows.flatMap(row => row.items.map(item => item.book.id))).toEqual(books.map(book => book.id));
+      expect(rows.flatMap((row) => row.items.map((item) => item.book.id))).toEqual(books.map((book) => book.id));
       for (const { items, edge } of rows) {
         expect(items.reduce((total, item) => total + item.width, edge * 2)).toBeLessThanOrEqual(width);
-        expect(items.some(item => item.cover)).toBe(mode === 'mixed');
-        expect(items.some(item => !item.cover)).toBe(true);
+        expect(items.some((item) => item.cover)).toBe(mode === 'mixed');
+        expect(items.some((item) => !item.cover)).toBe(true);
       }
     }
   }
@@ -130,11 +130,101 @@ test('wide cabinets reserve both side panels and the divider without stranding a
       for (const mode of ['mixed', 'spines']) {
         const bays = shelves.layout(books, width, mode, { columns: 2, panel: 7 });
         expect(bays.length % 2).toBe(0);
-        expect(bays.flatMap(bay => bay.items.map(item => item.book.id))).toEqual(books.map(book => book.id));
+        expect(bays.flatMap((bay) => bay.items.map((item) => item.book.id))).toEqual(books.map((book) => book.id));
         for (const { items, edge } of bays) {
           expect(items.length).toBeGreaterThan(0);
           expect(items.reduce((total, item) => total + item.width, edge * 2)).toBeLessThanOrEqual((width - 21) / 2);
         }
+      }
+    }
+  }
+});
+
+test('the cabinet scales down to the filtered result and has no filler bays', () => {
+  const books = Array.from({ length: 184 }, (_, id) => ({ id, title: '第' + id + '本' }));
+  books[40].state = '在读';
+  const space = { availableHeight: 718 };
+  expect(shelves.plan(books.length, 670, 'mixed', space)).toMatchObject({ columns: 5, rows: 5 });
+  const bays = shelves.layout(books, 670, 'mixed', space);
+  expect(bays).toHaveLength(25);
+  expect(bays.some((bay) => bay.stack)).toBe(true);
+  expect(bays.flatMap((bay) => bay.items).find((item) => item.book === books[40]).cover).toBe(true);
+  const one = shelves.plan(1, 670, 'mixed', space);
+  expect(one).toMatchObject({ columns: 1, rows: 1 });
+  expect(one.width).toBeLessThan(300);
+  expect(shelves.plan(0, 670, 'mixed', space)).toMatchObject({ columns: 0, rows: 0 });
+  expect(shelves.layout([], 670, 'mixed', space)).toEqual([]);
+});
+
+test('David shares a bay with upright books on both sides without changing the reading order', () => {
+  const books = Array.from({ length: 184 }, (_, id) => ({ id, title: '第' + id + '册' }));
+  books[60].state = '在读';
+  for (const [width, touch, position] of [
+    [670, false, 7],
+    [351, true, 3],
+    [291, true, 3],
+    [256, true, 1],
+  ]) {
+    const options = { touch, sculpture: true };
+    const plan = shelves.plan(books.length, width, 'mixed', options);
+    const bays = shelves.layout(books, width, 'mixed', options);
+    expect(bays).toHaveLength(plan.rows * plan.columns);
+    expect(bays.filter((bay) => bay.sculpture)).toEqual([bays[position]]);
+    const { sculpture, items: neighbors } = bays[position];
+    expect(sculpture.width).toBeLessThan(plan.bayWidth / 2);
+    expect(neighbors[0].center).toBeLessThan(sculpture.center);
+    expect(neighbors.at(-1).center).toBeGreaterThan(sculpture.center);
+    for (const item of neighbors) {
+      expect(item.stack).toBe(false);
+      expect(item.tilt).toBe(0);
+      expect(Math.abs(item.center - sculpture.center)).toBeGreaterThanOrEqual(
+        (item.width + sculpture.width) / 2 - 0.01,
+      );
+    }
+    const items = bays.flatMap((bay) => bay.items);
+    expect(items.map((item) => item.book.id)).toEqual(books.map((book) => book.id));
+    expect(items[60].cover).toBe(true);
+    expect(shelves.layout(books.slice(0, 2), width, 'mixed', options).some((bay) => bay.sculpture)).toBe(false);
+  }
+});
+
+test('tilted and stacked volumes stay inside their bays at changing collection sizes', () => {
+  const library = Array.from({ length: 540 }, (_, id) => ({ id, title: '藏书 ' + id }));
+  for (const [width, touch] of [
+    [256, true],
+    [351, true],
+    [506, false],
+    [670, false],
+    [1050, false],
+  ]) {
+    for (const count of [1, 2, 3, 7, 18, 19, 54, 55, 184, 185, 540]) {
+      const books = library.slice(0, count);
+      const options = { touch, availableHeight: 650, sculpture: true };
+      for (const mode of ['mixed', 'spines']) {
+        const { columns, rows, bayWidth, height } = shelves.plan(count, width, mode, options);
+        const bays = shelves.layout(books, width, mode, options);
+        expect(bays).toHaveLength(rows * columns);
+        expect(bays.flatMap((bay) => bay.items.map((item) => item.book.id))).toEqual(books.map((book) => book.id));
+        expect(bays.every((bay) => bay.items.length > 0)).toBe(true);
+        expect(
+          bays.every(({ stack, items }) => {
+            if (stack) {
+              return (
+                items.reduce((total, item) => total + item.width, 0) <= height &&
+                items.every((item) => item.height <= bayWidth && !item.cover)
+              );
+            }
+            return items.every((item) => {
+              const displacement = item.height * Math.sin((item.tilt * Math.PI) / 180);
+              return (
+                item.center - item.width / 2 + Math.min(displacement, 0) >= -0.01 &&
+                item.center + item.width / 2 + Math.max(displacement, 0) <= bayWidth + 0.01 &&
+                item.height <= height &&
+                item.width > 0
+              );
+            });
+          }),
+        ).toBe(true);
       }
     }
   }

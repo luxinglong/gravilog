@@ -27,7 +27,7 @@
 <link rel="stylesheet" href="./src/canvas/mermaid/editor.css">
 <link rel="stylesheet" href="./src/canvas/excalidraw.bundle.css?v=20260528-excalidraw">
 <link rel="stylesheet" href="./src/styles/main.css?v=profile-storage">
-<link rel="stylesheet" href="./src/styles/library.css?v=108">
+<link rel="stylesheet" href="./src/styles/library.css?v=shelf9">
 <link rel="stylesheet" href="./src/styles/tasks.css?v=108">
 <link rel="stylesheet" href="./src/styles/profile.css?v=108">
 </head>
@@ -243,32 +243,43 @@
   </section>
 </dialog>
 <dialog id="library" aria-labelledby="libraryTitle">
-  <header class="task-header">
-    <div class="lib-brand"><img src="./src/assets/symbol-print.svg" width="22" alt="Gravilog"></div>
-    <button class="task-back" id="libraryBack">‹ 返回日记</button>
+  <header class="lib-header">
+    <div class="lib-compact-title">
+      <button type="button" id="libraryBrowse" aria-controls="libraryTools" aria-expanded="false" title="搜索、筛选和切换视图">图书馆</button>
+    </div>
   </header>
   <main>
     <div class="lib-wrap">
-      <button type="button" class="mac-diary-back" id="libraryMacBack" aria-label="返回日记">‹ 日记</button>
-      <div class="lib-row lib-heading">
-        <h2 id="libraryTitle">图书馆</h2>
-        <div id="libraryViews" role="group" aria-label="书架视图"></div>
-        <div class="lib-controls"><button id="libraryBatch" hidden>批量导入</button><button id="libraryImportEpub">导入 EPUB</button><button id="libraryAdd">添加书籍</button></div>
-      </div>
-      <section class="lib-hero" aria-label="读书不二" hidden>
-        <canvas id="libraryScene" width="1440" height="560" aria-hidden="true"></canvas>
-        <div id="libraryFocus"></div>
-      </section>
-      <div class="lib-tools">
-        <nav id="libraryTabs" aria-label="阅读状态"></nav>
+      <aside class="lib-tools" id="libraryTools" aria-label="浏览藏书">
+        <div class="lib-heading">
+          <h2 id="libraryTitle" tabindex="-1" autofocus><button type="button" id="libraryClose" title="关闭图书馆（Esc）" aria-keyshortcuts="Escape">图书馆</button></h2>
+          <div class="lib-controls">
+            <button type="button" id="libraryMenuToggle" aria-label="图书馆操作" aria-expanded="false" aria-controls="libraryMenu" title="图书馆操作"></button>
+            <div id="libraryMenu" role="group" aria-label="图书馆操作" hidden>
+              <button id="libraryAdd">添加书籍</button>
+              <button id="libraryImportEpub">导入 EPUB</button>
+              <button id="libraryBatch" hidden>批量导入</button>
+            </div>
+          </div>
+        </div>
         <div class="lib-filters">
-          <label class="lib-search"><input type="search" id="libraryQuery" placeholder="搜索书名、作者" aria-label="搜索书名、作者"></label>
-          <select id="libraryFormat" aria-label="藏书形式"><option value="全部">全部形式</option><option>纸书</option><option>电子书</option></select>
+          <label class="lib-search"><input type="search" id="libraryQuery" placeholder="搜索书名、作者" aria-label="搜索书名、作者" aria-keyshortcuts="/ Control+f Meta+f" enterkeyhint="search" autocomplete="off"></label>
           <button id="libraryAdvanced" aria-label="分组和筛选" aria-expanded="false" aria-controls="libraryOptions" title="分组和筛选"></button>
         </div>
+        <div id="libraryOptions" hidden>
+          <select id="libraryFormat" aria-label="藏书形式"><option value="全部">全部形式</option><option>纸书</option><option>电子书</option></select>
+        </div>
+        <nav id="libraryTabs" aria-label="阅读状态"></nav>
+        <div id="libraryViews" role="group" aria-label="书架视图"></div>
+        <nav id="libraryYears" aria-label="出版年份"></nav>
+        <button type="button" id="libraryDismiss">关闭图书馆</button>
+      </aside>
+      <div class="lib-collection">
+        <div id="libraryGrid"></div>
       </div>
-      <div id="libraryOptions" hidden></div>
-      <div id="libraryGrid"></div>
+      <div class="lib-dock">
+        <aside id="libraryFocus" aria-label="图书预览" hidden></aside>
+      </div>
     </div>
   </main>
 </dialog>
@@ -535,11 +546,12 @@
 
 <script src="./src/core/date-bootstrap.js?v=20260524-calendar-room"></script>
 <script src="./src/editor/math-editing.js?v=task-list"></script>
-<script src="./src/library/artwork.js"></script>
-<script src="./src/library/shelves.js"></script>
+<script src="./src/library/artwork.js?v=shelf3"></script>
+<script src="./src/library/shelves.js?v=shelf8"></script>
+<script src="./src/library/browse.js?v=shelf6"></script>
 <script src="./src/library/reading-state.js"></script>
 <script src="./src/library/epub.js"></script>
-<script src="./src/library/library.js?v=108"></script>
+<script src="./src/library/library.js?v=shelf10"></script>
 <script src="./src/tasks/task-store.js?v=108"></script>
 <script src="./src/editor/edit-window.js"></script>
 <script src="./src/core/mac-gravity.js"></script>

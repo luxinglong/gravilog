@@ -1,12 +1,11 @@
 // Decorative SVGs are rendered on demand. No generated artwork is stored in the journal.
 const libraryArtwork = (() => {
   const icons = {
-    mixed: 'M3 4h8v16H3z M15 4v16 M19 4l2 16',
     covers: 'M3 4h7v16H3z M14 4h7v16h-7z',
-    spines: 'M4 4v16 M8 4v16 M12 4v16 M16 4l4 16',
+    previous: 'M21 12H3m7-7-7 7 7 7',
+    next: 'M3 12h18m-7-7 7 7-7 7',
     plus: 'M5 12h14M12 5v14',
     filters: 'M3 7h4m4 0h10M3 17h10m4 0h4M7 4v6h4V4zM13 14v6h4v-6z',
-    search: 'M17 17l4 4M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
     bookmark: 'M6 3h12v18l-6-4-6 4z',
     info: 'M12 11v5m0-9v.1M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
     pen: 'M14 5l5 5M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15z',
@@ -468,5 +467,24 @@ const libraryArtwork = (() => {
     }
     return '<svg aria-hidden="true" viewBox="0 0 200 300" text-anchor="middle">' + art + '</svg>';
   }
-  return { icon, landscape, cover, bookSeed };
+  const cat = `<svg class="lib-cat" aria-hidden="true" viewBox="0 0 72 40" fill="#df492f">
+    <ellipse cx="39" cy="36.5" rx="29" ry="2" fill="#5b2c15" opacity=".18"/>
+    <path class="lib-tail" d="M29 31C18 32 16 37 9 33S3 21 9 21q4 0 4 4" fill="none" stroke="#df492f" stroke-linecap="round" stroke-width="5"/>
+    <path d="M16 31C14 16 32 10 45 19L57 34Q52 37 28 36Q17 36 16 31"/>
+    <path fill="#b93823" d="M24 18q0 5 5 7l-1-9m3 0q0 5 4 6l1-6M19 33q10 4 15-4-2 8-15 4"/>
+    <g class="lib-cat-head">
+      <path d="M39 18 38 5Q38 3 40 4L50 11Q55 10 59 12L68 5Q70 4 69 8L67 22C69 36 41 38 38 27Q36 23 39 18"/>
+      <path fill="#8d3027" d="M41 9l6 5-5 2m24-6-5 5 4 2"/>
+      <path fill="#b93823" d="M50 11l2 6 2-6m1 0 1 5 2-5"/>
+      <path d="M50 29q4 5 8 0l-4-4z" fill="#ffb77d"/>
+      <g stroke="#33201e" stroke-width="1.45" fill="none" stroke-linecap="round">
+        <path class="lib-closed-eyes" d="M44 23q3 3 6 0m8 0q3 3 6 0"/>
+        <g class="lib-open-eyes" fill="#33201e"><ellipse cx="47" cy="22" rx="1.7" ry="2.4"/><ellipse cx="61" cy="22" rx="1.7" ry="2.4"/></g>
+        <path d="M53 26h2l-1 1m-2 1q2 1 2-1 0 2 2 1"/>
+      </g>
+      <path stroke="#fff2db" stroke-width=".75" d="m43 26-10-2m10 4-10 1m31-3 7-1m-7 3 7 2"/>
+    </g>
+    <path d="M34 34q4-5 12 0c3 5-5 6-7 4zm18 0q6-4 10-1c4 5-6 7-8 4z" fill="#ef6442"/>
+  </svg>`;
+  return { icon, landscape, cover, bookSeed, cat };
 })();

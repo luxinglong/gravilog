@@ -95,7 +95,7 @@ test('keeps the corner status compact and consolidates diary files under the ava
   await expect(status).toHaveRole('status');
   await expect(status).toHaveText('未保存');
   await expect(page.locator('.journal-brand img')).toBeVisible();
-  for (const mark of ['.journal-brand', '.lib-brand', '#taskCenter .task-header', '.mount-brand']) {
+  for (const mark of ['.journal-brand', '#taskCenter .task-header', '.mount-brand']) {
     await expect(page.locator(mark)).not.toContainText('Gravilog');
     await expect(page.locator(mark + ' img')).toHaveAttribute('alt', 'Gravilog');
   }

@@ -71,6 +71,7 @@ test('Windows shelf imports multiple EPUBs offline, saves book records and keeps
   });
   await openShelf(page);
   const chooser = page.waitForEvent('filechooser');
+  await page.locator('#libraryMenuToggle').click();
   await page.locator('#libraryImportEpub').click();
   await (
     await chooser
@@ -107,6 +108,7 @@ test('rejects malformed files, allows a retry and handles an EPUB without a cove
     unlockEditor();
     diaryLibrary.pick();
   });
+  await page.locator('#libraryMenuToggle').click();
   await page.locator('#libraryAdd').click();
   const panel = page.locator('#libraryDetail');
   const input = panel.locator('input[accept*="epub"]');
@@ -176,6 +178,7 @@ test.describe('Android WebView', () => {
       await page.goto(origin + '/app/index.html');
       await expect(page.locator('#mountGate')).toBeHidden();
       await openShelf(page);
+      await page.locator('#libraryMenuToggle').tap();
       await page.locator('#libraryAdd').tap();
       const panel = page.locator('#libraryDetail');
       const chooser = page.waitForEvent('filechooser');
@@ -190,6 +193,16 @@ test.describe('Android WebView', () => {
       await expect(page.locator('#mountGate')).toBeHidden();
       await openShelf(page);
       await expect(page.locator('#libraryGrid')).toContainText('样书 3');
+      await page.locator('#libraryBrowse').tap();
+      await expect(page.locator('#libraryTools')).toBeVisible();
+      expect(await page.evaluate(() => window.gravilogBack())).toBe(true);
+      await expect(page.locator('#libraryTools')).toBeHidden();
+      await page.locator('#libraryGrid .lib-open').tap();
+      expect(await page.evaluate(() => window.gravilogBack())).toBe(true);
+      await expect(panel).toBeHidden();
+      await expect(page.locator('#library')).toBeVisible();
+      expect(await page.evaluate(() => window.gravilogBack())).toBe(true);
+      await expect(page.locator('#library')).toBeHidden();
     } finally {
       rmSync(stage, { recursive: true, force: true });
     }

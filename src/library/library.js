@@ -38,18 +38,95 @@ const diaryLibrary = (() => {
     return node;
   }
   const confirmDialog = byId('libraryConfirm');
-  const hero = shelf.querySelector('.lib-hero');
   const focus = byId('libraryFocus');
+  const dock = focus.parentElement;
   const tabs = byId('libraryTabs');
   const advanced = byId('libraryAdvanced');
   const options = byId('libraryOptions');
   const {icon} = libraryArtwork;
-  let painted = false;
+  let previewId = null;
   let lastFinished = null;
 
-  byId('libraryImportEpub').insertAdjacentHTML('afterbegin',icon('book'));
-  byId('libraryAdd').insertAdjacentHTML('afterbegin',icon('plus'));
-  shelf.querySelector('.lib-search').insertAdjacentHTML('afterbegin',icon('search'));
+  const menu = byId('libraryMenu');
+  const menuToggle = byId('libraryMenuToggle');
+  const controls = menu.parentElement;
+  const compact = matchMedia('(max-width: 940px)');
+  const bottomBar = matchMedia('(max-width: 740px), (max-width: 940px) and (orientation: portrait)');
+  const tools = byId('libraryTools');
+  const browseToggle = byId('libraryBrowse');
+  const queryInput = byId('libraryQuery');
+  const closeTitle = byId('libraryClose');
+  closeTitle.onclick = byId('libraryDismiss').onclick = () => shelf.close();
+  // The compact header opens the same controls as the desktop sidebar.
+  function showTools(open, restoreFocus = false) {
+    const expanded = compact.matches && open;
+    if (expanded) showMenu(false);
+    tools.hidden = compact.matches && !expanded;
+    shelf.classList.toggle('lib-tools-open',expanded);
+    browseToggle.setAttribute('aria-expanded',String(expanded));
+    if (restoreFocus && compact.matches) browseToggle.focus({preventScroll:true});
+  }
+  function dismissOverlay() {
+    if (!menu.hidden) showMenu(false,true);
+    else if (shelf.classList.contains('lib-tools-open')) showTools(false,true);
+    else return false;
+    return true;
+  }
+  function back() {
+    if (confirmDialog.open) confirmDialog.close();
+    else if (detail.open) detail.close();
+    else if (!shelf.open) return false;
+    else if (!dismissOverlay()) shelf.close();
+    return true;
+  }
+  browseToggle.onclick = event => {
+    showTools(tools.hidden);
+    if (!tools.hidden && !event.detail) queryInput.focus();
+  };
+  shelf.addEventListener('focusin',event => {
+    if (compact.matches && !tools.hidden && !tools.contains(event.target) && event.target !== browseToggle) showTools(false);
+  });
+  shelf.addEventListener('click', event => {
+    if (!compact.matches || tools.hidden || event.target === browseToggle) return;
+    if (!tools.contains(event.target) || event.target.closest('#libraryViews button,#libraryTabs button')) {
+      showTools(false,true);
+    }
+  });
+  shelf.addEventListener('cancel', event => {
+    if (dismissOverlay()) event.preventDefault();
+  });
+  menuToggle.innerHTML = icon('plus');
+  function showMenu(open, restoreFocus = false) {
+    if (open) showTools(false);
+    menu.hidden = !open;
+    menuToggle.setAttribute('aria-expanded', String(open));
+    if (restoreFocus) menuToggle.focus({preventScroll:true});
+  }
+  menuToggle.onclick = () => showMenu(menu.hidden);
+  // Return focus before a command opens a modal or the native file picker.
+  menu.addEventListener('click', event => {
+    if (event.target.closest('button')) showMenu(false,true);
+  },true);
+  shelf.addEventListener('pointerdown', event => {
+    if (!menu.hidden && !controls.contains(event.target)) showMenu(false);
+  },true);
+  controls.addEventListener('focusout', event => {
+    if (!menu.hidden && !controls.contains(event.relatedTarget)) showMenu(false);
+  });
+  controls.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !menu.hidden) {
+      event.preventDefault();
+      showMenu(false,true);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      showMenu(true);
+      const items = Array.from(menu.querySelectorAll('button:not(:disabled,[hidden])'));
+      if (!items.length) return;
+      const current = items.indexOf(event.target);
+      const next = event.key === 'ArrowDown' ? current+1 : current < 0 ? -1 : current-1;
+      items.at(next % items.length)?.focus();
+    }
+  });
   advanced.innerHTML = icon('filters');
   advanced.onclick = () => {
     options.hidden = !options.hidden;
@@ -107,6 +184,9 @@ const diaryLibrary = (() => {
   }
   function filterByState(state, clear = false) {
     statusFilter = state;
+    previewId = null;
+    if (cabinetEntries && !clear) return highlightBooks();
+    main.scrollTop = 0;
     if (clear) {
       byId('libraryQuery').value = '';
       byId('libraryFormat').selectedIndex = filterRating.selectedIndex = filterYear.selectedIndex = 0;
@@ -115,8 +195,7 @@ const diaryLibrary = (() => {
   }
   function showWanted() {
     filterByState('想读',true);
-    tabs.scrollIntoView({block:'start'});
-    byId('libraryGrid').querySelector('.lib-open')?.focus({preventScroll:true});
+    byId('libraryGrid').querySelector('.lib-open[aria-current=true]')?.focus({preventScroll:true});
   }
   function rules() {
     panel('读书不二');
@@ -141,7 +220,7 @@ const diaryLibrary = (() => {
     }
   }
 
-  // The form, native context menu, book details and hero share a single write gate.
+  // The form, native context menu, book details and preview share a single write gate.
   function saveBook(before, book, onSaved) {
     const id = book.id;
     const changed = before?.state !== book.state;
@@ -156,6 +235,7 @@ const diaryLibrary = (() => {
         lastFinished = finish ? id : null;
         statusFilter = '';
       }
+      previewId = id;
       if (!change(() => collection.set(id,book))) return;
       onSaved();
       if (shelf.open && (start || finish)) shelf.querySelector('main').scrollTop = 0;
@@ -167,62 +247,102 @@ const diaryLibrary = (() => {
   function setReading(book, next) {
     saveBook(book,{...book,state:next},()=>detail.close());
   }
-  function drawFocus(books) {
-    const active = libraryReading.active(collection);
-    const book = active.length === 1 ? active[0] : null;
-    const wanted = books.some(b=>b.state==='想读');
-    const done = collection.get(lastFinished);
-    const editable = canEditBooks();
-    const advancedOn = !!(filterYear.selectedIndex || filterRating.selectedIndex || groupBooks.selectedIndex);
+  const previousBook = action('', () => browser.step(-1), 'previous');
+  const nextBook = action('', () => browser.step(1), 'next');
+  previousBook.setAttribute('aria-label','上一本');
+  nextBook.setAttribute('aria-label','下一本');
+  const position = element('span');
+  const paging = element('div','','lib-paging');
+  paging.append(previousBook,position,nextBook);
+  paging.setAttribute('aria-label','按书架顺序浏览');
+  const jacket = button('',null,'lib-focus-cover');
+  const copy = element('div','','lib-copy');
+  focus.append(jacket, paging, copy);
+  const browser = libraryBrowser({shelf, grid:byId('libraryGrid'), focus, bottomBar, preview:showPreview, art, showTools});
+  let activeBooks = [];
+  let noteIndex;
+
+  function drawTabs(books) {
+    const advancedOn = !!(filterRating.selectedIndex || groupBooks.selectedIndex ||
+      sortBooks.selectedIndex || byId('libraryFormat').selectedIndex);
     advanced.classList.toggle('lib-on',advancedOn);
+    const criteria = [statusFilter,filterYear.selectedIndex && filterYear.value].filter(Boolean);
+    const label = criteria.join(' · ') || (view === 'mixed' ? byId('libraryTitle').textContent : views[view]);
+    browseToggle.textContent = label;
+    browseToggle.classList.toggle('lib-on',advancedOn || !!queryInput.value);
     for (const tab of tabs.children) {
       const state = tab.dataset.state;
       tab.lastChild.textContent = state ? books.filter(b=>b.state===state).length : books.length;
       tab.setAttribute('aria-pressed', String(statusFilter === state));
     }
-    hero.hidden = !!(linking || selected);
-    if (hero.hidden) return;
-    if (!painted) {
-      painted = true;
-      try { libraryArtwork.landscape(byId('libraryScene')); }
-      catch { byId('libraryScene').hidden = true; }
+  }
+
+  function showPreview(book, index, total) {
+    previewId = book?.id ?? null;
+    if (focus.hidden) return;
+    jacket.hidden = !book;
+    if (!book) {
+      jacket.replaceChildren();
+      jacket.onclick = null;
+      paging.hidden = true;
+      copy.replaceChildren(element('p','没有符合条件的书','lib-author'),
+        button('清除筛选',()=>filterByState('',true),'lib-link'));
+      return;
     }
-    const copy = element('div','','lib-copy');
-    const intro = element('div','','lib-intro');
-    const eyebrow = action('读书不二',rules,'bookmark','lib-eyebrow');
-    eyebrow.insertAdjacentHTML('beforeend',icon('info'));
-    const actions = element('div','','lib-actions');
+    const active = activeBooks[0];
+    const editable = canEditBooks();
+    const recent = notes(book.id);
+    jacket.onclick = () => details(book);
+    jacket.setAttribute('aria-label', '查看《' + book.title + '》详情');
+    const nextCover = art(book);
+    const image = nextCover.querySelector('img');
+    const display = () => {
+      if (shelf.open && !focus.hidden && previewId === book.id && collection.get(book.id) === book) {
+        jacket.replaceChildren(nextCover);
+      }
+    };
+    if (image && jacket.firstChild) image.decode().then(display,display);
+    else display();
+    paging.hidden = !total || (total === 1 && index >= 0);
+    position.dataset.year = index >= 0 && filterYear.selectedIndex ? filterYear.value : '';
+    position.textContent = index < 0 ? publicationYear(book) : (index+1) + ' / ' + total;
+    const title = button(book.title, () => details(book), 'lib-book-title');
+    title.title = book.title;
+    const author = element('p', book.author, 'lib-author');
     const meta = element('div','','lib-meta');
-    const heading = element('h3');
-    intro.append(eyebrow,heading,meta);
-    focus.replaceChildren();
-    focus.classList.toggle('lib-empty-focus',!book);
-    if (book) {
-      const cover = button('',()=>details(book),'lib-focus-cover');
-      cover.setAttribute('aria-label','查看在读书籍');
-      cover.append(art(book));
-      focus.append(cover);
-      heading.textContent = book.title;
-      meta.append(element('strong','在读'));
-      for (const text of [book.author,book.format].filter(Boolean)) meta.append(element('i'),element('span',text));
-      meta.append(element('i'),button(notes(book.id).length+' 条笔记',()=>details(book),'lib-link'));
-      const rule = element('p','读完这一本，才能开始下一本。','lib-rule');
-      rule.insertAdjacentHTML('afterbegin',icon('lock'));
-      intro.append(rule);
-      if (editable) actions.append(action('写笔记',()=>writeNote(book),'pen','lib-primary'),
-        action('标为读完',()=>setReading(book,'已读'),'check'));
-    } else if (active.length) {
-      heading.textContent = '选择一本继续读';
-      meta.textContent = '发现 '+active.length+' 本在读书籍。选定一本后，其余移到「想读」，笔记保留。';
-      if (editable) actions.append(action('选择在读书',chooseActive,'book','lib-primary'));
-    } else {
-      heading.textContent = done ? '下一本，读什么？' : '选一本，开始读';
-      meta.textContent = done ? '《'+done.title+'》已读完，笔记已保留。' : '一次只读一本，读完再选下一本。';
-      if (wanted) actions.append(action('从想读中选一本',showWanted,'book','lib-primary'));
-      else if (editable) actions.append(action('添加想读的书',()=>edit(),'plus','lib-primary'));
+    const state = button(book.state, () => filterByState(book.state),'lib-read-state');
+    meta.append(state);
+    for (const text of [book.format,book.rating && '豆瓣 ' + book.rating].filter(Boolean)) meta.append(element('span',text));
+    const edition = editionLabel(book);
+    const actions = element('div', '', 'lib-actions');
+    const info = action('',rules,'info','lib-rules');
+    info.title = '读书不二 · 阅读规则';
+    info.setAttribute('aria-label',info.title);
+    const noteCount = button(recent.length+' 条笔记',()=>details(book),'lib-link');
+    const footer = element('div','','lib-preview-footer');
+    footer.append(noteCount,info);
+    copy.replaceChildren(title,author,meta);
+    if (edition) copy.append(element('p',edition,'lib-edition'));
+    if (book.addedOn) copy.append(element('p',String(book.addedOn).slice(0,10).replaceAll('-','.')+' 入藏','lib-date'));
+    if (recent.length) {
+      const block = recent[0].block;
+      copy.append(button(block.textContent.trim().slice(0,180),()=>showBlock(block),'lib-excerpt'));
     }
-    copy.append(intro,actions);
-    focus.append(copy);
+    if (editable && !linking && !selected) {
+      if (activeBooks.length > 1) {
+        actions.append(action('选择在读书',chooseActive,'book'));
+      } else if (book.id === lastFinished && !active) {
+        copy.append(element('p','下一本，读什么？','lib-finished'));
+        if (Array.from(collection.values()).some(b=>b.state==='想读')) {
+          actions.append(action('从想读中选一本',showWanted,'book'));
+        } else actions.append(action('添加想读的书',()=>edit(),'plus'));
+      } else {
+        actions.append(action('写笔记',()=>writeNote(book),'pen'));
+        if (active === book) actions.append(action('标为读完',()=>setReading(book,'已读'),'check'));
+        else if (!active) actions.append(action(book.state==='已读'?'开始重读':'开始阅读',()=>setReading(book,'在读'),'book'));
+      }
+    }
+    copy.append(footer,actions);
   }
   for (const state of ['',...states]) {
     const tab = button(state || '全部',()=>filterByState(state));
@@ -237,22 +357,15 @@ const diaryLibrary = (() => {
   refreshStatus.setAttribute('role','status');
   const grid = byId('libraryGrid');
   const viewBar = byId('libraryViews');
-  const viewKey = 'gravilog.library.view';
-  const views = {mixed:'混排',covers:'封面',spines:'书脊'};
+  const views = {mixed:'书柜',list:'列表',covers:'封面'};
   let view = 'mixed';
-  try {
-    const saved = localStorage.getItem(viewKey);
-    if (Object.hasOwn(views,saved)) view = saved;
-  } catch { /* The view can still change without local storage. */ }
   for (const [mode,label] of Object.entries(views)) {
-    const control = action('', () => {
+    const control = button(label, () => {
       if (view === mode) return;
       view = mode;
-      try { localStorage.setItem(viewKey,mode); } catch { /* Session only. */ }
+      main.scrollTop = 0;
       draw();
-    },mode);
-    control.append(element('span',label));
-    control.title = mode === 'mixed' ? '自动搭配封面和书脊' : '全部显示' + label;
+    });
     control.dataset.view = mode;
     control.setAttribute('aria-label',label);
     control.setAttribute('aria-controls','libraryGrid');
@@ -274,20 +387,32 @@ const diaryLibrary = (() => {
     const select = element('select');
     select.setAttribute('aria-label',label);
     select.append(...values.map(value => element('option',value)));
-    select.onchange = draw;
+    select.onchange = applyFilters;
     return select;
   }
   const groupBooks = shelfSelect('书架分组',['不分组','按豆瓣评分分组','按出版年份分组']);
   const filterRating = shelfSelect('豆瓣评分筛选',['全部评分',...ratingBands]);
+  const yearNav = byId('libraryYears');
   const filterYear = shelfSelect('出版年份筛选',['全部年份']);
-  options.append(groupBooks,filterRating,filterYear);
-  const sizing = element('span','','lib-measure');
-  shelf.append(sizing);
-  function fitSort() {
-    sizing.textContent = sortBooks.value;
-    sortBooks.style.width = (Math.ceil(sizing.getBoundingClientRect().width) + 44) + 'px';
-  }
-  sortBooks.onchange = () => {fitSort();draw();};
+  const yearList = element('div','','lib-year-list');
+  const moreYears = button('更多年份', () => {
+    const expand = moreYears.getAttribute('aria-expanded') !== 'true';
+    moreYears.setAttribute('aria-expanded', String(expand));
+    moreYears.textContent = expand ? '收起年份' : '更多年份';
+    markYear();
+  },'lib-more-years');
+  moreYears.setAttribute('aria-expanded','false');
+  yearNav.append(filterYear,yearList,moreYears);
+  filterYear.onchange = () => {
+    highlightBooks();
+    if (compact.matches) showTools(false,true);
+  };
+  options.append(groupBooks,filterRating);
+  options.append(button('重置',()=>{
+    sortBooks.selectedIndex = groupBooks.selectedIndex = 0;
+    filterByState('',true);
+  }));
+  sortBooks.onchange = applyFilters;
   byId('libraryGrid').before(refreshStatus);
   const refreshSelected = button('批量刷新豆瓣', async () => {
     if (refreshing || !selected?.size || !canEditBooks()) return;
@@ -334,7 +459,26 @@ const diaryLibrary = (() => {
       draw();
     }
   });
-  byId('libraryBatch').before(selectBooks,selectAll,refreshSelected,deleteSelected);
+  menu.append(selectBooks,selectAll,refreshSelected,deleteSelected);
+  const selectionStatus = button('',()=>selectBooks.click(),'lib-selection');
+  selectionStatus.hidden = true;
+  // Keep one menu, with the same keyboard controls, even when the preview is hidden.
+  function placeLibraryControls() {
+    const restore = controls.contains(document.activeElement);
+    showMenu(false);
+    showTools(false);
+    if (bottomBar.matches) dock.append(selectionStatus,controls);
+    else {
+      grid.before(selectionStatus);
+      const title = compact.matches ? browseToggle : byId('libraryTitle');
+      title.after(controls);
+    }
+    if (restore) menuToggle.focus({preventScroll:true});
+  }
+  compact.addEventListener('change',placeLibraryControls);
+  bottomBar.addEventListener('change',placeLibraryControls);
+  placeLibraryControls();
+
   function removeBooks(ids, label) {
     if (!canEditBooks() || !libraryReading.canRemove(collection, ids) || !window.confirm('从图书馆删除' + label + '？关联的日记原文会保留。')) return false;
     return change(() => {
@@ -352,6 +496,7 @@ const diaryLibrary = (() => {
     metadataCache = null;
     confirmDialog.close();
     lastFinished = null;
+    previewId = null;
     selected = null;
     collection = new Map();
     doc.querySelectorAll(':scope > template[data-library-book]').forEach(record => {
@@ -383,7 +528,7 @@ const diaryLibrary = (() => {
     draw();
     return true;
   }
-  function art(book) {
+  function art(book, lazy = false) {
     const box = element('span','','lib-art');
     box.setAttribute('aria-hidden','true');
     const design = () => { box.innerHTML = libraryArtwork.cover({title:book.title || '未命名',author:book.author}); };
@@ -391,20 +536,28 @@ const diaryLibrary = (() => {
       const img = element('img');
       img.alt = '';
       img.decoding = 'async';
+      if (lazy) img.loading = 'lazy';
       img.onerror = design;
       img.src = book.cover;
       box.append(img);
     } else design();
     return box;
   }
+  // Index the journal once per render, not on every pointer move.
   function notes(id) {
-    return Array.from(doc.querySelectorAll('[data-reading-book]'))
-      .filter(block => block.dataset.readingBook === id && block.textContent.trim())
-      .map(block => {
+    if (!shelf.open || !noteIndex) {
+      noteIndex = new Map();
+      for (const block of doc.querySelectorAll('[data-reading-book]')) {
+        const key = block.dataset.readingBook;
+        if (!block.textContent.trim()) continue;
         const dates = [block.dataset.writtenOn, ...Array.from(block.querySelectorAll('[data-written-on]'), n => n.dataset.writtenOn)].filter(Boolean).sort();
         const last = dates.at(-1) || '';
-        return { block, last, order: block.dataset.readingEdited || last };
-      }).reverse().sort((a,b) => b.order.localeCompare(a.order));
+        if (!noteIndex.has(key)) noteIndex.set(key,[]);
+        noteIndex.get(key).push({block,last,order:block.dataset.readingEdited || last});
+      }
+      for (const items of noteIndex.values()) items.reverse().sort((a,b)=>b.order.localeCompare(a.order));
+    }
+    return noteIndex.get(id) || [];
   }
   function calendar(day) {
     const list = byId('calendarBooks');
@@ -429,11 +582,16 @@ const diaryLibrary = (() => {
     return title.normalize('NFKC').toLowerCase().replace(/[《》\s]/g,'');
   }
   function publication(book) {
-    return book.published || book.edition?.match(/(?:^| · )(\d{4}(?:[-年]\d{1,2}(?:[-月]\d{1,2})?)?)(?:[年月日])?$/)?.[1] || '';
+    const value = book.published || book.edition?.match(/(?:^| · )(\d{4}(?:[-年]\d{1,2}(?:[-月]\d{1,2})?)?)(?:[年月日])?$/)?.[1] || '';
+    return String(value).replace(/^(\d{4}-\d\d-\d\d)T\d\d:.*/, '$1');
   }
   function publicationOrder(book) {
     const [year = 0,month = 0,day = 0] = (publication(book).match(/\d+/g) || []).map(Number);
     return year * 10000 + month * 100 + day;
+  }
+  function editionLabel(book) {
+    const published = publication(book);
+    return [book.edition, !book.edition?.includes(published) && published].filter(Boolean).join(' · ');
   }
   function ratingBand(book) {
     const rating = Number(book.rating);
@@ -443,42 +601,128 @@ const diaryLibrary = (() => {
   function publicationYear(book) {
     return publication(book).match(/\b(?:1\d{3}|20\d{2})\b/)?.[0] || '年份未知';
   }
+  function markYear() {
+    const expanded = moreYears.getAttribute('aria-expanded') === 'true';
+    const chosen = filterYear.selectedIndex;
+    for (const [i,control] of Array.from(yearList.children).entries()) {
+      control.setAttribute('aria-pressed',String(i === chosen));
+      control.hidden = !expanded && i > 6 && i !== chosen;
+    }
+  }
+  function drawYears(years) {
+    const year = filterYear.value;
+    const labels = ['全部年份',...years];
+    yearNav.hidden = !years.length || (years.length === 1 && years[0] === '年份未知');
+    if (labels.length !== filterYear.length || labels.some((s,i)=>filterYear.options[i].value !== s)) {
+      filterYear.replaceChildren(...labels.map(value => element('option',value)));
+      if (years.includes(year)) filterYear.value = year;
+      yearList.replaceChildren(...labels.map((label,i) => button(label,() => {
+        if (filterYear.selectedIndex === i) return;
+        filterYear.selectedIndex = i;
+        highlightBooks();
+      })));
+      moreYears.hidden = years.length <= 6;
+    }
+  }
+  function inYear(book) {
+    return !filterYear.selectedIndex || publicationYear(book) === filterYear.value;
+  }
+  function matches(book) {
+    return (!statusFilter || book.state === statusFilter) && inYear(book);
+  }
+  // Status and year change only the light on the existing bindings. Paging
+  // uses their intersection, while list, cover and bulk views narrow the result.
+  let cabinetEntries = null;
+  function highlightBooks() {
+    if (!cabinetEntries) return applyFilters();
+    markYear();
+    drawTabs(cabinetEntries.map(entry=>entry.book).filter(inYear));
+    const highlighting = !!(filterYear.selectedIndex || statusFilter);
+    grid.classList.toggle('lib-highlighting',highlighting);
+    let lit = 0;
+    for (const entry of cabinetEntries) {
+      entry.dim = !matches(entry.book);
+      if (!entry.dim) lit++;
+      entry.open.parentElement.classList.toggle('lib-dim',entry.dim);
+    }
+    grid.classList.toggle('lib-single',highlighting && lit === 1);
+    browse(cabinetEntries);
+  }
+  function browse(entries) {
+    const preferred = entries.some(entry=>!entry.dim && entry.book.id === previewId) ? previewId : activeBooks[0]?.id;
+    browser.reset(entries,preferred);
+  }
   function spine(item) {
-    const {book,seed} = item;
+    const {book,seed,height,width} = item;
     const binding = element('span','','lib-spine');
     binding.setAttribute('aria-hidden','true');
-    binding.dataset.cloth = (seed >>> 15) % 10;
-    binding.dataset.trim = (seed >>> 5) % 4;
+    binding.dataset.cloth = (seed >>> 15) % 20;
+    binding.dataset.trim = (seed >>> 5) % 7;
     const title = element('span',book.title,'lib-spine-title');
-    const length = Array.from(book.title).reduce((n,ch) => n + (ch.codePointAt(0) < 128 ? .6 : 1),0);
-    title.style.fontSize = Math.max(12,Math.min(17,(item.height - 55) / Math.max(1,length) - 1)) + 'px';
+    const length = Array.from(book.title).reduce((n,ch) => n + (ch.codePointAt(0) < 128 ? .55 : 1),0);
+    const size = Math.max(8,Math.min(17,width * .71,(height - 20) / Math.max(1,length) - .5));
+    title.style.fontSize = size + 'px';
     binding.append(title);
+    if (book.author && height - length * size > 52) {
+      binding.append(element('span',book.author,'lib-spine-author'));
+    }
     return binding;
   }
 
-  let shelfWidth = 0;
-  new ResizeObserver(() => {
-    if (!shelf.open || view === 'covers' || grid.clientWidth === shelfWidth) return;
-    const focused = grid.contains(document.activeElement) ? [...grid.querySelectorAll('button')].indexOf(document.activeElement) : -1;
+  const main = shelf.querySelector('main');
+  let shelfWidth = 0, shelfHeight = 0;
+  const resize = new ResizeObserver(() => {
+    if (!shelf.open || view === 'covers' || view === 'list' ||
+        (grid.clientWidth === shelfWidth && main.clientHeight === shelfHeight)) return;
+    const focused = grid.contains(document.activeElement) ? document.activeElement.closest('.lib-card')?.dataset.id : null;
     draw();
-    if (focused >= 0) grid.querySelectorAll('button')[focused]?.focus({preventScroll:true});
-  }).observe(grid);
+    if (focused) Array.from(grid.querySelectorAll('.lib-card')).find(node=>node.dataset.id === focused)
+      ?.querySelector('.lib-open').focus({preventScroll:true});
+  });
+  resize.observe(grid);
+  resize.observe(main);
+  shelf.addEventListener('close', () => {
+    if (shelf.open) return;
+    // The DOM can hold many decoded covers and references to journal paragraphs.
+    showMenu(false);
+    showTools(false);
+    cabinetEntries = null;
+    browser.reset([], null);
+    grid.replaceChildren();
+    jacket.replaceChildren();
+    jacket.onclick = null;
+    copy.replaceChildren();
+    focus.hidden = true;
+    noteIndex = null;
+    activeBooks = [];
+    linking = selected = null;
+  });
 
   function draw() {
     if (!shelf.open) return;
     shelfWidth = grid.clientWidth;
-    grid.replaceChildren();
+    shelfHeight = main.clientHeight;
+    activeBooks = libraryReading.active(collection);
+    noteIndex = null;
+    const entries = [];
+    const physical = view === 'mixed';
+    cabinetEntries = physical && !linking && !selected ? entries : null;
     for (const control of viewBar.children) control.setAttribute('aria-pressed',String(control.dataset.view === view));
+    const editable = canEditBooks();
+    const canAdd = editable || canLeaveReadingMode();
+    controls.hidden = !!linking || !canAdd;
+    if (controls.hidden) showMenu(false);
+    selectionStatus.hidden = !selected;
     refreshSelected.hidden = !selected || !window.gravilogDouban;
-    selectBooks.hidden = !canEditBooks() || !!linking || !collection.size;
-    selectBooks.textContent = selected ? '取消' : '选择';
+    selectBooks.hidden = !editable || !!linking || !collection.size;
+    selectBooks.textContent = selected ? '取消选择' : '选择书籍';
     selectAll.hidden = deleteSelected.hidden = !selected;
     byId('libraryAdd').hidden = byId('libraryImportEpub').hidden = !!(selected || linking);
     byId('libraryBatch').hidden = !!(selected || linking) || !window.gravilogBookOCR?.shelf;
-    const editable = canEditBooks();
     byId('libraryBatch').disabled = byId('libraryImportEpub').disabled = !editable;
-    byId('libraryAdd').disabled = !editable && !canLeaveReadingMode();
-    const query = byId('libraryQuery').value.trim().toLocaleLowerCase();
+    byId('libraryAdd').disabled = !canAdd;
+    const query = nameKey(byId('libraryQuery').value);
+    const format = byId('libraryFormat').value;
     const titleCounts = new Map();
     for (const book of collection.values()) {
       const key = nameKey(book.title);
@@ -491,30 +735,34 @@ const diaryLibrary = (() => {
       const order = new Map(visits.map((id,index) => [id,index]));
       books.sort((a,b) => (order.get(a.id) ?? visits.length) - (order.get(b.id) ?? visits.length));
     }
-    const years = [...new Set(books.map(publicationYear))].sort((a,b) =>
-      (Number(b) || 0) - (Number(a) || 0));
-    const year = filterYear.value;
-    filterYear.replaceChildren(...['全部年份',...years].map(value => element('option',value)));
-    if (years.includes(year)) filterYear.value = year;
-    drawFocus(books);
+    const results = books.filter(b => {
+      if (filterRating.selectedIndex && filterRating.value !== ratingBand(b)) return false;
+      if (format !== '全部' && !b.format?.split('、').includes(format)) return false;
+      return !query || nameKey(b.title + (b.author || '')).includes(query);
+    });
+    // Typing a query with no hits must not clear the chosen year.
+    const years = [...new Set(books.map(publicationYear))].sort((a,b) => (Number(b) || 0) - (Number(a) || 0));
+    drawYears(years);
+    if (!cabinetEntries) {
+      markYear();
+      drawTabs(results.filter(inYear));
+      grid.classList.remove('lib-highlighting','lib-single');
+    }
     const groupBy = groupBooks.selectedIndex === 1 ? ratingBand :
       groupBooks.selectedIndex === 2 ? publicationYear : null;
     const groupOrder = groupBooks.selectedIndex === 1 ? ratingBands : years;
-    if (groupBy) books.sort((a,b) => groupOrder.indexOf(groupBy(a)) - groupOrder.indexOf(groupBy(b)));
+    if (groupBy) results.sort((a,b) => groupOrder.indexOf(groupBy(a)) - groupOrder.indexOf(groupBy(b)));
     const groups = new Map();
-    for (const b of books) {
-      if (filterRating.selectedIndex && filterRating.value !== ratingBand(b)) continue;
-      if (filterYear.selectedIndex && filterYear.value !== publicationYear(b)) continue;
-      if (statusFilter && b.state !== statusFilter) continue;
-      if (byId('libraryFormat').value !== '全部' && !b.format?.split('、').includes(byId('libraryFormat').value)) continue;
-      if (!(b.title + ' ' + b.author).toLocaleLowerCase().includes(query)) continue;
+    for (const b of results) {
+      if (!cabinetEntries && !matches(b)) continue;
       const group = groupBy?.(b);
       if (!groups.has(group)) groups.set(group,[]);
       groups.get(group).push(b);
     }
 
-    function bookCard(b,item) {
+    function bookCard(b,item,bayWidth) {
       const card = element('article', '', 'lib-card');
+      card.dataset.id = b.id;
       const open = button('', () => {
         if (selected) {
           if (selected.has(b.id)) selected.delete(b.id);
@@ -533,26 +781,35 @@ const diaryLibrary = (() => {
       }
       const description = [b.title,b.author,b.format,publication(b),b.rating && '豆瓣 '+b.rating,b.state].filter(Boolean).join(' · ');
       open.setAttribute('aria-label',description);
-      if (!item) open.title = description;
+      entries.push({open,book:b});
       const slot = element('span','','lib-slot');
       if (item) {
-        card.style.width = item.width + 'px';
-        card.style.setProperty('--book-height',item.height + 'px');
-        card.style.setProperty('--book-center',item.center + 'px');
+        // Keep the previous frame inside its bay until ResizeObserver measures the new width.
+        card.style.width = (item.stack ? item.height : item.width) / bayWidth * 100 + '%';
+        card.style.height = (item.stack ? item.width : item.height) + 'px';
+        card.style.setProperty('--thickness',item.width + 'px');
+        if (!item.stack) card.style.left = (item.center - item.width / 2) / bayWidth * 100 + '%';
+        if (item.tilt) card.style.setProperty('--tilt',item.tilt+'deg');
         card.dataset.facing = item.cover ? 'cover' : 'spine';
       }
-      slot.append(item && !item.cover ? spine(item) : art(b));
+      if (item && !item.cover) slot.append(spine(item),element('span','','lib-jacket'));
+      else slot.append(art(b,true));
       const caption = element('span','','lib-caption');
       caption.append(element('strong',b.title),element('small',b.author || b.format || '　'));
       open.append(slot,caption);
-      const state = button(b.state, () => filterByState(b.state), 'lib-status');
+      // Only the visible bookmark has a separate hit target in the cabinet.
+      const bookmark = !item || b.state === '在读';
+      const state = bookmark ? button(b.state, () => filterByState(b.state), 'lib-status') : element('span','','lib-status');
       state.dataset.state = b.state;
+      if (item) state.tabIndex = -1;
+      state.hidden = !!(selected || linking);
       if (item) {
         caption.append(element('small',b.state));
-        state.setAttribute('aria-label','只看' + b.state + '的书');
+        if (bookmark) state.setAttribute('aria-label','只看' + b.state + '的书');
+        else state.setAttribute('aria-hidden','true');
       }
-      if (filterYear.selectedIndex || sortBooks.selectedIndex === 2) caption.append(element('small',publication(b) || '出版时间未知'));
-      if (b.rating && (filterRating.selectedIndex || sortBooks.selectedIndex === 1)) caption.append(element('small','豆瓣 '+b.rating,'lib-rating'));
+      if (view === 'list' || sortBooks.selectedIndex === 2) caption.append(element('small',publication(b) || '出版时间未知'));
+      if (b.rating && (view === 'list' || sortBooks.selectedIndex === 1)) caption.append(element('small','豆瓣 '+b.rating,'lib-rating'));
       if (titleCounts.get(nameKey(b.title)) > 1) caption.append(element('span','重名','lib-duplicate'));
       card.addEventListener('contextmenu', async event => {
         const menu = window.gravilogEditorMenu;
@@ -572,38 +829,73 @@ const diaryLibrary = (() => {
       return card;
     }
 
+    const content = document.createDocumentFragment();
+    const sizing = {
+      availableHeight: Math.max(0, shelfHeight - 90),
+      touch: matchMedia('(pointer: coarse)').matches,
+      sculpture: !groupBy,
+    };
     for (const [group,books] of groups) {
-      if (groupBy) grid.append(element('h3',group,'lib-group-heading'));
-      if (view === 'covers' || (view === 'mixed' && books.length <= 2)) {
-        const stack = element('div','','lib-stack');
+      if (groupBy) content.append(element('h3',group,'lib-group-heading'));
+      if (!physical) {
+        const stack = element('div','',view === 'list' ? 'lib-list' : 'lib-stack');
         for (const book of books) stack.append(bookCard(book));
-        grid.append(stack);
+        content.append(stack);
       } else {
         const cabinet = element('div','','lib-cabinet');
-        // Leave room for the side panels and divider before placing any books.
-        const columns = shelfWidth >= 760 && books.length > (view === 'mixed' ? 6 : 12) ? 2 : 1;
-        const panel = columns === 2 ? 7 : 4;
+        const {width,columns,panel,bayWidth} = libraryShelves.plan(books.length,shelfWidth,view,sizing);
+        cabinet.style.width = width + 'px';
+        cabinet.style.setProperty('--columns',columns);
         cabinet.style.setProperty('--panel',panel + 'px');
-        cabinet.classList.toggle('lib-divided',columns === 2);
-        for (const row of libraryShelves.layout(books,shelfWidth,view,{columns,panel})) {
+        cabinet.dataset.columns = columns;
+        cabinet.classList.toggle('lib-divided',columns > 1);
+        for (const row of libraryShelves.layout(books,shelfWidth,view,sizing)) {
           const tier = element('div','','lib-tier');
-          tier.style.paddingInline = row.edge + 'px';
-          tier.style.setProperty('--shelf-height',row.height + 'px');
-          for (const item of row.items) tier.append(bookCard(item.book,item));
+          tier.classList.toggle('lib-horizontal',row.stack);
+          tier.style.height = row.height + 'px';
+          if (row.sculpture) {
+            tier.style.setProperty('--david-center',row.sculpture.center / bayWidth * 100 + '%');
+            tier.style.setProperty('--david-space',row.sculpture.width / bayWidth * 100 + '%');
+            const statue = element('img','','lib-david');
+            statue.src = './src/assets/david-bust.png';
+            statue.alt = '米开朗基罗《大卫》大理石胸像';
+            statue.draggable = false;
+            tier.append(statue);
+          }
+          for (const item of row.items) tier.append(bookCard(item.book,item,bayWidth));
           cabinet.append(tier);
         }
-        grid.append(cabinet);
+        if (!groupBy && !content.children.length) {
+          const caseFrame = element('div','','lib-case');
+          caseFrame.style.width = width + 'px';
+          caseFrame.innerHTML = libraryArtwork.cat;
+          caseFrame.append(cabinet);
+          content.append(caseFrame);
+        } else content.append(cabinet);
       }
     }
     if (selected) {
-      const visible = new Set(Array.from(grid.querySelectorAll('[data-select-book]'), node => node.dataset.selectBook));
+      const visible = new Set(entries.map(({book})=>book.id));
       for (const id of selected) if (!visible.has(id)) selected.delete(id);
       selectAll.disabled = !visible.size;
       updateDeleteCount();
     }
-    if (!grid.children.length) grid.append(element('p',collection.size ? '没有找到相符的书籍' : '书架还是空的。添加第一本书，或粘贴一张封面。'));
+    focus.hidden = !!(linking || selected || !entries.length);
+    dock.classList.toggle('lib-empty-actions', !selected && !entries.length);
+    if (!entries.length) {
+      const blank = element('div','','lib-empty');
+      blank.innerHTML = libraryArtwork.cat;
+      blank.append(element('h3', collection.size ? '没有找到相符的书籍' : '书架还是空的'));
+      if (collection.size) blank.append(button('清除筛选',()=>filterByState('',true)));
+      else if (editable) blank.append(element('p','添加第一本书，或将封面、EPUB 拖到这里。'));
+      content.append(blank);
+    }
+    grid.replaceChildren(content);
+    if (cabinetEntries) highlightBooks();
+    else browse(entries);
   }
   function updateDeleteCount() {
+    selectionStatus.textContent = '已选 ' + selected.size + ' 本 · 取消选择';
     deleteSelected.textContent = '删除（' + selected.size + '）';
     const blocked = !libraryReading.canRemove(collection,selected);
     deleteSelected.disabled = refreshing || !selected.size || blocked;
@@ -613,19 +905,29 @@ const diaryLibrary = (() => {
   }
   function openShelf(block = null) {
     selected = null;
+    previewId = null;
+    view = 'mixed';
+    showMenu(false);
+    showTools(false);
+    filterYear.selectedIndex = 0;
+    moreYears.setAttribute('aria-expanded','false');
+    moreYears.textContent = '更多年份';
     closeProfileMenu();
     linking = block;
-    if (block) groupBooks.selectedIndex = filterRating.selectedIndex = filterYear.selectedIndex = 0;
-    byId('libraryTitle').textContent = block ? '选择要关联的书' : '图书馆';
+    if (block) groupBooks.selectedIndex = filterRating.selectedIndex = 0;
+    closeTitle.textContent = block ? '选择要关联的书' : '图书馆';
     statusFilter = '';
     byId('libraryFormat').value = '全部';
     byId('libraryQuery').value = '';
     if (!shelf.open) shelf.showModal();
+    if (compact.matches) shelf.focus({preventScroll:true});
     draw();
-    fitSort();
     shelf.querySelector('main').scrollTop = 0;
   }
   function panel(title) {
+    showMenu(false);
+    showTools(false);
+    browser.stop();
     generation++;
     detail.ondrop = detail.ondragover = detail.onpaste = null;
     byId('bookHeading').textContent = title;
@@ -715,8 +1017,9 @@ const diaryLibrary = (() => {
     panel(b.title);
     const summary = element('div','','lib-summary');
     const meta = element('div');
-    meta.append(element('strong',b.state),element('p',[b.author,b.format].filter(Boolean).join(' · ')),
-      element('small',[b.edition,publication(b),b.isbn,b.rating && '豆瓣 '+b.rating].filter(Boolean).join(' · ')));
+    meta.append(element('strong',[b.state,b.format,b.rating && '豆瓣 '+b.rating].filter(Boolean).join(' · ')),
+      element('p',b.author),element('small',editionLabel(b)));
+    if (b.isbn) meta.append(element('small','ISBN '+b.isbn));
     summary.append(art(b),meta);
     body.append(summary);
     if (canEditBooks()) {
@@ -819,7 +1122,9 @@ const diaryLibrary = (() => {
         }))) details(collection.get(b.id));
       });
       form.append(label,update,saveLink,message);
-      body.append(form);
+      const doubanDetails = element('details','','lib-douban-details');
+      doubanDetails.append(element('summary','通过豆瓣链接更新'),form);
+      body.append(doubanDetails);
       form.onsubmit = async event => {
         event.preventDefault();
         const canonical = validDouban(url.value.trim());
@@ -839,10 +1144,12 @@ const diaryLibrary = (() => {
         } finally { update.disabled = false; }
       };
     }
-    body.append(button('编辑书目与阅读状态', () => edit(b)));
-    if (b.state !== '在读') body.append(button('删除藏书', () => {
+    const controls = element('div','','lib-book-controls');
+    controls.append(button('编辑书目与阅读状态', () => edit(b)));
+    if (b.state !== '在读') controls.append(button('删除藏书', () => {
       if (removeBooks(new Set([b.id]), '《' + b.title + '》')) detail.close();
     }));
+    body.append(controls);
   }
   function validDouban(value) {
     const match = /^https:\/\/book\.douban\.com\/subject\/(\d+)\/?(?:[?#].*)?$/.exec(value || '');
@@ -935,7 +1242,7 @@ const diaryLibrary = (() => {
     const current = existing || {format:importing ? '电子书' : '纸书',state:'想读'};
     const pending = files.slice(1);
     let cover = current.cover || '';
-    const form = element('form');
+    const form = element('form','','lib-entry-form');
     const message = element('small');
     message.setAttribute('role','status');
     const upload = element('input');
@@ -955,6 +1262,7 @@ const diaryLibrary = (() => {
       input.value = current[key] || '';
       input.required = key === 'title';
       wrapper.append(input);
+      wrapper.dataset.field = key;
       form.append(wrapper);
       fields[key] = input;
     }
@@ -1204,8 +1512,11 @@ const diaryLibrary = (() => {
     }
   };
   byId('libraryTrigger').onclick = () => openShelf();
-  byId('libraryBack').onclick = byId('libraryMacBack').onclick = () => shelf.close();
-  byId('libraryQuery').oninput = byId('libraryFormat').onchange = draw;
+  function applyFilters() {
+    main.scrollTop = 0;
+    draw();
+  }
+  byId('libraryQuery').oninput = byId('libraryFormat').onchange = applyFilters;
   const draftDB = () => new Promise((resolve,reject) => {
     const request = indexedDB.open('gravilog-library-import',1);
     request.onupgradeneeded = () => request.result.createObjectStore('draft');
@@ -1474,5 +1785,5 @@ const diaryLibrary = (() => {
   shelf.onpaste = e => {
     if (canEditBooks() && e.clipboardData.files.length) { e.preventDefault(); edit(null,Array.from(e.clipboardData.files)); }
   };
-  return {load,metadata,calendar,pick:openShelf,hasBooks:() => collection.size > 0};
+  return {load,metadata,calendar,pick:openShelf,back,hasBooks:() => collection.size > 0};
 })();

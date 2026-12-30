@@ -20,7 +20,9 @@ $proc=Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/NORESTART','/
 if ($proc.ExitCode -ne 0) { throw 'Installer failed' }
 $app="$env:RUNNER_TEMP\Gravilog\resources\app"
 if ((Get-Content "$app/package.json" -Raw | ConvertFrom-Json).version -ne $version) { throw 'Wrong version' }
-foreach ($file in 'src/editor/clipboard.js','src/editor/clipboard-import.js','src/editor/vendor/marked.umd.js','src/library/epub.js','src/library/vendor/zip-native.min.js','src/library/library.js','src/tasks/task-store.js','src/tasks/task-center.js','src/editor/checklist.js','src/editor/editor-richtext.js','src/editor/math-editing.js','src/core/state-shell.js','src/storage/diary-encoder.js','src/storage/native-sync.js','src/storage/file-store.js','src/storage/storage-sync.js','src/storage/local-store.js','src/storage/schema.js','src/ui/events.js') {
+foreach ($file in 'src/editor/clipboard.js','src/editor/clipboard-import.js','src/editor/vendor/marked.umd.js','src/library/epub.js','src/library/vendor/zip-native.min.js','src/library/library.js',
+    'src/library/artwork.js','src/library/shelves.js','src/library/browse.js','src/styles/library.css','src/assets/david-bust.png',
+    'src/tasks/task-store.js','src/tasks/task-center.js','src/editor/checklist.js','src/editor/editor-richtext.js','src/editor/math-editing.js','src/core/state-shell.js','src/storage/diary-encoder.js','src/storage/native-sync.js','src/storage/file-store.js','src/storage/storage-sync.js','src/storage/local-store.js','src/storage/schema.js','src/ui/events.js') {
   if ((Get-FileHash $file).Hash -ne (Get-FileHash "$app/web/$file").Hash) { throw $file }
 }
 

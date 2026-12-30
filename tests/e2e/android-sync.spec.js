@@ -847,6 +847,37 @@ for(const sqlite of [false,true])test('a 2.0 cloud diary reuses verified parts a
   }
 });
 
+test('the packaged Android cabinet displays the marble bust offline without changing books', async ({page}) => {
+  const original = await page.evaluate(() => {
+    for (let i = 0; i < 48; i++) {
+      const row = document.createElement('template');
+      row.dataset.libraryBook = JSON.stringify({
+        id: 'android-' + i, title: '书卷' + i, state: i % 2 ? '想读' : '已读', format: '纸书',
+      });
+      doc.append(row);
+    }
+    diaryLibrary.load();
+    return diaryLibrary.metadata();
+  });
+  await page.route('**/*', route => route.request().url().startsWith(origin) ? route.fallback() : route.abort());
+  await page.locator('#profileTrigger').tap();
+  await page.locator('#libraryTrigger').tap();
+  const bust = page.getByAltText('米开朗基罗《大卫》大理石胸像');
+  await expect(bust).toBeVisible();
+  expect(await bust.evaluate(async img => {
+    await img.decode();
+    return img.currentSrc;
+  })).toBe(origin + 'src/assets/david-bust.png');
+  await expect(page.locator('#libraryGrid .lib-open')).toHaveCount(48);
+  await page.locator('#libraryMenuToggle').tap();
+  await expect(page.locator('#libraryMenu')).toBeVisible();
+  expect(await page.evaluate(() => window.gravilogBack())).toBe(true);
+  await expect(page.locator('#libraryMenu')).toBeHidden();
+  await expect(bust).toBeVisible();
+  expect(await page.evaluate(() => diaryLibrary.metadata())).toBe(original);
+  expect(await page.evaluate(() => writes.length)).toBe(0);
+});
+
 test('unfolding with stale WebView screen dimensions restores settings, editing and book creation', async ({page}) => {
   await page.setViewportSize({width:360,height:780});
   await page.addInitScript(()=>{
@@ -886,6 +917,7 @@ test('unfolding with stale WebView screen dimensions restores settings, editing 
     configurable:true,get(){return !document.querySelector('#library[open]') && this.contentEditable==='true'}
   }));
   await page.locator('#libraryTrigger').tap();
+  await page.locator('#libraryMenuToggle').tap();
   await expect(page.locator('#libraryAdd')).toBeEnabled();
   await page.locator('#libraryAdd').tap();
   await page.locator('#libraryDetail').getByLabel('书名',{exact:true}).fill('从外屏到内屏');
@@ -902,12 +934,14 @@ test('book creation asks before leaving reading mode and respects back, cancel a
   await mode.tap();
   await page.locator('#profileTrigger').tap();
   await page.locator('#libraryTrigger').tap();
+  await page.locator('#libraryMenuToggle').tap();
   const add=page.locator('#libraryAdd');
   await add.tap();
   await expect(page.locator('#libraryConfirm')).toBeVisible();
   await page.locator('#libraryCancel').tap();
   await expect(mode).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('#libraryDetail')).toBeHidden();
+  await page.locator('#libraryMenuToggle').tap();
   await add.tap();
   await page.locator('#libraryAccept').tap();
   await expect(mode).toHaveAttribute('aria-pressed','false');
@@ -917,8 +951,10 @@ test('book creation asks before leaving reading mode and respects back, cancel a
   await expect(page.locator('#library')).toBeVisible();
   await page.evaluate(()=>lockEditorForSync());
   await expect(add).toBeDisabled();
+  await expect(page.locator('#libraryMenuToggle')).toBeHidden();
   await page.evaluate(()=>unlockEditor());
   await expect(add).toBeEnabled();
+  await expect(page.locator('#libraryMenuToggle')).toBeVisible();
   await page.evaluate(()=>window.gravilogBack());
   await expect(page.locator('#library')).toBeHidden();
   expect(await page.evaluate(()=>writes.length)).toBe(0);

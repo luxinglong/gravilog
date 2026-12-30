@@ -518,10 +518,7 @@
     const picker = document.getElementById('oneDrivePicker');
     if (picker?.open) { picker.close(); return true; }
     if (tableDialog.open) { hideTableDlg(); return true; }
-    for (const id of ['libraryConfirm', 'libraryDetail', 'library']) {
-      const dialog = document.getElementById(id);
-      if (dialog.open) { dialog.close(); return true; }
-    }
+    if (diaryLibrary.back()) return true;
     if (taskInspector.open) { taskInspector.close(); return true; }
     if (taskCenter.open) { closeTaskCenter(); return true; }
     if (settings.open) { if (!settings.hasAttribute('data-installing')) settings.close(); return true; }
