@@ -310,3 +310,31 @@ test('an unreadable SQLite cache never prevents verified disk reads',async()=>{
     await fs.rm(directory,{recursive:true,force:true});
   }
 });
+
+test('Windows block checkpoints stay atomic, standalone and scoped to an acknowledged version', async () => {
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'gravilog-block-profile-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gravilog-block-sync-'));
+  try {
+    const api = await setupDesktop(profile, directory, { windows: true });
+    const { id } = await api('choose');
+    await api('remember', id);
+    const parts = ['<p>文"字\\\n</p>', '<p>原文</p>', '<img src="' + 'X'.repeat(150000) + '">', '🪐'];
+    const meta = { dates: ['2026-01-01'], stats: {}, todos: {}, profile: null, savedAt: 'first' };
+    const first = await api('recovery-blocks', id, { base: null, start: 0, tail: 0, insert: parts, meta });
+    expect(await api('recovery', id)).toEqual({ ...meta, doc: parts.join('') });
+    await api('recovery', id, null);
+    const change = { base: first, start: 1, tail: 2, insert: ['<p>修改</p>', '<p>中文</p>'], meta: { ...meta, savedAt: 'second' } };
+    const second = await api('recovery-blocks', id, change);
+    const expected = { ...change.meta, doc: parts[0] + change.insert.join('') + parts.slice(2).join('') };
+    expect(await api('recovery', id)).toEqual(expected);
+    expect(await api('recovery-blocks', id, change)).toBeNull();
+    await expect(api('recovery-blocks', id, { ...change, base: second, tail: 100 })).rejects.toThrow('Invalid recovery range');
+    const restarted = await setupDesktop(profile, directory, { windows: true });
+    const link = await restarted('restore');
+    expect(await restarted('recovery-blocks', link.id, { ...change, base: second })).toBeNull();
+    expect(await restarted('recovery', link.id)).toEqual(expected);
+  } finally {
+    await fs.rm(profile, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});

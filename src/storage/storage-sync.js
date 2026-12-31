@@ -714,6 +714,34 @@ let committingSelection=false;
 let mergeEdited=false;
 document.getElementById('mergeEditor').addEventListener('input',()=>{mergeEdited=true});
 
+// Reuse the last acknowledged sequence of immutable blocks. A single
+// splice also handles paragraph splits, range deletion and full undo.
+let draftBase = null;
+async function writeDesktopDraft(id, snapshot) {
+  const history = snapshotBlocks.get(snapshot);
+  if (!desktopDirectoryAPI.saveDraftBlocks || !history || history.doc !== snapshot.doc) {
+    draftBase = null;
+    return desktopDirectoryAPI.saveDraft(id, snapshot);
+  }
+  const blocks = history.blocks;
+  const base = draftBase?.id === id ? draftBase : null;
+  const previous = base?.blocks || [];
+  let start = 0, tail = 0;
+  const limit = Math.min(previous.length, blocks.length);
+  while (start < limit && previous[start] === blocks[start]) start++;
+  while (tail < limit - start && previous.at(-1-tail) === blocks.at(-1-tail)) tail++;
+  const { doc: body, ...meta } = snapshot;
+  const change = {
+    base: base?.version ?? null, start, tail, meta,
+    insert: blocks.slice(start, blocks.length - tail).map(block => block.html),
+  };
+  draftBase = null;
+  const version = await desktopDirectoryAPI.saveDraftBlocks(id, change);
+  // A missing baseline must never leave a partial recovery file behind.
+  if (!version) return desktopDirectoryAPI.saveDraft(id, snapshot);
+  draftBase = { id, version, blocks };
+}
+
 // Order saves and removals together. An older write must never erase a newer draft.
 function persistDesktopDraft(snapshot){
   if(draftTarget===snapshot)return draftTail;
@@ -721,7 +749,7 @@ function persistDesktopDraft(snapshot){
   draftTarget=snapshot;
   draftTail=draftTail.then(async()=>{
     try{
-      await desktopDirectoryAPI.saveDraft(id,snapshot);
+      await writeDesktopDraft(id,snapshot);
       const recovered=!!unsavedRecovery;
       unsavedRecovery=null;
       if(recovered||directoryHandle?.offlineSync)updateStorStatus(fileWritable);

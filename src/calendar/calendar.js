@@ -233,7 +233,8 @@ function calendarWrittenDays(stats = getStats(), todos = getTodos()) {
   return written;
 }
 
-function renderCal({ focus = false, revealWriting = false } = {}) {
+let renderedWritingDays;
+function renderCal({ focus = false, revealWriting = false, writingOnly = false } = {}) {
   if (calendarPanel.hidden) return;
   const active = document.activeElement;
   const restoreFocus = calendarBody.contains(active);
@@ -247,6 +248,18 @@ function renderCal({ focus = false, revealWriting = false } = {}) {
   const record = stats[selectedKey] > 0
     ? `已记录 · ${calendarNumberFormat.format(stats[selectedKey])} 字`
     : written.has(selectedKey) ? '有写作记录' : '暂无写作记录';
+
+  // Recovery checkpoints only change writing records. Preserve focus, grid
+  // and scroll position if the set of marked days has stayed identical.
+  const sameMarks = writingOnly && windowsEditor && sameDate && sameView &&
+    calendarBody.dataset.today === todayStr() && renderedWritingDays?.size === written.size &&
+    Array.from(written).every(day => renderedWritingDays.has(day));
+  if (sameMarks) {
+    document.getElementById('calRecord').textContent = record;
+    diaryLibrary.calendar(selectedKey);
+    return;
+  }
+  renderedWritingDays = written;
 
   let title = `${calendarDate.getFullYear()}年${calendarDate.getMonth() + 1}月`;
   if (calView === 'day') {
@@ -265,6 +278,7 @@ function renderCal({ focus = false, revealWriting = false } = {}) {
     calendarBody.innerHTML = calendarGrid(written, selectedKey);
   }
   calendarBody.dataset.date = selectedKey;
+  calendarBody.dataset.today = todayStr();
   calendarBody.dataset.view = calView;
   if (!sameView || (!sameDate && calView === 'day')) calendarBody.scrollTop = 0;
   updateCalendarClock();

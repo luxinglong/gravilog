@@ -223,3 +223,126 @@ test('list Enter preserves sibling formulas and checklist Enter batches the dire
   expect(await page.evaluate(() => prepareDiaryClose())).toBe(true);
   expect(await page.evaluate(() => [writes.length, disk.blocks[0].html.includes('新条目')])).toEqual([1, true]);
 });
+
+test('Windows keeps the same section through IME and expands it for boundary edits and select all', async ({ page }) => {
+  await page.evaluate(() => {
+    const p = doc.querySelectorAll('p')[639];
+    p.scrollIntoView({ block: 'center' });
+    getSelection().collapse(p.firstChild, p.textContent.length);
+    window.originalGroup = p.parentNode;
+  });
+  await page.keyboard.type('abcd');
+  await page.waitForFunction(() => editWindow === originalGroup);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 });
+  await page.waitForTimeout(80);
+  expect(await page.evaluate(() => composingStats && document.activeElement === originalGroup)).toBe(true);
+  await cdp.send('Input.insertText', { text: '你好' });
+  await page.keyboard.press('Delete');
+  expect(await page.evaluate(() => doc.querySelectorAll('p')[639].textContent)).toBe('第639段abcd你好第640段');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('more');
+  await page.waitForFunction(() => editWindow === originalGroup);
+  await page.keyboard.press('Control+a');
+  expect(await page.evaluate(() => [editWindow === null, getSelection().containsNode(doc.querySelector('p'), true),
+    getSelection().containsNode(doc.querySelectorAll('p')[1599], true), !!doc.querySelector('.editor-group[contenteditable]')]))
+    .toEqual([true, true, true, false]);
+  await page.keyboard.type('全文');
+  expect(await page.evaluate(() => doc.textContent)).toBe('全文');
+});
+
+test('Windows sends only changed blocks on a second checkpoint and falls back on stale bases', async ({ page }) => {
+  await page.evaluate(() => {
+    window.changes = [];
+    window.cached = [];
+    desktopDirectoryAPI.saveDraftBlocks = async (_, change) => {
+      changes.push(change);
+      if (changes.length === 3) return null;
+      cached = [...cached.slice(0, change.start), ...change.insert, ...cached.slice(cached.length - change.tail)];
+      return String(changes.length);
+    };
+    const target = doc.querySelectorAll('p')[800];
+    target.scrollIntoView({ block: 'center' });
+    getSelection().collapse(target.firstChild, 3);
+  });
+  const checkpoint = () => page.evaluate(async () => {
+    captureLocalDraft();
+    await draftTail;
+    return [changes.at(-1).base, changes.at(-1).insert.length, cached.join('') === latestFileSnapshot.doc];
+  });
+  await page.keyboard.type('one');
+  expect(await checkpoint()).toEqual([null, 1601, true]);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('two');
+  const [base, count, valid] = await checkpoint();
+  expect(base).toBe('1');
+  expect(count).toBeLessThanOrEqual(2);
+  expect(valid).toBe(true);
+  await page.keyboard.type('three');
+  await checkpoint();
+  expect(await page.evaluate(() => drafts.at(-1) === latestFileSnapshot.doc && drafts.at(-1).includes('twothree'))).toBe(true);
+});
+
+test('Windows local latency report samples typing and Enter without exposing content', async ({ page }) => {
+  if (!await page.locator('.windows-titlebar').count()) await page.addScriptTag({ url: '/scripts/windows/settings.js' });
+  await page.keyboard.press('Control+Shift+F12');
+  await expect(page.locator('.windows-input-status')).toBeVisible();
+  await page.keyboard.type('privateWords');
+  await page.keyboard.press('Enter');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: 'mi', selectionStart: 2, selectionEnd: 2 });
+  await cdp.send('Input.insertText', { text: '密' });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  let report;
+  page.once('dialog', async dialog => { report = dialog.message(); await dialog.accept(); });
+  await page.keyboard.press('Control+Shift+F12');
+  await expect(page.locator('.windows-input-status')).toHaveCount(0);
+  expect(report).toMatch(/打字\s+12 次/);
+  expect(report).toMatch(/回车\s+1 次/);
+  expect(report).toMatch(/输入法组字\s+[1-9]/);
+  expect(report).not.toContain('privateWords');
+  expect(report).not.toContain('密');
+});
+
+test('rapid Enter stays visible and a click in a distant section moves the actual caret', async ({ page }) => {
+  if (!await page.locator('.windows-titlebar').count()) {
+    await page.addStyleTag({ url: '/scripts/windows/titlebar.css' });
+    await page.addScriptTag({ url: '/scripts/windows/settings.js' });
+  }
+  await page.evaluate(() => doc.querySelectorAll('p')[1599].scrollIntoView({ block: 'center' }));
+  await page.locator('#doc p').last().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('test');
+  await page.waitForFunction(() => !!editWindow);
+  for (let i = 0; i < 32; i++) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('line' + i);
+  }
+  await expect.poll(() => page.evaluate(() => drafts.at(-1))).toContain('line31');
+  expect(await page.evaluate(() => Array.from(doc.querySelectorAll('p')).slice(-32).map(p => p.textContent)))
+    .toEqual(Array.from({ length: 32 }, (_, i) => 'line' + i));
+  expect(await page.evaluate(() => getCursorBlock().getBoundingClientRect().bottom <= doc.getBoundingClientRect().bottom)).toBe(true);
+  await page.locator('#doc p').nth(128).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('back');
+  await expect(page.locator('#doc p').nth(128)).toHaveText('第128段back');
+});
+
+test('repeated checkpoints update the word count without replacing a pinned calendar grid', async ({ page }) => {
+  await page.evaluate(() => {
+    openCalendar(false);
+    document.body.classList.add('calendar-pinned');
+    doc.focus();
+    getSelection().collapse(doc.querySelector('p').firstChild, 1);
+  });
+  await page.keyboard.type('abc');
+  await page.evaluate(() => {
+    captureLocalDraft();
+    window.oldGrid = calendarBody.querySelector('.cal-grid');
+  });
+  await page.keyboard.type('def');
+  expect(await page.evaluate(() => {
+    captureLocalDraft();
+    return [!!oldGrid && calendarBody.querySelector('.cal-grid') === oldGrid, document.getElementById('calRecord').textContent];
+  })).toEqual([true, '已记录 · 6 字']);
+});

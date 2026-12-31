@@ -96,8 +96,26 @@ function updateFormatButtons(){
     if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);
   }
 }
-let formatFrame=0;
-function queueFormatButtons(){
+let formatFrame=0,formatTimer=0;
+let typingCaret=null,typingOffset=0;
+function queueFormatButtons(event){
+  if(windowsEditor){
+    const selection=getSelection();
+    if(event?.type==='selectionchange'&&selection.isCollapsed&&selection.anchorNode===typingCaret&&
+       typingCaret&&selection.anchorOffset===typingOffset)return;
+    typingCaret=null;
+    clearTimeout(formatTimer);
+    if((event?.type==='input'||event?.type==='compositionend')&&selection.isCollapsed){
+      // A synchronous queryCommandState forces layout. Avoid asking for the
+      // same caret again when the matching selectionchange arrives.
+      typingCaret=selection.anchorNode;
+      typingOffset=selection.anchorOffset;
+      if(formatFrame)cancelAnimationFrame(formatFrame);
+      formatFrame=0;
+      formatTimer=setTimeout(()=>queueFormatButtons(),90);
+      return;
+    }
+  }
   if(formatFrame||composingStats)return;
   formatFrame=requestAnimationFrame(()=>{
     formatFrame=0;

@@ -73,7 +73,8 @@ function selectedSingleCodeBlock(range){
 }
 function updatePresentBtn(){
   const btn=document.getElementById('presentBtn');
-  if(btn)btn.disabled=!getDocSelectionRange();
+  const disabled=!getDocSelectionRange();
+  if(btn&&btn.disabled!==disabled)btn.disabled=disabled;
 }
 function presentSelection(){
   const range=getDocSelectionRange();

@@ -515,6 +515,7 @@ doc.addEventListener('input',e=>{
   // would re-render formulas and code in every unrelated item on Enter.
   const plain=e.inputType==='insertText'||e.inputType==='insertReplacementText'||
     e.inputType==='insertParagraph'||e.inputType==='insertLineBreak'||isDeleteInput(e);
+  if(windowsEditor && plain && e.inputType==='insertText' && e.data && !/[\s$`*]$/.test(e.data))return;
   scheduleActiveRender(!plain);
 });
 doc.addEventListener('click',e=>{
@@ -528,12 +529,22 @@ doc.addEventListener('click',e=>{
 doc.addEventListener('blur',flushEditorDraft);
 doc.addEventListener('keydown',function(e){
   if(e.isComposing||composingStats)return;
+  // Character insertion needs no block, checklist or formula dispatch.
+  if(windowsEditor&&!activeTex&&e.key.length===1&&e.key!==' '&&e.key!=='#')return;
   if(isFoldedBlock(e.target)&&(e.key==='Enter'||e.key===' ')){
     e.preventDefault();
     setBlocksFolded([e.target],false);
     return;
   }
   if((e.key===' '||e.key==='Enter')&&!e.ctrlKey&&!e.altKey&&!e.metaKey)renderPendingMarkdownLink();
+  if(windowsEditor && e.key==='Enter' && !activeTex && getSelection().isCollapsed){
+    const node=getSelection().anchorNode;
+    const block=rangeElement(node)?.closest('p');
+    // Let Chromium split plain paragraphs natively. Keep the code fence
+    // shortcut and all nested structures on the full command path.
+    if(block && editorBlockParent(block.parentNode) && !block.hasAttribute('data-task-id') &&
+       !(node.nodeType===Node.TEXT_NODE && node.data.startsWith('```')))return;
+  }
   if(handleChecklistKey(e))return;
   if(handleTexKeydown(e))return;
   if(handleTableNavigation(e))return;
@@ -606,7 +617,7 @@ function captureLocalDraft(){
   draftDeadline=0;
   const snapshot=saveLocalDraft(true,{normalize:false});
   if(usesDesktopDrafts())persistDesktopDraft(snapshot);
-  renderCal();
+  renderCal({writingOnly:true});
 }
 function scheduleLocalDraftSave(){
   editVersion++;
@@ -633,7 +644,12 @@ function saveLocalDraft(pending,options={}){
     else if(usesDesktopDrafts())history=captureSnapshot(undoStack.at(-1),{assignIds:false});
   }
   if(!history)refreshTaskSources();
-  const snapshot={doc:history?snapshotHTML(history):editorSnapshotHTML(),dates:getDates(),stats:getStats(),todos:getTodos(),profile:diaryProfile.current(),savedAt:new Date().toISOString()};
+  // Leave large image strings shared until a full export or sync actually
+  // needs contiguous text. Incremental recovery consumes the blocks directly.
+  const body=history&&desktopDirectoryAPI?.saveDraftBlocks
+    ?history.reduce((text,block)=>text+block.html,'')
+    :history?snapshotHTML(history):editorSnapshotHTML();
+  const snapshot={doc:body,dates:getDates(),stats:getStats(),todos:getTodos(),profile:diaryProfile.current(),savedAt:new Date().toISOString()};
   if(history)rememberSnapshotBlocks(snapshot,history);
   const cacheFailedBefore=cacheWriteFailed;
   trySaveLocalSnapshot(snapshot);
@@ -673,7 +689,7 @@ doc.addEventListener('compositionend',event=>{
   if(/[)）]$/.test(event.data||''))renderPendingMarkdownLink();
   const code=getCursorCode();
   if(code)updateCodeHighlightLayer(code,plainTextFromCode(code));
-  else scheduleActiveRender();
+  else if(!windowsEditor||!event.data||/[\s$`*]$/.test(event.data))scheduleActiveRender();
 });
 function trackDailyWriting(event){
   if(event.isComposing||composingStats)return;

@@ -186,12 +186,57 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
     if (candidate?.id === id) candidate = null;
   });
 
+  // Cache escaped fragments for a single linked diary. Every checkpoint
+  // still replaces one complete, independently readable V1 recovery file.
+  // Clearing a synced draft can leave the immutable in-memory base intact.
+  let recoveryBase;
+  if (windows) handle('recovery-blocks', async (_event, id, change) => {
+    const key = scopeKey(id);
+    const { base, start, tail, insert, meta } = change;
+    if (base !== null && (recoveryBase?.id !== id || recoveryBase.version !== base)) return null;
+    const previous = base === null ? [] : recoveryBase.parts;
+    if (![start, tail].every(n => Number.isSafeInteger(n) && n >= 0) ||
+        start + tail > previous.length || !Array.isArray(insert) ||
+        !meta || typeof meta !== 'object' || Array.isArray(meta) || 'doc' in meta) {
+      throw new Error('Invalid recovery range');
+    }
+    const { Buffer } = require('node:buffer');
+    const parts = previous.slice(0, start);
+    for (const html of insert) {
+      if (typeof html !== 'string') throw new Error('Invalid recovery block');
+      const escaped = JSON.stringify(html).slice(1, -1);
+      parts.push(escaped.length > 8192 ? Buffer.from(escaped) : escaped);
+    }
+    for (let i = previous.length - tail; i < previous.length; i++) parts.push(previous[i]);
+
+    // Stream cached image buffers directly instead of building a second
+    // full UTF-16 document and encoding it on Electron's UI thread.
+    function* chunks() {
+      let text = JSON.stringify(meta).slice(0, -1) + (Object.keys(meta).length ? ',' : '') + '"doc":"';
+      for (const part of parts) {
+        if (typeof part === 'string') {
+          text += part;
+          if (text.length < 65536) continue;
+        }
+        if (text) yield Buffer.from(text);
+        text = '';
+        if (typeof part !== 'string') yield part;
+      }
+      yield Buffer.from(text + '"}');
+    }
+    await atomicWrite(path.join(profile, `sync-draft-${key}.json`), chunks());
+    const version = randomUUID();
+    recoveryBase = { id, version, parts };
+    return version;
+  });
+
   handle('recovery', async (_event, id, snapshot) => {
     const key = scopeKey(id);
     const file = path.join(profile, `sync-draft-${key}.json`);
     if (snapshot === null) return fs.rm(file, { force: true });
     if (snapshot !== undefined) {
       if (typeof snapshot.doc !== 'string') throw new Error('Invalid recovery draft');
+      recoveryBase = null;
       return atomicWrite(file, JSON.stringify(snapshot));
     }
     const data = await readRegular(file);

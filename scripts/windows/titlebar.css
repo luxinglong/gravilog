@@ -44,9 +44,23 @@ body.dark .windows-titlebar {
 }
 
 .windows-client .fbar {
+  /* The fixed toolbar sits above the document. No blur pass on caret paints. */
+  background: var(--tools-bg);
+  backdrop-filter: none;
   top: 48px;
 }
 
 .windows-client .sidebar {
   --cal-top: 90px;
 }
+
+.windows-input-status {
+  margin-left: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 12px var(--editor-font-family);
+}
+
+/* Keep a line of context below a caret at the scroll boundary. */
+.windows-client .doc { scroll-padding-block-end: 1.5lh; }

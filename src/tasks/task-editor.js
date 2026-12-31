@@ -93,7 +93,7 @@ function updateTaskSelectionAction() {
 }
 
 function queueTaskSelectionAction() {
-  if (taskSelectionFrame) return;
+  if (taskSelectionFrame || (taskSelectionAction.hidden && getSelection().isCollapsed)) return;
   taskSelectionFrame = requestAnimationFrame(() => {
     taskSelectionFrame = 0;
     updateTaskSelectionAction();

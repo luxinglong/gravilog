@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('desktopDiarySync', {
   remember: id => ipcRenderer.invoke('diary-sync:remember', id),
   readDraft: id => ipcRenderer.invoke('diary-sync:recovery', id),
   saveDraft: (id, snapshot) => ipcRenderer.invoke('diary-sync:recovery', id, snapshot),
+  saveDraftBlocks: (id, change) => ipcRenderer.invoke('diary-sync:recovery-blocks', id, change),
   clearDraft: id => ipcRenderer.invoke('diary-sync:recovery', id, null),
   read: (id, file) => ipcRenderer.invoke('diary-sync:read', id, file),
   write: (id, file, data, revision) => ipcRenderer.invoke('diary-sync:write', id, file, data, revision),

@@ -232,6 +232,7 @@ function deleteTexSource(event, el, selection, backward) {
 }
 
 function handleTexBeforeInput(event) {
+  if (!activeTex && !event.inputType.startsWith('delete') && event.data !== '$' && event.data !== '$$') return;
   if (event.defaultPrevented || !event.cancelable || event.isComposing || composingTex || !editorHost().isContentEditable) return;
   const selection = window.getSelection();
   const el = activeTex?.el;

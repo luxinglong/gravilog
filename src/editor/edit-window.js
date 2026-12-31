@@ -49,6 +49,17 @@ function expandEditor(focus = document.activeElement === editWindow) {
   }
   const selection = getSelection();
   const restore = focus && host.contains(selection.anchorNode) && host.contains(selection.focusNode);
+  // Windows sections are permanent layout containers. Only change which
+  // element owns the native selection, preserving all nodes and offsets.
+  if (isEditorGroup(host)) {
+    const points = restore ? [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset] : [];
+    moveEditorFocus(() => {
+      editWindow = null;
+      doc.contentEditable = String(syncReady && !editorReadOnly);
+      host.removeAttribute('contenteditable');
+    }, focus, ...points);
+    return;
+  }
   // A caret after a BR, image or empty block can be expressed relative to the host.
   function point(node, offset) {
     if (node !== host) return [node, offset];
@@ -68,7 +79,7 @@ function expandEditor(focus = document.activeElement === editWindow) {
 
 function narrowEditor() {
   if (editWindow || !doc.isContentEditable || document.activeElement !== doc ||
-      !syncReady || editorReadOnly || doc.childElementCount < EDIT_WINDOW_MIN ||
+      !syncReady || editorReadOnly || (windowsEditor ? !isEditorGroup(doc.firstElementChild) : doc.childElementCount < EDIT_WINDOW_MIN) ||
       composingStats || activeTex) return;
   const selection = getSelection();
   const caret = selection.anchorNode;
@@ -77,6 +88,18 @@ function narrowEditor() {
   if (!block || !block.matches('p,div,h1,h2,h3,h4,h5,h6,blockquote,ul,ol') ||
       !block.isContentEditable || block.closest('.folded-block')) return;
 
+  if (windowsEditor) {
+    // Limit Blink's IME text and selection queries to the current section.
+    // Moving nodes would disturb live Ranges, lazy images and undo caches.
+    const host = block.parentNode;
+    if (!isEditorGroup(host) || host.parentNode !== doc) return;
+    moveEditorFocus(() => {
+      host.contentEditable = 'true';
+      doc.removeAttribute('contenteditable');
+      editWindow = host;
+    }, true, caret, selection.anchorOffset);
+    return;
+  }
   let first = block, last = block;
   for (let i = 0; i < EDIT_WINDOW_RADIUS; i++) {
     first = first.previousSibling || first;
@@ -95,19 +118,33 @@ function narrowEditor() {
 }
 
 function bindEditWindow() {
-  // The Windows renderer keeps a single native host with stable layout groups.
-  if (windowsEditor) return;
+  // Keep the full document available for selection and navigation until
+  // the user places a caret or starts typing in a grouped document.
+  let canNarrow = !windowsEditor;
   let pointerDown = false;
   let selecting = false;
   let pending = 0;
+  let lastInput = -Infinity;
   function schedule() {
+    if (windowsEditor && (!canNarrow || editWindow || !isEditorGroup(doc.firstElementChild))) return;
     if (pending || selecting || pointerDown || movingEditorFocus || composingStats || document.activeElement !== editorHost()) return;
     if (editWindow && editWindow.childElementCount < 150) return;
-    pending = requestAnimationFrame(() => {
+    // On Windows let the first keystroke paint before switching the host.
+    // A pointer placement can prepare it ahead of the first key.
+    const prepare = () => {
+      if (windowsEditor && canNarrow && performance.now() - lastInput < 85) {
+        pending = setTimeout(prepare, 90);
+        return;
+      }
       pending = 0;
+      if (windowsEditor && !canNarrow) return;
       if (selecting || pointerDown || composingStats || CSS.highlights?.has('diary-search') || document.activeElement !== editorHost() || !getSelection().isCollapsed) return;
       if (editWindow) expandEditor();
       narrowEditor();
+    };
+    pending = requestAnimationFrame(() => {
+      if (windowsEditor) setTimeout(prepare, 0);
+      else prepare();
     });
   }
 
@@ -151,21 +188,34 @@ function bindEditWindow() {
     // Never replace the editing host between successive clicks or during a
     // native selection gesture. Re-enable windowing when typing resumes.
     if (doc.contains(event.target)) selecting = true;
+    if (windowsEditor) canNarrow = false;
     if (!composingStats) expandEditor();
   }, true);
   doc.addEventListener('input', () => {
+    if (windowsEditor && !editWindow) lastInput = performance.now();
+    canNarrow = true;
     selecting = false;
     schedule();
   });
-  function release() { pointerDown = false; schedule(); }
+  function release(event) {
+    pointerDown = false;
+    if (windowsEditor && event.type === 'pointerup' && event.button === 0 && doc.contains(event.target) && getSelection().isCollapsed) {
+      canNarrow = true;
+      selecting = false;
+    }
+    schedule();
+  }
   window.addEventListener('pointerup', release, true);
   window.addEventListener('pointercancel', release, true);
   window.addEventListener('blur', () => { pointerDown = false; });
   doc.addEventListener('keydown', event => {
     if (event.isComposing || composingStats) return;
+    if (windowsEditor && (event.ctrlKey || event.metaKey || event.altKey || /^(Arrow|Page|Home|End|Tab)/.test(event.key))) {
+      canNarrow = false;
+    }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
         event.key.toLowerCase() === 'a' && event.target === editorHost() &&
-        (editWindow || doc.childElementCount >= EDIT_WINDOW_MIN)) {
+        (editWindow || isEditorGroup(doc.firstElementChild) || doc.childElementCount >= EDIT_WINDOW_MIN)) {
       event.preventDefault();
       expandEditor();
       getSelection().selectAllChildren(doc);
@@ -184,6 +234,9 @@ function bindEditWindow() {
     }
   }, true);
   for (const type of ['copy', 'cut', 'paste', 'drop', 'contextmenu']) {
-    doc.addEventListener(type, () => { if (!composingStats) expandEditor(); }, true);
+    doc.addEventListener(type, () => {
+      if (windowsEditor) canNarrow = false;
+      if (!composingStats) expandEditor();
+    }, true);
   }
 }

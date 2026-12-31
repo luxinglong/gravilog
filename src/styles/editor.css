@@ -25,7 +25,7 @@
 .doc :where(pre,code,pre span){font-family:var(--editor-code-font-family)}
 .diary-edit-window{outline:none}
 .doc.gravity-flow>*{text-shadow:none}
-.diary-edit-window{outline:none}
+.editor-group[contenteditable=true]{outline:none}
 .doc.gravity-flow>*.gravity-past{opacity:1;filter:none}
 .doc:empty::before {position:absolute;content:'写下此刻的想法…';color:var(--muted);pointer-events:none}
 .doc ::selection,.doc::selection {background:color-mix(in srgb,var(--accent) 21%,transparent)}

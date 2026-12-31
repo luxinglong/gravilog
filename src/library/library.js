@@ -562,11 +562,11 @@ const diaryLibrary = (() => {
   function calendar(day) {
     const list = byId('calendarBooks');
     list.replaceChildren();
+    if (!collection.size) return;
     const ids = new Set();
-    for (const span of doc.querySelectorAll('[data-written-on="' + day + '"]')) {
-      const block = span.closest('[data-reading-book]');
-      if (block) ids.add(block.dataset.readingBook);
-      for (const child of span.querySelectorAll('[data-reading-book]')) ids.add(child.dataset.readingBook);
+    const date = '[data-written-on="' + day + '"]';
+    for (const block of doc.querySelectorAll('[data-reading-book]')) {
+      if (block.closest(date) || block.querySelector(date)) ids.add(block.dataset.readingBook);
     }
     for (const id of ids) {
       const book = collection.get(id);

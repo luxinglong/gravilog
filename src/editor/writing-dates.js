@@ -6,6 +6,7 @@ let composingWriting = false;
 let pastingWriting = false;
 let highlightedWritingDay = '';
 let writingHighlightFrame = 0;
+let writingHighlightTimer = 0;
 let hoveredWriting = null;
 let writingTooltipTimer = 0;
 
@@ -117,23 +118,34 @@ function paintWritingDay(reveal = false) {
 
 function highlightWritingDay(date = '', reveal = false) {
   if (date === highlightedWritingDay && !reveal) return;
+  clearTimeout(writingHighlightTimer);
   highlightedWritingDay = date;
   if (date) paintWritingDay(reveal);
   else CSS.highlights?.delete(WRITING_HIGHLIGHT);
 }
 
-new MutationObserver(() => {
-  if (!highlightedWritingDay || writingHighlightFrame) return;
+function refreshWritingHighlight() {
+  if (!highlightedWritingDay) return;
+  if (windowsEditor) {
+    // Existing live ranges already follow edits. Collect new runs once
+    // after a burst, outside IME composition and the next paint.
+    clearTimeout(writingHighlightTimer);
+    if (!composingWriting) writingHighlightTimer = setTimeout(() => paintWritingDay(), 280);
+    return;
+  }
+  if (writingHighlightFrame) return;
   writingHighlightFrame = requestAnimationFrame(() => {
     writingHighlightFrame = 0;
     paintWritingDay();
   });
-}).observe(doc, { subtree: true, childList: true, characterData: true });
+}
+doc.addEventListener('compositionend', refreshWritingHighlight);
+new MutationObserver(refreshWritingHighlight).observe(doc, { subtree: true, childList: true, characterData: true });
 
 function hideWritingDate() {
   clearTimeout(writingTooltipTimer);
   hoveredWriting = null;
-  writingDateTooltip.hidden = true;
+  if (!writingDateTooltip.hidden) writingDateTooltip.hidden = true;
 }
 
 function writingDateHoverTarget(element) {
