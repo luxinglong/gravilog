@@ -57,6 +57,7 @@ function mountDiaryHTML(html) {
 }
 
 function editorSnapshotElement(root) {
+  const grouped = root === doc && root.querySelector('section.editor-group');
   let hints;
   if (hasLazyImages) {
     const images = root.matches('img') ? [root] : root.querySelectorAll('img[loading="lazy"]');
@@ -64,13 +65,14 @@ function editorSnapshotElement(root) {
       if (journalImages.has(images[i])) (hints ??= []).push(i);
     }
   }
-  if (!hints && !root.matches(TEX_EDITING) && !root.querySelector(TEX_EDITING + ',' + TASK_SOURCE_UI)) return root;
+  if (!grouped && !hints && !root.matches(TEX_EDITING) && !root.querySelector(TEX_EDITING + ',' + TASK_SOURCE_UI)) return root;
   // Keep the live caret while serializing formulas and removing editor controls.
   const copy = root.cloneNode(true);
   if (hints) {
     const copies = copy.matches('img') ? [copy] : copy.querySelectorAll('img[loading="lazy"]');
     for (const i of hints) copies[i].removeAttribute('loading');
   }
+  if (grouped) flattenEditorGroups(copy);
   const drafts = copy.matches(TEX_EDITING) ? [copy] : copy.querySelectorAll(TEX_EDITING);
   for (const el of drafts) commitTexSource(el, texSource(el.textContent), el.dataset.tex ? '' : texDelimiter(el));
   copy.querySelectorAll(TASK_SOURCE_UI).forEach(element => element.remove());

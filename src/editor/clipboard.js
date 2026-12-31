@@ -22,13 +22,14 @@ function clipboardSelectionContents(selection, wholeTask) {
       clipboardBlockEdge(range, block, true) && clipboardBlockEdge(range, block, false)) context = block;
   if (!context && ancestor.matches('tr,thead,tbody,tfoot')) context = ancestor.closest('table');
   const stop = context ? context.parentElement : ancestor.closest('p,div,li,td,th,pre');
-  for (let node = ancestor; node && node !== doc && node !== stop; node = node.parentElement) {
+  for (let node = ancestor; node && !editorBlockParent(node) && node !== stop; node = node.parentElement) {
     const wrapper = node.cloneNode(false);
     if (!wholeTask) wrapper.removeAttribute('data-task-id');
     wrapper.append(...contents.childNodes);
     contents.append(wrapper);
   }
 
+  flattenEditorGroups(contents);
   // Cloning part of an ordered list otherwise restarts its counter. Match the
   // selected lists in document order, including nested and reversed lists.
   const copies = contents.querySelectorAll('ol');

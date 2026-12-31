@@ -20,6 +20,9 @@ function recordWrittenText(text) {
   if (!selection.rangeCount || !selection.isCollapsed || !doc.contains(selection.focusNode)) return;
   const caretNode = selection.focusNode;
   const caretOffset = selection.focusOffset;
+  const date = todayStr();
+  if (caretNode.nodeType === Node.TEXT_NODE && caretOffset >= expected.length &&
+      caretNode.parentElement.closest(WRITTEN_TEXT)?.dataset.writtenOn === date) return;
   const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
   let node = caretNode;
   let end = caretOffset;
@@ -43,12 +46,12 @@ function recordWrittenText(text) {
       remaining -= value.length;
       segments.push({ node, start, end });
     }
+    if (!remaining) break;
     node = walker.previousNode();
     end = node?.length || 0;
   }
   if (remaining) return;
 
-  const date = todayStr();
   for (const segment of segments) {
     if (segment.node.parentElement.closest(WRITTEN_TEXT)?.dataset.writtenOn === date) continue;
     if (editorBlockParent(segment.node.parentNode)) {

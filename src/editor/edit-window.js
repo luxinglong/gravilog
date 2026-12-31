@@ -11,13 +11,13 @@ function editorHost() {
 }
 
 function editorBlockParent(node) {
-  return node === doc || (!!editWindow && node === editWindow);
+  return node === doc || isEditorGroup(node) || (!!editWindow && node === editWindow);
 }
 
 // History and exports always see the original sequence of top-level nodes.
 function* diaryBlocks() {
   for (let node = doc.firstChild; node; node = node.nextSibling) {
-    if (node === editWindow) {
+    if (node === editWindow || isEditorGroup(node)) {
       for (let child = node.firstChild; child; child = child.nextSibling) yield child;
     } else yield node;
   }
@@ -95,6 +95,8 @@ function narrowEditor() {
 }
 
 function bindEditWindow() {
+  // The Windows renderer keeps a single native host with stable layout groups.
+  if (windowsEditor) return;
   let pointerDown = false;
   let selecting = false;
   let pending = 0;

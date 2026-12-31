@@ -83,6 +83,7 @@ function presentSelection(){
   const selectedPre=selectedSingleCodeBlock(range);
   const frag=document.createDocumentFragment();
   frag.appendChild(selectedPre?selectedPre.cloneNode(true):range.cloneContents());
+  flattenEditorGroups(frag);
   content.innerHTML='';
   if(!frag.textContent.trim()&&!frag.querySelector('img,table,pre,.tex,.tex-display')){
     content.innerHTML='<div class="presenter-empty">选区没有可展示的内容</div>';

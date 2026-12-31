@@ -226,10 +226,11 @@ function patchJournalBody(previous, next) {
     return Array.from(tpl.content.childNodes);
   };
   const before = parse(previous.doc), after = parse(next.doc);
-  if (before.length !== after.length || before.length !== doc.childNodes.length) return false;
+  const liveBlocks = Array.from(diaryBlocks());
+  if (before.length !== after.length || before.length !== liveBlocks.length) return false;
   const replacements = [];
   for (let i = 0; i < before.length; i++) {
-    const a = before[i], b = after[i], live = doc.childNodes[i];
+    const a = before[i], b = after[i], live = liveBlocks[i];
     if (a.nodeName !== 'P' || b.nodeName !== 'P' || a.outerHTML !== live.outerHTML ||
         !a.dataset.blockId || a.dataset.blockId !== b.dataset.blockId) return false;
     if (a.outerHTML !== b.outerHTML) {

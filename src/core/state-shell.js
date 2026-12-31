@@ -111,6 +111,46 @@ function initCalendarShell(){
 initCalendarShell();
 
 const doc=document.getElementById('doc');
+const windowsEditor=!!window.gravilogWindows||navigator.platform.startsWith('Win');
+
+// Keep a single native editing host and selection. Chromium can skip layout
+// for distant groups without removing searchable or selectable text. Only
+// group on document replacement, never reparent a live caret or IME range.
+function groupEditorBlocks(){
+  if(!windowsEditor||doc.childElementCount<256||!CSS.supports('content-visibility','auto'))return;
+  const blocks=Array.from(doc.childNodes);
+  doc.replaceChildren();
+  const fragment=document.createDocumentFragment();
+  let group;
+  for(const block of blocks){
+    if(!group||(group.childElementCount>=64&&block.matches?.('p,div,h1,h2,h3,h4,h5,h6,ul,ol,blockquote,pre,table,hr'))){
+      group=document.createElement('section');
+      group.className='editor-group';
+      fragment.append(group);
+    }
+    group.append(block);
+  }
+  doc.append(fragment);
+}
+function isEditorGroup(node){
+  return node?.nodeName==='SECTION'&&node.classList.contains('editor-group');
+}
+function flattenEditorGroups(copy){
+  for(const group of copy.querySelectorAll('section.editor-group'))group.replaceWith(...group.childNodes);
+}
+// Immediately after a scroll jump, Blink can treat an unlaid-out neighbour
+// as a single deletable object. Resolve that boundary before native deletion.
+if(windowsEditor)doc.addEventListener('beforeinput',event=>{
+  if(!event.inputType.startsWith('delete')||!getSelection().isCollapsed)return;
+  for(const range of event.getTargetRanges()){
+    for(const node of [range.startContainer,range.endContainer]){
+      if(!isEditorGroup(node))continue;
+      node.classList.add('editor-reveal');
+      node.getBoundingClientRect();
+      requestAnimationFrame(()=>node.classList.remove('editor-reveal'));
+    }
+  }
+});
 loadDiaryDocument(localStorage.getItem(STORAGE_KEY));
 doc.setAttribute('contenteditable','false');
 document.body.classList.add('mounting');
@@ -122,7 +162,7 @@ function normalizeEditorTypography(root=doc){
   if(!root)return false;
   const elements=[];
   if(root.nodeType===1)elements.push(root);
-  elements.push(...root.querySelectorAll('*'));
+  elements.push(...root.querySelectorAll('[style],[face],[size]'));
   let changed=false;
   elements.forEach(el=>{
     if(el.closest&&el.closest('.katex'))return;
@@ -180,14 +220,13 @@ function runGravityScroll(now){
 }
 // Chromium already applies Windows wheel settings and precision touchpad
 // momentum. A non-passive listener here would block compositor scrolling.
-const windowsScrolling=!!window.gravilogWindows||navigator.platform.startsWith('Win');
-const macGravity=!windowsScrolling && navigator.platform.startsWith('Mac') && navigator.maxTouchPoints<2
+const macGravity=!windowsEditor && navigator.platform.startsWith('Mac') && navigator.maxTouchPoints<2
   ? createMacGravity(doc) : null;
 function handleEditorWheel(e){
   if(e.defaultPrevented||e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
   if(macGravity)return macGravity.wheel(e);
   if(e.ctrlKey||e.metaKey||!e.deltaY)return;
-  if(windowsScrolling){
+  if(windowsEditor){
     // Only forward gestures over the paper margins, outside the scrollport.
     if(doc.contains(e.target))return;
     const unit=e.deltaMode===1?16:e.deltaMode===2?doc.clientHeight:1;
@@ -200,13 +239,13 @@ function handleEditorWheel(e){
   gravityVelocity=Math.max(-170,Math.min(170,gravityVelocity+Math.sign(e.deltaY)*nonlinear*.18));
   if(!gravityScrollRaf)gravityScrollRaf=requestAnimationFrame(runGravityScroll);
 }
-docWrap.addEventListener('wheel',handleEditorWheel,{passive:windowsScrolling});
+docWrap.addEventListener('wheel',handleEditorWheel,{passive:windowsEditor});
 function stopEditorMomentum(){
   macGravity?.stop();
   cancelAnimationFrame(gravityScrollRaf);
   gravityScrollRaf=gravityScrollLast=gravityVelocity=0;
 }
-if(!windowsScrolling&&!macGravity){
+if(!windowsEditor&&!macGravity){
   window.addEventListener('pointerdown',stopEditorMomentum,true);
   window.addEventListener('keydown',stopEditorMomentum,true);
 }
@@ -221,8 +260,13 @@ let undoStack=[],redoStack=[],undoPaused=false,historyBytes=0,undoPending=false;
 const historyBlocks=new WeakMap();
 function invalidateBlocks(records){
   for(const record of records){
+    invalidateTaskSnapshot(record);
     if(editorBlockParent(record.target)){
-      for(const node of record.addedNodes)historyBlocks.delete(node);
+      for(const node of record.addedNodes){
+        if(isEditorGroup(node)){
+          for(const child of node.childNodes)historyBlocks.delete(child);
+        }else historyBlocks.delete(node);
+      }
       continue;
     }
     let block=record.target;
@@ -241,7 +285,8 @@ function sharedBlock(html,prior){
   return prior?.html===html?prior:{html,refs:0};
 }
 function captureSnapshot(previous,{assignIds=true}={}){
-  refreshTaskSources();
+  invalidateBlocks(historyObserver.takeRecords());
+  const tasks=taskSnapshotHTML();
   invalidateBlocks(historyObserver.takeRecords());
   const blocks=[];
   for(const node of diaryBlocks()){
@@ -257,8 +302,7 @@ function captureSnapshot(previous,{assignIds=true}={}){
   // Assigning missing block IDs above was synchronous and is already reflected
   // in the cached HTML. Do not invalidate those blocks on the next keystroke.
   historyObserver.takeRecords();
-  // refreshTaskSources already copied live titles and notes into the store.
-  blocks.push(sharedBlock(appendTaskMetadata(diaryLibrary.metadata(),taskStore),previous?.at(-1)));
+  blocks.push(sharedBlock(diaryLibrary.metadata()+tasks,previous?.at(-1)));
   return blocks;
 }
 function snapshotHTML(snapshot){return snapshot.map(block=>block.html).join('')}

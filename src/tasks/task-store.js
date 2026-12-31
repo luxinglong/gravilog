@@ -109,6 +109,7 @@ function appendTaskMetadata(html, store) {
 
 function loadDiaryDocument(html, { fromHistory = false } = {}) {
   const previous = taskStore;
+  taskSnapshot = null;
   expandEditor(false);
   mountDiaryHTML(html || '');
   diaryLibrary.load();
@@ -116,6 +117,7 @@ function loadDiaryDocument(html, { fromHistory = false } = {}) {
   taskStore = metadata.length ? readTaskMetadata(metadata[0]) : normalizeTaskStore(null);
   if (fromHistory) restoreTaskDeletionHistory(previous);
   metadata.forEach(element => element.remove());
+  groupEditorBlocks();
   refreshTaskSources();
   notifyTaskChange();
 }
@@ -184,6 +186,36 @@ function stripLegacyTaskSourceUI(block) {
 function clearTaskSource(block) {
   block.removeAttribute('data-task-id');
   stripLegacyTaskSourceUI(block);
+}
+
+// The history observer drains synchronously before each checkpoint, including
+// edits followed by immediate undo. Plain typing outside a task can reuse the
+// last serialized board without cloning every linked list and its notes.
+let taskSnapshot = null;
+function invalidateTaskSnapshot(record) {
+  if (!taskSnapshot) return;
+  const target = record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement;
+  if (record.attributeName === 'data-task-id' || target?.closest(TASK_SOURCE)) {
+    taskSnapshot = null;
+    return;
+  }
+  if (record.type !== 'childList') return;
+  for (const nodes of [record.addedNodes, record.removedNodes]) {
+    for (const node of nodes) {
+      if (node.matches?.(TASK_SOURCE) || node.querySelector?.(TASK_SOURCE)) {
+        taskSnapshot = null;
+        return;
+      }
+    }
+  }
+}
+
+function taskSnapshotHTML() {
+  if (taskSnapshot?.tasks !== taskStore.tasks) {
+    refreshTaskSources();
+    taskSnapshot = { tasks: taskStore.tasks, html: appendTaskMetadata('', taskStore) };
+  }
+  return taskSnapshot.html;
 }
 
 function refreshTaskSources() {
@@ -360,6 +392,7 @@ function moveTaskQuadrant(task, key) {
 function changeTasks(mutate) {
   if (!taskCanEdit()) return false;
   pushUndo();
+  taskSnapshot = null;
   mutate();
   pushUndo();
   save();

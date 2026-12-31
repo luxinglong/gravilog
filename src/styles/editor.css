@@ -29,12 +29,18 @@
 .doc.gravity-flow>*.gravity-past{opacity:1;filter:none}
 .doc:empty::before {position:absolute;content:'写下此刻的想法…';color:var(--muted);pointer-events:none}
 .doc ::selection,.doc::selection {background:color-mix(in srgb,var(--accent) 21%,transparent)}
-:is(.doc,.diary-edit-window)>:where(p,div,h1,h2,h3,h4,h5,h6,blockquote,pre,table,.todo-item,.folded-block){margin-left:0!important;text-indent:0!important}
-:is(.doc,.diary-edit-window)>:where(p,div,h1,h2,h3,h4,h5,h6,table,.todo-item,.folded-block){padding-left:0!important}
+/* One estimate per 64 blocks. Chromium remembers the measured height once visible. */
+.doc > .editor-group {content-visibility:auto;contain-intrinsic-block-size:auto calc(64lh + 43.52em)}
+/* Home/End and select-all must land on real text even before a scroll. */
+.doc > .editor-group:is(:first-child,:last-child,.editor-reveal) {content-visibility:visible;contain:layout paint style}
+.doc > .editor-group:empty {display:none}
+:is(.doc,.diary-edit-window,.editor-group)>:where(p,div,h1,h2,h3,h4,h5,h6,blockquote,pre,table,.todo-item,.folded-block){margin-left:0!important;text-indent:0!important}
+:is(.doc,.diary-edit-window,.editor-group)>:where(p,div,h1,h2,h3,h4,h5,h6,table,.todo-item,.folded-block){padding-left:0!important}
 /* Keep the same spacing across both edges of the temporary editing host. */
-:is(.doc,.diary-edit-window) > :is(p,div:not([class])) + :is(p,div:not([class])),
+:is(.doc,.diary-edit-window,.editor-group) > :is(p,div:not([class])) + :is(p,div:not([class])),
 .doc > :is(p,div:not([class])) + .diary-edit-window > :is(p,div:not([class])):first-child,
-.doc > .diary-edit-window:has(> :is(p,div:not([class])):last-child) + :is(p,div:not([class])) {margin-top:.68em}
+.doc > .diary-edit-window:has(> :is(p,div:not([class])):last-child) + :is(p,div:not([class])),
+.doc > .editor-group + .editor-group > :is(p,div:not([class])):first-child {margin-top:.68em}
 :is(.doc,.presenter-content) :is(h1,h2,h3,h4,h5,h6) {font-family:var(--book-font-family)}
 .doc :is(h1,h2,h3,h4,h5,h6) {
   color:var(--heading);font-weight:700;line-height:1.45;margin:1.3em 0 .52em;
@@ -44,7 +50,7 @@
 .doc h2 {font-size:1.46em}
 .doc h3 {font-size:1.22em}
 .doc :is(h4,h5,h6) {font-size:1em}
-:is(.doc,.diary-edit-window) > :is(h1,h2,h3,h4) + :is(h2,h3,h4) {margin-top:.55em}
+:is(.doc,.diary-edit-window,.editor-group) > :is(h1,h2,h3,h4) + :is(h2,h3,h4) {margin-top:.55em}
 .doc hr {border:none;border-block-start:1px solid var(--line);margin:1.6em 0}
 .doc .folded-block{position:relative;min-height:30px;margin:6px 0;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--subtle);color:var(--muted);cursor:pointer;user-select:none}
 .doc .folded-block>.fold-content{display:none}
@@ -115,6 +121,8 @@
 .doc pre.code-editing>code:not(.code-highlight-layer)::selection{color:transparent;background:rgba(99,102,241,.22)}
 .code-highlight-layer {display:none;position:absolute;z-index:1;pointer-events:none;white-space:pre;font:inherit}
 .doc pre.code-editing>.code-highlight-layer {display:block}
+.doc pre.code-editing:has(> .code-highlight-layer:empty) > code,
+.doc pre.code-editing:has(> .code-highlight-layer:empty) > code::selection {color:var(--code-ink)}
 .doc pre.code-editing>.code-highlight-layer,.doc pre code {font-family:var(--editor-code-font-family)}
 .todo-item{display:flex;align-items:flex-start;gap:8px;margin:4px 0;line-height:1.8}
 .todo-item .todo-hit{display:grid;place-items:center;width:2em;height:1.8em;margin:0 -.4em 0 0;cursor:pointer;user-select:none;flex:none}
@@ -232,7 +240,7 @@ body.dark .writing-date-tooltip{color:#999}
 #checklistDialog footer {justify-content:flex-end}
 #checklistDialog [role=alert]:not(:empty),#checklistDialog [data-confirm] {color:var(--task-red); margin-top:8px}
 
-#doc > :first-child {margin-block-start:0}
+#doc > :first-child,#doc > .editor-group:first-child > :first-child {margin-block-start:0}
 
 /* Keep header geometry stable when the actions fade in. */
 @media (hover:hover) and (pointer:fine) {

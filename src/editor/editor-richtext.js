@@ -205,10 +205,23 @@ function highlightPythonCode(text){
   }
   return out;
 }
+const pendingCodeLayers=new WeakMap();
 function updateCodeHighlightLayer(code,text){
   const pre=code&&code.closest&&code.closest('pre');
   if(!pre)return;
   const layer=ensureCodeHighlightLayer(pre);
+  clearTimeout(pendingCodeLayers.get(code));
+  if(windowsEditor&&text.length>=4096){
+    // Show the editable text immediately. A stale mirror would hide the
+    // characters being typed until the tokenizer and layout both finished.
+    if(layer.firstChild)layer.replaceChildren();
+    pendingCodeLayers.set(code,setTimeout(()=>{
+      pendingCodeLayers.delete(code);
+      if(!doc.contains(code)||!pre.classList.contains('code-editing')||composingStats)return;
+      layer.innerHTML=highlightedCodeHTML(code,plainTextFromCode(code))||' ';
+    },150));
+    return;
+  }
   layer.innerHTML=highlightedCodeHTML(code,text)||' ';
 }
 function renderCodeHighlight(code,keepCursor){
@@ -268,8 +281,11 @@ doc.addEventListener('keydown',event=>{
 
 function editorBlockRootFromNode(node){
   let el=node&&node.nodeType===1?node:node&&node.parentElement;
-  while(el&&el.parentElement&&!editorBlockParent(el.parentElement))el=el.parentElement;
-  return el&&editorBlockParent(el.parentElement)?el:null;
+  while(el&&!editorBlockParent(el)){
+    if(editorBlockParent(el.parentElement))return el;
+    el=el.parentElement;
+  }
+  return null;
 }
 function activeEditorBlockRoot(){
   const sel=window.getSelection();
@@ -322,9 +338,9 @@ function renderAllContent(){
   normalizeEditorTypography(doc);
   if(!doc.firstElementChild)return renderEditorBlock(doc);
   const longJournal=typeof directoryHandle!=='undefined' && directoryHandle?.journal &&
-    doc.childElementCount>=EDIT_WINDOW_MIN && typeof IntersectionObserver!=='undefined';
+    (isEditorGroup(doc.firstElementChild)||doc.childElementCount>=EDIT_WINDOW_MIN) && typeof IntersectionObserver!=='undefined';
   if(!longJournal){
-    for(const root of Array.from(doc.children))renderEditorBlock(root);
+    for(const root of Array.from(diaryBlocks()))if(root.nodeType===1)renderEditorBlock(root);
     return;
   }
   const observer=new IntersectionObserver(entries=>{
@@ -341,7 +357,7 @@ function renderAllContent(){
   const roots=new Set();
   for(const match of doc.querySelectorAll('.todo-item,.doc-checklist,pre,span[style*="background-color"],a[href],'+EDITOR_TEX_SELECTOR)){
     let root=match;
-    while(root.parentNode!==doc)root=root.parentNode;
+    while(!editorBlockParent(root.parentNode))root=root.parentNode;
     roots.add(root);
   }
   for(const root of roots){
@@ -354,7 +370,7 @@ function renderAllContent(){
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',renderAllContent,{once:true});
 else renderAllContent();
 function foldBlockFromNode(node){
-  return node?.parentNode===doc&&node.nodeType===Node.TEXT_NODE?node:editorBlockRootFromNode(node);
+  return editorBlockParent(node?.parentNode)&&node.nodeType===Node.TEXT_NODE?node:editorBlockRootFromNode(node);
 }
 function isFoldedBlock(block){
   return !!block?.classList?.contains('folded-block');
@@ -371,14 +387,16 @@ function selectionFoldBlocks(range){
   const first=foldBlockFromNode(range.startContainer);
   if(range.collapsed){
     if(first)return [first];
-    if(range.startContainer!==doc)return [];
-    const previous=doc.childNodes[range.startOffset-1];
-    const next=doc.childNodes[range.startOffset];
+    if(!editorBlockParent(range.startContainer))return [];
+    const children=range.startContainer.childNodes;
+    let previous=children[range.startOffset-1],next=children[range.startOffset];
+    if(isEditorGroup(previous))previous=previous.lastChild;
+    if(isEditorGroup(next))next=next.firstChild;
     const block=isFoldedBlock(previous)?previous:(next||previous);
     return block?[block]:[];
   }
   const last=foldBlockFromNode(range.endContainer);
-  return Array.from(doc.childNodes).filter(block=>{
+  return Array.from(diaryBlocks()).filter(block=>{
     if(block.nodeType!==Node.ELEMENT_NODE&&!(block.nodeType===Node.TEXT_NODE&&block.textContent.trim()))return false;
     if(!range.intersectsNode(block))return false;
     if(first===last)return true;
@@ -400,7 +418,7 @@ function wrapFoldBlocks(blocks){
   const content=document.createElement('div');
   content.className='fold-content';
   box.appendChild(content);
-  doc.insertBefore(box,blocks[0]);
+  blocks[0].before(box);
   for(const block of blocks){
     if(isFoldedBlock(block)){
       content.append(...foldedContents(block));
@@ -422,7 +440,7 @@ function unwrapFoldBlock(block){
 }
 function setBlocksFolded(blocks,folded){
   if(editorReadOnly||!editorHost().isContentEditable)return;
-  const valid=blocks.filter(block=>block.parentNode===doc&&(folded||isFoldedBlock(block)));
+  const valid=blocks.filter(block=>editorBlockParent(block.parentNode)&&(folded||isFoldedBlock(block)));
   if(!valid.length)return;
   pushUndo();
   const target=folded?wrapFoldBlocks(valid):valid.map(unwrapFoldBlock).find(Boolean);
@@ -493,7 +511,10 @@ doc.addEventListener('input',e=>{
     }
   }
   if(!pastingWriting && e.inputType?.startsWith('insert') && /[)）]$/.test(e.data||''))renderPendingMarkdownLink();
-  const plain=e.inputType==='insertText'||e.inputType==='insertReplacementText'||isDeleteInput(e);
+  // Native splits only move existing content. Rebuilding the enclosing list
+  // would re-render formulas and code in every unrelated item on Enter.
+  const plain=e.inputType==='insertText'||e.inputType==='insertReplacementText'||
+    e.inputType==='insertParagraph'||e.inputType==='insertLineBreak'||isDeleteInput(e);
   scheduleActiveRender(!plain);
 });
 doc.addEventListener('click',e=>{
@@ -1357,6 +1378,7 @@ function getCursorCode(){
 }
 
 function getTextOffsetInCode(code,node,offset){
+  if(node.nodeType===Node.TEXT_NODE&&node===code.firstChild)return offset;
   const range=document.createRange();
   range.selectNodeContents(code);
   range.setEnd(node,offset);
@@ -1367,7 +1389,7 @@ function getSelectionOffsetsInCode(code){
   const s=window.getSelection();if(!s.rangeCount)return null;
   if(!code.contains(s.anchorNode)||!code.contains(s.focusNode))return null;
   const a=getTextOffsetInCode(code,s.anchorNode,s.anchorOffset);
-  const f=getTextOffsetInCode(code,s.focusNode,s.focusOffset);
+  const f=s.isCollapsed?a:getTextOffsetInCode(code,s.focusNode,s.focusOffset);
   return {start:Math.min(a,f),end:Math.max(a,f),backward:a>f};
 }
 
@@ -1934,6 +1956,7 @@ doc.addEventListener('focusout',function(e){
 });
 doc.addEventListener('compositionstart',e=>{
   if(e.target&&e.target.closest&&e.target.closest('pre code'))codeComposing=true;
+  if(windowsEditor)getCursorCode()?.closest('pre')?.querySelector('.code-highlight-layer')?.replaceChildren();
 });
 doc.addEventListener('compositionend',e=>{
   const code=e.target&&e.target.closest&&e.target.closest('pre code');

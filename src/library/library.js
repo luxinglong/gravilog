@@ -532,7 +532,7 @@ const diaryLibrary = (() => {
     const box = element('span','','lib-art');
     box.setAttribute('aria-hidden','true');
     const design = () => { box.innerHTML = libraryArtwork.cover({title:book.title || '未命名',author:book.author}); };
-    if (!book.designCover && /^data:image\/(jpeg|png|webp);base64,/i.test(book.cover || '')) {
+    if (libraryArtwork.hasCover(book)) {
       const img = element('img');
       img.alt = '';
       img.decoding = 'async';
@@ -652,23 +652,6 @@ const diaryLibrary = (() => {
     const preferred = entries.some(entry=>!entry.dim && entry.book.id === previewId) ? previewId : activeBooks[0]?.id;
     browser.reset(entries,preferred);
   }
-  function spine(item) {
-    const {book,seed,height,width} = item;
-    const binding = element('span','','lib-spine');
-    binding.setAttribute('aria-hidden','true');
-    binding.dataset.cloth = (seed >>> 15) % 20;
-    binding.dataset.trim = (seed >>> 5) % 7;
-    const title = element('span',book.title,'lib-spine-title');
-    const length = Array.from(book.title).reduce((n,ch) => n + (ch.codePointAt(0) < 128 ? .55 : 1),0);
-    const size = Math.max(8,Math.min(17,width * .71,(height - 20) / Math.max(1,length) - .5));
-    title.style.fontSize = size + 'px';
-    binding.append(title);
-    if (book.author && height - length * size > 52) {
-      binding.append(element('span',book.author,'lib-spine-author'));
-    }
-    return binding;
-  }
-
   const main = shelf.querySelector('main');
   let shelfWidth = 0, shelfHeight = 0;
   const resize = new ResizeObserver(() => {
@@ -688,6 +671,7 @@ const diaryLibrary = (() => {
     showTools(false);
     cabinetEntries = null;
     browser.reset([], null);
+    librarySpines.disconnect();
     grid.replaceChildren();
     jacket.replaceChildren();
     jacket.onclick = null;
@@ -700,6 +684,7 @@ const diaryLibrary = (() => {
 
   function draw() {
     if (!shelf.open) return;
+    librarySpines.disconnect();
     shelfWidth = grid.clientWidth;
     shelfHeight = main.clientHeight;
     activeBooks = libraryReading.active(collection);
@@ -787,12 +772,11 @@ const diaryLibrary = (() => {
         // Keep the previous frame inside its bay until ResizeObserver measures the new width.
         card.style.width = (item.stack ? item.height : item.width) / bayWidth * 100 + '%';
         card.style.height = (item.stack ? item.width : item.height) + 'px';
-        card.style.setProperty('--thickness',item.width + 'px');
         if (!item.stack) card.style.left = (item.center - item.width / 2) / bayWidth * 100 + '%';
         if (item.tilt) card.style.setProperty('--tilt',item.tilt+'deg');
         card.dataset.facing = item.cover ? 'cover' : 'spine';
       }
-      if (item && !item.cover) slot.append(spine(item),element('span','','lib-jacket'));
+      if (item && !item.cover) slot.append(librarySpines.render(item),element('span','','lib-jacket'));
       else slot.append(art(b,true));
       const caption = element('span','','lib-caption');
       caption.append(element('strong',b.title),element('small',b.author || b.format || '　'));

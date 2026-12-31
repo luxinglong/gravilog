@@ -310,7 +310,7 @@ function writeEditorClipboard(e){
       if(first&&clipboardBlockEdge(cut,first,true))cut.setStartBefore(first);
       if(last&&clipboardBlockEdge(cut,last,false))cut.setEndAfter(last);
     }
-    if(wholeTask||(cut.startContainer===doc&&cut.endContainer===doc)){
+    if(wholeTask||(editorBlockParent(cut.startContainer)&&editorBlockParent(cut.endContainer))){
       // Deleting complete siblings avoids leaving an empty heading or list for the typing handlers to rewrite.
       cut.deleteContents();
       const selection=window.getSelection();

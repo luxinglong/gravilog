@@ -83,15 +83,15 @@ function checklistRow(text=''){
   return row;
 }
 
-function finishChecklistEdit(list,focus,offset=0){
+function finishChecklistEdit(list,focus,{offset=0,keyboard=false}={}){
   if(list.isConnected)refreshChecklist(list);
   editorHost().focus({preventScroll:true});
   if(offset)setCursorInText(focus,offset);
   else placeCursorInBlock(focus);
   focus.scrollIntoView({block:'nearest'});
   rememberEditorSelection();
-  pushUndo();
-  save();
+  if(keyboard&&windowsEditor)commitKeyboardEdit();
+  else{pushUndo();save()}
 }
 
 function insertChecklist(title,items){
@@ -107,13 +107,16 @@ function insertChecklist(title,items){
   const selection=getSelection();
   if(block&&isEmptyParagraph(block)&&!block.dataset.taskId)block.replaceWith(list);
   else if(block)block.after(list);
-  else if(selection.anchorNode===doc)doc.insertBefore(list,doc.childNodes[selection.anchorOffset]||null);
+  else if(editorBlockParent(selection.anchorNode)){
+    const parent=selection.anchorNode;
+    parent.insertBefore(list,parent.childNodes[selection.anchorOffset]||null);
+  }
   else doc.append(list);
   if(!list.nextSibling)list.insertAdjacentHTML('afterend','<p><br></p>');
   finishChecklistEdit(list,list.querySelector('.todo-text'));
 }
 
-function removeChecklistRow(row,exit=false){
+function removeChecklistRow(row,{exit=false,keyboard=false}={}){
   const list=row.parentElement;
   pushUndo();
   const neighbor=row.nextElementSibling||row.previousElementSibling;
@@ -128,7 +131,7 @@ function removeChecklistRow(row,exit=false){
     }
   }
   if(!list.querySelector('.todo-item'))list.remove();
-  finishChecklistEdit(list,target);
+  finishChecklistEdit(list,target,{keyboard});
 }
 
 function convertChecklistHeading(body){
@@ -169,7 +172,7 @@ function pasteChecklistLines(event,range,text){
     syncTodoCheckboxState(rows[0]);
   }
   row.replaceWith(...rows);
-  finishChecklistEdit(list,rows[last].querySelector('.todo-text'),offset);
+  finishChecklistEdit(list,rows[last].querySelector('.todo-text'),{offset});
   return true;
 }
 
@@ -182,7 +185,7 @@ function handleChecklistKey(event){
   const row=body.closest('.todo-item');
   if(event.key==='Enter'){
     event.preventDefault();
-    if(!checklistText(body))removeChecklistRow(row,true);
+    if(!checklistText(body))removeChecklistRow(row,{exit:true,keyboard:true});
     else{
       pushUndo();
       const next=checklistRow();
@@ -193,7 +196,7 @@ function handleChecklistKey(event){
       if(checklistText(tail))next.querySelector('.todo-text').replaceChildren(tail);
       if(!body.hasChildNodes())body.append(document.createElement('br'));
       row.after(next);
-      finishChecklistEdit(row.parentElement,next.querySelector('.todo-text'));
+      finishChecklistEdit(row.parentElement,next.querySelector('.todo-text'),{keyboard:true});
     }
     return true;
   }
@@ -201,7 +204,7 @@ function handleChecklistKey(event){
     const range=sel.getRangeAt(0);
     if(!checklistText(body)){
       event.preventDefault();
-      removeChecklistRow(row);
+      removeChecklistRow(row,{keyboard:true});
     }else if(clipboardBlockEdge(range,body,event.key==='Backspace')){
       event.preventDefault();
       if(event.key==='Backspace'&&row.matches('.cl-section')){
@@ -209,7 +212,7 @@ function handleChecklistKey(event){
         const task=checklistRow(),target=task.querySelector('.todo-text');
         target.replaceChildren(...body.childNodes);
         row.replaceWith(task);
-        finishChecklistEdit(task.parentElement,target);
+        finishChecklistEdit(task.parentElement,target,{keyboard:true});
       }
     }
     return true;
@@ -328,11 +331,12 @@ const checklistTemplates=(()=>{
 })();
 
 function updateChecklistInput(event){
+  if(event.isComposing||composingStats)return;
   const list=activeEditorBlockRoot();
   if(!list?.matches('.doc-checklist'))return;
   const sel=getSelection();
   const body=rangeElement(sel.anchorNode)?.closest('.todo-text');
-  if(!event.isComposing&&sel.isCollapsed&&body&&list.contains(body))convertChecklistHeading(body);
+  if(sel.isCollapsed&&body&&list.contains(body))convertChecklistHeading(body);
   refreshChecklist(list);
 }
 doc.addEventListener('input',updateChecklistInput);

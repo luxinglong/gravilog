@@ -239,32 +239,73 @@ const libraryArtwork = (() => {
       2166136261,
     );
   }
-  function cover(b) {
-    const paper = (color) => '<rect width="200" height="300" fill="' + color + '"/>';
+  const palette = [
+    ['#b1c2b7', '#1c3935'],
+    ['#683347', '#fbdbc1'],
+    ['#d5dfeb', '#263f5d'],
+    ['#f4ede0', '#824a2b'],
+    ['#423e64', '#f4e6d9'],
+  ];
+  // Alternate stocks use the same ink families as the generated covers.
+  const paperbacks = [
+    ['#f5f3e7', '#15423b'],
+    ['#f6efe2', '#8d3025'],
+    ['#f3f4f0', '#253b55'],
+    ['#e9bf76', '#3a2422'],
+    ['#e2dcd6', '#362f40'],
+  ];
+  const hardbacks = [
+    ['#224b42', '#f4e6c8'],
+    ['#aa402d', '#fff1d7'],
+    ['#24364b', '#f6e7c6'],
+    ['#854b34', '#fcf0d2'],
+    ['#262629', '#f4ead3'],
+  ];
+  const editions = new Map([
+    ['观看之道', 3],
+    ['局外人', 4],
+    ['写作这回事', 0],
+    ['看不见的城市', 1],
+  ]);
+  // The optional crop is a text-free detail of the corresponding illustration.
+  const illustrated = new Map([
+    ['悉达多', ['#124946', '#f6dc9c', '28 97 144 152']],
+    ['摄影师手册', ['#e9e6da', '#1e2124', '14 82 172 172']],
+    ['先写再说', ['#ed5b30', '#fff6df']],
+    ['研究是一门艺术', ['#233c65', '#faf2df', '26 136 148 164']],
+    ['一个乐手的自我修养', ['#f1cf61', '#202021', '35 110 130 150']],
+    ['演员的自我修养', ['#f0e4ce', '#8d3025', '24 112 152 156']],
+    ['置身事内', ['#e9e5d9', '#203539', '18 128 165 172']],
+    ['themakingoftheatomicbomb', ['#232224', '#e8dbba', '26 110 148 148']],
+  ]);
+  function colors(key, seed, spine) {
+    if (illustrated.has(key)) return illustrated.get(key);
+    if (editions.has(key)) return palette[editions.get(key)];
+    const stock = spine ? [palette, paperbacks, hardbacks][(seed >>> 12) % 3] : palette;
+    return stock[seed % palette.length];
+  }
+  function binding(title, seed) {
+    return colors(titleKey(title), seed, true);
+  }
+  function hasCover(book) {
+    return !book.designCover && /^data:image\/(jpeg|png|webp);base64,/i.test(book.cover || '');
+  }
+  function cover(b, detail = false) {
+    const title = titleKey(b.title);
+    const seed = bookSeed(title);
+    const [base, ink, crop] = colors(title, seed, detail);
+    const paper = detail ? '' : '<rect width="200" height="300" fill="' + base + '"/>';
     const txt = (s, y, z = 22, col = '#222', x = 100, style = '') =>
-      '<text x="' +
-      x +
-      '" y="' +
-      y +
-      '" fill="' +
-      col +
-      '" font-size="' +
-      z +
-      '" style="' +
-      style +
-      '">' +
-      esc(s) +
-      '</text>';
+      detail ? '' : `<text x="${x}" y="${y}" fill="${col}" font-size="${z}" style="${style}">${esc(s)}</text>`;
     const dot = (x, y, r, col) => '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + col + '"/>';
     const serif = 'font-family:var(--lib-serif);font-weight:bold;',
       bold = 'font-weight:800;';
     let art = '';
-    const title = titleKey(b.title);
     switch (title) {
       case '悉达多':
         art =
-          paper('#124946') +
-          txt('悉 达 多', 60, 35, '#f6dc9c', 100, serif) +
+          paper +
+          txt('悉 达 多', 60, 35, ink, 100, serif) +
           txt('S I D D H A R T H A', 83, 9, '#ebd9b2') +
           dot(103, 162, 48, '#e6a348') +
           '<path fill="#648b76" d="M0 122L23 138 40 134 78 166 108 180 153 142 167 153 200 128V300H0Z"/><path fill="#2d675e" d="M0 131L55 166 73 168 101 189 134 178 176 145 200 141V300H0Z"/><path fill="#123e3e" d="M0 147L55 180 85 191 155 181 200 155V300H0Z"/><path fill="#e6c58a" d="M132 187Q13 199 112 212T102 235Q63 243 80 253Q20 239 108 229T85 213Q12 198 132 187"/>' +
@@ -281,8 +322,8 @@ const libraryArtwork = (() => {
         break;
       case '摄影师手册':
         art =
-          paper('#e9e6da') +
-          txt('摄影师手册', 45, 30, '#1e2124', 100, bold) +
+          paper +
+          txt('摄影师手册', 45, 30, ink, 100, bold) +
           txt('ON BEING A PHOTOGRAPHER', 64, 10, '#202428', 100, bold) +
           '<path fill="#242424" d="M0 82H200V255H0Z"/>' +
           dot(100, 168, 82, '#494946') +
@@ -310,19 +351,19 @@ const libraryArtwork = (() => {
         break;
       case '先写再说':
         art =
-          paper('#ed5b30') +
+          paper +
           txt('Writing Down', 41, 19, '#fff2cd', 100, serif) +
           txt('the Bones', 63, 19, '#fff2cd', 100, serif) +
-          txt('先写', 135, 64, '#fff6df', 100, bold) +
-          txt('再说', 202, 64, '#fff6df', 100, bold) +
+          txt('先写', 135, 64, ink, 100, bold) +
+          txt('再说', 202, 64, ink, 100, bold) +
           '<path d="M35 232q128 -32 128 -15t-89 24q-30 5 24 4l73 -9" fill="none" stroke="#292527" stroke-width="3"/>' +
           txt('娜塔莉 · 戈德堡', 277, 11, '#fff4d8');
         break;
       case '研究是一门艺术':
         art =
-          paper('#233c65') +
-          txt('研 究 是', 50, 27, '#faf2df', 100, serif) +
-          txt('一 门 艺 术', 88, 27, '#faf2df', 100, serif) +
+          paper +
+          txt('研 究 是', 50, 27, ink, 100, serif) +
+          txt('一 门 艺 术', 88, 27, ink, 100, serif) +
           txt('THE CRAFT OF RESEARCH', 117, 10, '#f9ce7e') +
           dot(123, 192, 32, '#ecc575') +
           repeat(
@@ -337,7 +378,7 @@ const libraryArtwork = (() => {
         break;
       case '一个乐手的自我修养':
         art =
-          paper('#f1cf61') +
+          paper +
           repeat(
             9,
             (i) =>
@@ -353,22 +394,22 @@ const libraryArtwork = (() => {
           ) +
           dot(82, 153, 19, '#1e1f1b') +
           '<path d="M98 158V94" stroke="#211f1b" stroke-width="6"/>' +
-          txt('一个乐手的', 43, 26, '#202021', 100, bold) +
-          txt('自我修养', 76, 26, '#202021', 100, bold) +
+          txt('一个乐手的', 43, 26, ink, 100, bold) +
+          txt('自我修养', 76, 26, ink, 100, bold) +
           txt('E F F O R T L E S S   M A S T E R Y', 282, 9);
         break;
       case '演员的自我修养':
         art =
-          paper('#f0e4ce') +
+          paper +
           dot(100, 193, 76, '#af3425') +
           '<path d="M102 117Q52 128 60 180L38 206L60 207L61 227Q70 240 99 232L98 269H145L139 220Q199 122 102 117Z" fill="#272225"/><path d="M114 134Q150 159 126 188L148 211H129Q125 239 100 235L103 262Q166 217 152 161Z" fill="#eecb9d"/>' +
-          txt('演员的自我修养', 51, 23, '#8d3025', 100, serif) +
+          txt('演员的自我修养', 51, 23, ink, 100, serif) +
           txt('AN ACTOR PREPARES', 75, 10) +
           txt('斯 坦 尼 斯 拉 夫 斯 基', 289, 9);
         break;
       case '置身事内':
         art =
-          paper('#e9e5d9') +
+          paper +
           repeat(
             8,
             (i) =>
@@ -380,12 +421,12 @@ const libraryArtwork = (() => {
               ['#153535', '#c26b45', '#d8b987', '#94978d'][i % 4] +
               '"/>',
           ) +
-          txt('置 身 事 内', 62, 30, '#203539', 100, serif) +
+          txt('置 身 事 内', 62, 30, ink, 100, serif) +
           txt('中国政府与经济发展', 95, 13);
         break;
       case 'themakingoftheatomicbomb':
         art =
-          paper('#232224') +
+          paper +
           dot(100, 182, 74, '#ce542b') +
           repeat(
             35,
@@ -394,31 +435,16 @@ const libraryArtwork = (() => {
               (12 + i * 2.45) +
               '" fill="none" stroke="#ead689" opacity=".65" stroke-width=".6"/>',
           ) +
-          txt('THE MAKING OF', 40, 17, '#e8dbba', 100, serif) +
-          txt('THE ATOMIC', 66, 22, '#e8dbba', 100, serif) +
-          txt('BOMB', 93, 26, '#e8dbba', 100, serif) +
+          txt('THE MAKING OF', 40, 17, ink, 100, serif) +
+          txt('THE ATOMIC', 66, 22, ink, 100, serif) +
+          txt('BOMB', 93, 26, ink, 100, serif) +
           txt('R I C H A R D   R H O D E S', 284, 10, '#e8dbba');
         break;
       default: {
-        const palette = [
-          ['#b1c2b7', '#1c3935'],
-          ['#683347', '#fbdbc1'],
-          ['#d5dfeb', '#263f5d'],
-          ['#f4ede0', '#824a2b'],
-          ['#423e64', '#f4e6d9'],
-        ];
-        const editions = new Map([
-          ['观看之道', 3],
-          ['局外人', 4],
-          ['写作这回事', 0],
-          ['看不见的城市', 1],
-        ]);
-        const seed = bookSeed(title);
-        const [base, ink] = palette[editions.get(title) ?? seed % palette.length];
         const motif = editions.has(title) ? 0 : Math.floor(seed / palette.length) % 3;
         const chars = Array.from(b.title);
         art =
-          paper(base) +
+          paper +
           (motif === 1
             ? repeat(
                 12,
@@ -465,7 +491,8 @@ const libraryArtwork = (() => {
           );
       }
     }
-    return '<svg aria-hidden="true" viewBox="0 0 200 300" text-anchor="middle">' + art + '</svg>';
+    const viewBox = detail ? crop || '25 118 150 150' : '0 0 200 300';
+    return '<svg aria-hidden="true" viewBox="' + viewBox + '" text-anchor="middle">' + art + '</svg>';
   }
   const cat = `<svg class="lib-cat" aria-hidden="true" viewBox="0 0 72 40" fill="#df492f">
     <ellipse cx="39" cy="36.5" rx="29" ry="2" fill="#5b2c15" opacity=".18"/>
@@ -486,5 +513,5 @@ const libraryArtwork = (() => {
     </g>
     <path d="M34 34q4-5 12 0c3 5-5 6-7 4zm18 0q6-4 10-1c4 5-6 7-8 4z" fill="#ef6442"/>
   </svg>`;
-  return { icon, landscape, cover, bookSeed, cat };
+  return { icon, landscape, cover, hasCover, binding, bookSeed, cat };
 })();
