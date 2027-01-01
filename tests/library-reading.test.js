@@ -229,3 +229,55 @@ test('tilted and stacked volumes stay inside their bays at changing collection s
     }
   }
 });
+
+test('expanded shelves keep whole rows and group headings on screen without duplicating a book', () => {
+  for (const [width, available] of [[308, 490], [411, 744], [491, 260], [491, 790], [535, 738], [950, 900]]) {
+    for (const sizes of [[184], [1], [4, 8, 109, 61, 2]]) {
+      const groups = new Map(sizes.map((n, i) => [sizes.length > 1 ? '组' + i : null, Array(n)]));
+      const pages = shelves.pages(groups, width, available);
+      let index = 0;
+      for (const page of pages) {
+        expect(page.start).toBe(index);
+        let used = 0;
+        for (const section of page.sections) {
+          const {label, start, end, rows, columns} = section;
+          expect(start).toBe(index);
+          expect(end).toBeGreaterThan(start);
+          const plan = shelves.plan(end - start, width, 'mixed', { ...section, touch: true });
+          expect(plan).toMatchObject({ rows, columns, panel: 2 });
+          expect(plan.height).toBeGreaterThanOrEqual(132);
+          expect(plan.width).toBeLessThanOrEqual(width);
+          used += (label ? 36 : 0) + (plan.height + plan.panel) * rows + plan.panel;
+          index = end;
+        }
+        expect(used).toBeLessThanOrEqual(available);
+        expect(page.end).toBe(index);
+      }
+      expect(index).toBe(sizes.reduce((a,b)=>a+b,0));
+    }
+  }
+});
+
+test('steel shelves reserve the bookend footprint and keep the active book facing out', () => {
+  for (const [count,width,touch] of [[184,650,false], [62,491,true], [46,491,true], [27,308,true]]) {
+    const books = Array.from({ length: count }, (_, i) => ({ title: '摄影手册 ' + i, state: i === 7 ? '在读' : '想读' }));
+    const section = touch ? shelves.pages(new Map([[null,books]]),width,790)[0].sections[0] : {};
+    const options = { ...section, sculpture:true, touch, availableHeight:790 };
+    const { bayWidth } = shelves.plan(count,width,'mixed',options);
+    const bays = shelves.layout(books,width,'mixed',options);
+    const ends = bays.filter(bay=>bay.bookend);
+    expect(ends.length).toBeGreaterThan(0);
+    expect(ends.length).toBeLessThanOrEqual(3);
+    expect(bays.flatMap(bay=>bay.items)[7].cover).toBe(true);
+    for (const {items,bookend,sculpture,stack} of ends) {
+      expect(sculpture).toBeFalsy();
+      expect(stack).toBe(false);
+      const {left,size} = bookend;
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(left+size).toBeLessThanOrEqual(bayWidth);
+      for (const item of items) {
+        expect(item.center + item.width / 2 < left || item.center - item.width / 2 > left + size).toBe(true);
+      }
+    }
+  }
+});

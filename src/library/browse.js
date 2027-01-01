@@ -1,5 +1,5 @@
 // Browsing is transient. Only opening the detail dialog records a visit.
-function libraryBrowser({ shelf, grid, focus, bottomBar, preview, art, showTools }) {
+function libraryBrowser({ shelf, grid, focus, hasBottomBar, preview, art, showTools, revealEntry }) {
   const query = shelf.querySelector('#libraryQuery');
   const main = shelf.querySelector('main');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -40,6 +40,7 @@ function libraryBrowser({ shelf, grid, focus, bottomBar, preview, art, showTools
   function choose(next, reveal = false, pull = false) {
     const entry = entries[next];
     if (!entry) return;
+    if (!entry.open.isConnected) revealEntry(next);
     if (pull) takeOut(entry);
     if (index !== next) {
       const before = entries[index]?.open;
@@ -55,7 +56,7 @@ function libraryBrowser({ shelf, grid, focus, bottomBar, preview, art, showTools
     if (reveal) {
       const box = entry.open.getBoundingClientRect();
       const bounds = main.getBoundingClientRect();
-      const bottom = bottomBar.matches && !focus.hidden ? focus.getBoundingClientRect().top : bounds.bottom;
+      const bottom = hasBottomBar() && !focus.hidden ? focus.getBoundingClientRect().top : bounds.bottom;
       if (box.top < bounds.top + 6 || box.bottom > bottom - 6) {
         entry.open.scrollIntoView({ block: 'center', behavior: reduced.matches ? 'instant' : 'smooth' });
       }
@@ -125,7 +126,7 @@ function libraryBrowser({ shelf, grid, focus, bottomBar, preview, art, showTools
     let closest = index,
       distance = Infinity;
     entries.forEach(({ open, dim }, i) => {
-      if (dim) return;
+      if (dim || !open.isConnected) return;
       const box = open.getBoundingClientRect();
       const dy = direction > 0 ? box.top - here.bottom : here.top - box.bottom;
       if (dy < -1) return;
@@ -194,7 +195,7 @@ function libraryBrowser({ shelf, grid, focus, bottomBar, preview, art, showTools
     if (event.target === pulled?.open) putBack();
   });
   grid.addEventListener('pointermove', (event) => {
-    if (event.pointerType === 'touch' || event.buttons) return;
+    if (event.pointerType === 'touch' || event.buttons || grid.classList.contains('lib-sizing')) return;
     const open = event.target.closest('.lib-card')?.querySelector('.lib-open');
     if (open === pending) return;
     stop();
@@ -207,5 +208,5 @@ function libraryBrowser({ shelf, grid, focus, bottomBar, preview, art, showTools
   main.addEventListener('scroll', stop, { passive: true });
   shelf.addEventListener('close', stop);
   window.addEventListener('blur', stop);
-  return { reset, step, stop };
+  return { reset, step, stop, choose };
 }

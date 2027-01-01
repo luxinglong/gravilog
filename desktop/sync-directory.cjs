@@ -28,14 +28,16 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
   function explainFailure(error) {
     const code = error.code;
     let message;
-    if (code === 'EDIRCHANGED' || code === 'ENOENT') {
-      message = '同步目录已移动或当前不可访问。请检查 OneDrive 后重新打开原目录。';
+    if (code === 'EDIRCHANGED') {
+      message = '同步目录的位置或标识已改变。请核对后重新选择原目录。';
+    } else if (code === 'ENOENT') {
+      message = '暂时找不到同步目录或文件。请检查云盘是否已连接。';
     } else if (code === 'ENOSPC') {
       message = '电脑存储空间不足，无法写入日记。';
     } else if (temporaryWindowsErrors.has(code)) {
-      message = '同步文件仍被占用或写入权限不足。请等待 OneDrive 同步完成，并关闭可能占用日记文件的程序。';
+      message = '同步文件仍被占用或访问权限不足。请检查云盘和目录权限后重试。';
     } else {
-      message = '无法访问同步文件。请检查 OneDrive 是否正在运行，并确认日记文件已下载到此设备。';
+      message = '无法访问同步文件。请确认云盘已连接，日记文件已下载到本机。';
     }
     return /^E[A-Z]+$/.test(code || '') ? `${message}（${code}）` : message;
   }
@@ -47,8 +49,18 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
       try {
         return await operation(event, ...args);
       } catch (error) {
+        // Electron drops error.code when an IPC invocation rejects. Send only
+        // safe diagnostics, never a filesystem path or journal contents.
+        if (action === 'parts' || action === 'read' || action === 'revision') {
+          const { code } = error;
+          if (action === 'parts') {
+            if (code === 'ENOENT') return { error: '日记分片尚未下载完成。请等待云盘同步 parts 文件夹后重试。' };
+            if (code === 'EPARTINVALID') return { error: '日记分片校验失败。请确认云盘同步完成后重试，原文件已保留。' };
+            if (code === 'EPARTCHANGED') return { error: '读取时日记分片仍在变化。请稍后重试。' };
+          }
+          if (code) return { error: explainFailure(error), retryable: code !== 'EDIRCHANGED' && code !== 'ENOSPC' };
+        }
         if (!windows || !['read', 'write'].includes(action)) throw error;
-        console.error(`Windows diary ${action} failed`, error);
         return { error: explainFailure(error) };
       }
     });
@@ -333,12 +345,13 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
 
   async function recoverMissing(root, file, hash) {
     const bytes = await require('./journal-db.cjs').recover(root, hash, revision, readRegular);
-    if (!bytes) throw new Error('Missing journal part');
+    if (!bytes) throw Object.assign(new Error('Missing journal part'), { code: 'ENOENT' });
     // Never replace a file that arrived while the archive was being read.
     const temp = path.join(path.dirname(file), '.gravilog-' + randomUUID() + '.tmp');
     await fs.writeFile(temp, bytes, { flag: 'wx', mode: 0o600 });
     try {
-      await fs.link(temp, file);
+      // A cloud download may have won the race. Verify its bytes below too.
+      await fs.link(temp, file).catch(error => { if (error.code !== 'EEXIST') throw error; });
     } finally {
       await fs.rm(temp, { force: true });
     }
@@ -374,9 +387,18 @@ function registerSyncDirectory(entry, profile, { windows = false } = {}) {
         let data;
         try { data = lookup?.get(scope, hash, stamp)?.bytes; } catch { /* cache miss */ }
         if (!data || data.length !== size || revision(data) !== hash) {
-          data = await readRegular(file);
-          if (!data || data.length !== size || revision(data) !== hash || await resourceStamp(file) !== stamp)
-            throw new Error('Journal part failed verification');
+          // Downloading a placeholder can itself change ctime. Repeat the
+          // read under the new stamp, never cache bytes from the previous one.
+          for (let attempt = 0; ; attempt++) {
+            data = await readRegular(file);
+            if (!data) throw Object.assign(new Error('Missing journal part'), { code: 'ENOENT' });
+            const after = await resourceStamp(file);
+            if (after === stamp) break;
+            if (attempt) throw Object.assign(new Error('Unstable journal part'), { code: 'EPARTCHANGED' });
+            stamp = after;
+          }
+          if (data.length !== size || revision(data) !== hash)
+            throw Object.assign(new Error('Journal part failed verification'), { code: 'EPARTINVALID' });
           rows.push([hash, stamp, data]);
         }
         result.push(data);

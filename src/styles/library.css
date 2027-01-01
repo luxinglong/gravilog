@@ -154,10 +154,12 @@ body.dark :is(#library,#libraryDetail,#libraryConfirm,#calendarBooks) {
   --lib-bar:0px;
   --lib-top:clamp(60px,8vh,86px);
   --lib-side-top:clamp(20px,3vh,36px);
-  --timber:linear-gradient(90deg,#b19a80,#e1d3bd 24%,#dacbb4 48%,#c4af95 83%,#a18b76);
-  --back:#e3dace;
-  --board:linear-gradient(#f3eadb 0%,#e4d3bb 29%,#cfbba3 67%,#a08a72 100%);
-  --shade:#44352763;
+  --steel:#f5efdf;
+  --steel-glint:#fffef8;
+  --steel-edge:#b1a58e;
+  --shelf-back:#faf6eb;
+  --shelf-depth:#705d3921;
+  --shelf-contact:#57432338;
   inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;overflow:hidden;
   color:var(--lib-ink);
   background:linear-gradient(165deg,var(--lib-wash),var(--lib-paper) 86%);
@@ -170,11 +172,15 @@ body.dark :is(#library,#libraryDetail,#libraryConfirm,#calendarBooks) {
 body.dark #library {
   --lib-ink:#ebeee8;--lib-sub:#b6c5d4;--lib-muted:#9badbb;
   --lib-paper:#191d20;--lib-wash:#1b2933;--lib-line:#bacad438;--lib-hover:#a3bed21c;
-  --timber:linear-gradient(90deg,#483c31,#978269 30%,#7f6b58 64%,#544738);
-  --back:#746557;
-  --board:linear-gradient(#b09d82,#857057 34%,#66503d 75%,#372f29);
-  --shade:#0b0603a1;
+  --steel:#c6bdab;
+  --steel-glint:#efe9dc;
+  --steel-edge:#736a59;
+  --shelf-back:#49463f;
+  --shelf-depth:#15110966;
+  --shelf-contact:#110e0987;
 }
+/* Keep the scrolling node while skipping layout of the long diary behind this full-screen dialog. */
+body:has(> #library[open]) > .main {content-visibility:hidden}
 #library[open]{display:flex;flex-direction:column}
 #library button {color:var(--lib-sub);background:none;border:0;padding:0;border-radius:2px;font-weight:400}
 #library button:not(:disabled):hover {color:var(--lib-ink)}
@@ -315,60 +321,73 @@ body.dark #library {
 .lib-collection {min-width:0;padding:var(--lib-top) 0 48px}
 .lib-collection > small:not(:empty) {display:block;margin-bottom:12px;color:var(--lib-muted)}
 #libraryGrid {width:100%;min-width:0}
+/* Only the outer surface follows live resizing. Keep the fixed-size books,
+   text and frame together on one layer, including in grouped views. */
+.lib-surface {position:relative;transform-origin:0 0;contain:layout style;will-change:transform}
+#libraryGrid.lib-sizing {overflow:clip;overflow-clip-margin:48px}
 .lib-empty {margin-top:clamp(60px,18vh,220px);color:var(--lib-sub);text-align:center}
 .lib-empty h3 {font:600 22px/1.6 var(--lib-serif);color:var(--lib-ink);margin:12px 0 6px}
 .lib-empty .lib-cat {width:64px}
 #library .lib-empty button {text-decoration:underline;text-underline-offset:5px}
 .lib-group-heading {margin:30px 0 12px;color:var(--lib-sub);font-size:14px;font-weight:500}
 .lib-group-heading:first-child {margin-top:0}
-/* A continuous case with narrow beveled shelves and a shaded back. */
+/* Ivory enamel over a continuous steel frame. Keep the narrow specular line perpendicular
+   to the rail and a softer, longer reflection along its length. */
 .lib-case {position:relative;max-width:100%;margin-inline:auto}
 .lib-cabinet {
-  background:var(--back) url("../assets/walnut.svg") center / 550px 212px;
-  background-blend-mode:soft-light;
+  --profile:var(--steel-edge),var(--steel-glint) 25%,var(--steel) 68%,var(--steel-edge);
+  --upright:linear-gradient(90deg,var(--profile));
+  --rail:linear-gradient(90deg,#7c6c5024,transparent 14%,#fff7 47%,transparent 69%,#6f624b1c),
+    linear-gradient(180deg,var(--profile));
+  position:relative;isolation:isolate;margin-inline:auto;max-width:100%;
+  display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));
+  padding:var(--panel);gap:var(--panel);
+  background:var(--steel);
+  box-shadow:0 0 0 .5px var(--steel-edge),0 2px 3px #5e4b3024,0 14px 24px -12px #483e2d37;
 }
-.lib-cabinet {
-  margin-inline:auto;position:relative;display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));
-  padding:var(--panel);gap:var(--panel);max-width:100%;isolation:isolate;
-  box-shadow:0 22px 31px -13px #4838274d,0 4px 9px -2px #33241447,0 1px 2px #382e2161;
+.lib-cabinet::before,.lib-cabinet::after,.lib-tier::before,.lib-tier::after {
+  content:"";position:absolute;pointer-events:none;
 }
-.lib-cabinet::before,.lib-cabinet::after {
-  content:"";position:absolute;top:0;bottom:0;left:0;background:var(--timber);width:var(--panel);
-}
-.lib-cabinet::after {left:auto;right:0}
+.lib-cabinet::before {inset:0 0 0 auto;width:var(--panel);background:var(--upright)}
+.lib-cabinet::after {inset:auto 0 0;height:var(--panel);background:var(--rail)}
 .lib-tier {
   position:relative;isolation:isolate;min-width:0;
   background:
-    linear-gradient(180deg,var(--shade),transparent 27%,transparent 89%,#61462324),
-    linear-gradient(90deg,#65482726,transparent 12%,transparent 92%,#39291630),
-    var(--back) url("../assets/walnut.svg") center bottom / 600px 216px;
-  background-blend-mode:normal,normal,soft-light;
-  box-shadow:inset 2px 3px 7px #32291e2e,inset 0 -2px 4px #59452b31;
+    var(--plinth,none),
+    linear-gradient(180deg,var(--shelf-depth),transparent 22%,transparent 93%,var(--shelf-depth)),
+    linear-gradient(90deg,#7b674009,transparent 12%,transparent 90%,#7b67400f),var(--shelf-back);
+  box-shadow:inset 0 2px 4px var(--shelf-contact),inset 0 -1px 2px var(--shelf-depth);
 }
-.lib-tier::before,.lib-tier::after {content:"";position:absolute;pointer-events:none}
 .lib-tier::before {
-  top:0;bottom:0;right:100%;width:var(--panel);background:var(--timber);
-  box-shadow:1px 0 2px #3e321d47;
+  inset:0 100% 0 auto;width:var(--panel);background:var(--upright);
+  box-shadow:1px 0 1px var(--shelf-depth);
 }
 .lib-tier::after {
-  left:calc(0px - var(--panel));right:calc(0px - var(--panel));height:var(--panel);
-  bottom:100%;background:var(--board);box-shadow:0 1px 2px #25170445;
+  left:calc(-1 * var(--panel));right:calc(-1 * var(--panel));height:var(--panel);
+  bottom:100%;background:var(--rail);box-shadow:0 1px 1px var(--shelf-contact);
 }
-.lib-cabinet {border-bottom:var(--panel) solid #bda98f;padding-bottom:0}
-.dark .lib-cabinet {border-color:#675542}
 .lib-tier:has(.lib-david) {
-  background-image:
-    radial-gradient(ellipse calc(var(--david-space) * .45) 3% at var(--david-center) 100%,#301f13b3,transparent),
-    linear-gradient(180deg,var(--shade),transparent 30%,transparent 85%,#61462324),
-    radial-gradient(ellipse at var(--david-center) 60%,#fff2,transparent 65%),
-    url("../assets/walnut.svg");
-  background-blend-mode:normal,normal,normal,soft-light;
+  --plinth:radial-gradient(ellipse calc(var(--david-space) * .45) 3% at var(--david-center) 100%,#16202899,transparent);
 }
+/* Enamel bookends occupy existing gaps on the shelf. */
+.lib-bookend {position:absolute;bottom:0;aspect-ratio:1;pointer-events:none}
+.lib-bookend::before {
+  content:"";position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--rail);
+  box-shadow:0 1px 2px #13202c45;
+}
+.lib-bookend::after {
+  content:"";position:absolute;inset:0 0 2px;
+  box-shadow:inset 1px 1px 1px #ffffff4d,inset -2px -2px 2px #0d151b3d,1px 1px 2px #19202529;
+}
+.lib-bookend[data-shape="disc"]::after {border-radius:50%;background:linear-gradient(125deg,#e75138,#b42215)}
+.lib-bookend[data-shape="wedge"]::after {clip-path:polygon(100% 0,100% 100%,0 100%);background:linear-gradient(120deg,#ffcf43,#dfa313)}
+.lib-bookend[data-shape="block"]::after {background:linear-gradient(130deg,#3668ae,#1b4283)}
+.lib-highlighting .lib-bookend {opacity:.65}
 .lib-david {
   position:absolute;bottom:0;left:var(--david-center);transform:translateX(-50%);
   /* The bust fills the middle 74% of the PNG. Trim only transparent side margins. */
   width:calc(var(--david-space) - 2px);aspect-ratio:8/15;object-fit:cover;object-position:center bottom;
-  filter:drop-shadow(3px 2px 3px #2c1b1059) drop-shadow(1px 1px 1px #2c1b103d);
+  filter:drop-shadow(3px 2px 3px #1e293049) drop-shadow(1px 1px 1px #1e293038);
   pointer-events:none;user-select:none;transition:opacity .28s;
 }
 .lib-highlighting .lib-david {opacity:.72}
@@ -501,7 +520,7 @@ body.dark #library {
 .lib-spine[data-layout=classic] .lib-spine-title:not(:only-child) {margin-inline-start:auto}
 .lib-spine[data-layout=classic] .lib-spine-author:last-child {margin-inline-end:auto}
 
-.lib-case .lib-cat {position:absolute;right:17%;bottom:calc(100% - 3px);width:clamp(46px,4.3vw,68px);z-index:1}
+.lib-case .lib-cat {position:absolute;right:17%;bottom:calc(100% - 2px);width:clamp(46px,4.3 * var(--lib-vw),68px);z-index:1}
 .lib-cat {overflow:visible}
 .lib-cat-head,.lib-tail {transform-box:fill-box;transform-origin:50% 100%;transition:transform .27s ease-out}
 .lib-tail {transform-origin:90% 80%}
@@ -510,7 +529,7 @@ body.dark #library {
 .lib-case:hover .lib-cat-head {transform:translateY(-2px) rotate(5deg)}
 .lib-case:hover .lib-tail {transform:rotate(25deg)}
 /* Flat browsing modes share selection and preview with the cabinet. */
-.lib-stack {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(120px,42%),1fr));gap:24px clamp(16px,2vw,30px)}
+.lib-stack {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(120px,42%),1fr));gap:24px clamp(16px,2 * var(--lib-vw),30px)}
 .lib-card {min-width:0}
 .lib-stack .lib-card,.lib-list .lib-card {content-visibility:auto;contain-intrinsic-size:auto 71px;overflow-clip-margin:12px}
 .lib-stack .lib-card {contain-intrinsic-size:auto 268px}
@@ -535,9 +554,13 @@ body.dark #library {
 @media(hover:hover) {
   :is(.lib-focus-cover,.lib-stack .lib-open,#calendarBooks button):hover .lib-art {transform:translateY(-3px)}
 }
+/* Gradually compress the sidebars and margins. A hard switch at 1100px
+   used to make the cabinet jump wider while shrinking the window. */
+@media(max-width:1200px) {
+  #library {--lib-edge:max(3.2vw,10vw - 69.6px)}
+  .lib-wrap {grid-template-columns:max(145px,16vw - 24px) minmax(0,1fr) max(184px,20vw - 31.2px);gap:max(2.6vw,9vw - 66px)}
+}
 @media(max-width:1100px) {
-  #library {--lib-edge:3.2vw}
-  .lib-wrap {grid-template-columns:145px minmax(0,1fr) 184px;gap:2.6vw}
   .lib-list .lib-caption {grid-template-columns:minmax(0,1fr)}
   .lib-list .lib-caption small:not(:first-of-type) {display:none}
   #libraryFocus .lib-actions {gap:4px 14px}
@@ -545,61 +568,61 @@ body.dark #library {
 }
 /* One title bar on narrow screens, with browsing controls under the title. */
 @media(max-width:940px) {
-  #library {--lib-bar:54px;--lib-top:30px}
-  .lib-heading {display:none}
+  :where(body:not(.phone-expanded)) #library {--lib-bar:54px;--lib-top:30px}
+  :where(body:not(.phone-expanded)) .lib-heading {display:none}
   .macos-client #library .lib-header {padding-left:max(94px,var(--lib-edge))}
-  #library #libraryMenuToggle {width:44px;height:44px}
-  #library .lib-controls {position:relative;gap:6px;margin-right:0}
-  .lib-compact-title .lib-controls::before,.lib-dock:has(#libraryFocus:not([hidden]) .lib-paging:not([hidden])) .lib-controls::before {
+  :where(body:not(.phone-expanded)) #library #libraryMenuToggle {width:44px;height:44px}
+  :where(body:not(.phone-expanded)) #library .lib-controls {position:relative;gap:6px;margin-right:0}
+  :where(body:not(.phone-expanded)) .lib-compact-title .lib-controls::before,:where(body:not(.phone-expanded)) .lib-dock:has(#libraryFocus:not([hidden]) .lib-paging:not([hidden])) .lib-controls::before {
     content:"";width:1px;height:18px;background:var(--lib-line);
   }
-  #libraryMenu button {min-height:44px;font-size:14px}
-  #library .lib-compact-title {
+  :where(body:not(.phone-expanded)) #libraryMenu button {min-height:44px;font-size:14px}
+  :where(body:not(.phone-expanded)) #library .lib-compact-title {
     display:flex;align-items:center;gap:6px;position:relative;-webkit-app-region:no-drag;
   }
-  #library .lib-compact-title .lib-controls {position:static}
-  .lib-compact-title #libraryMenu {left:0;right:auto}
-  #library #libraryBrowse {
+  :where(body:not(.phone-expanded)) #library .lib-compact-title .lib-controls {position:static}
+  :where(body:not(.phone-expanded)) .lib-compact-title #libraryMenu {left:0;right:auto}
+  :where(body:not(.phone-expanded)) #library #libraryBrowse {
     display:flex;align-items:center;gap:9px;white-space:nowrap;position:relative;padding:0 12px;margin-left:-12px;height:44px;
     font:600 19px/1.4 var(--lib-serif);color:var(--lib-ink);letter-spacing:.05em;
   }
-  #libraryBrowse::after {
+  :where(body:not(.phone-expanded)) #libraryBrowse::after {
     content:"";width:6px;height:6px;border:solid var(--lib-sub);border-width:0 1.5px 1.5px 0;
     transform:translateY(-2px) rotate(45deg);transition:transform .18s;
   }
-  #libraryBrowse[aria-expanded=true]::after {transform:translateY(2px) rotate(225deg)}
-  #libraryBrowse.lib-on::before {content:"";position:absolute;right:1px;top:10px;width:5px;height:5px;border-radius:50%;background:#ca4a31}
-  .lib-wrap {grid-template-columns:minmax(0,1fr) 185px;gap:4vw}
-  #library.lib-tools-open .lib-wrap::before {
+  :where(body:not(.phone-expanded)) #libraryBrowse[aria-expanded=true]::after {transform:translateY(2px) rotate(225deg)}
+  :where(body:not(.phone-expanded)) #libraryBrowse.lib-on::before {content:"";position:absolute;right:1px;top:10px;width:5px;height:5px;border-radius:50%;background:#ca4a31}
+  :where(body:not(.phone-expanded)) .lib-wrap {grid-template-columns:minmax(0,1fr) 185px;gap:4vw}
+  :where(body:not(.phone-expanded)) #library.lib-tools-open .lib-wrap::before {
     content:"";position:fixed;inset:0;z-index:3;background:#10203415;touch-action:none;
   }
-  .lib-tools {
+  :where(body:not(.phone-expanded)) .lib-tools {
     position:fixed;top:var(--lib-bar);z-index:4;left:var(--lib-edge);margin:0;
     display:grid;grid-template-columns:1fr auto;gap:6px 8px;align-items:center;
     width:min(388px,calc(100% - 2 * var(--lib-edge)));max-height:calc(100dvh - var(--lib-bar) - 12px);
     padding:8px clamp(14px,5vw,22px) 12px;background:var(--lib-paper);border-radius:14px;
     box-shadow:0 12px 40px -8px #14263538,0 1px 3px #1426350e;
   }
-  .lib-filters {grid-column:1/-1;margin:0 0 2px}
-  #library #libraryQuery {height:44px;font-size:16px}
-  #library #libraryAdvanced {width:44px;height:44px;margin-right:-9px}
-  #library #libraryAdvanced .lib-icon {width:19px;height:19px}
-  #libraryViews,#libraryTabs {flex-direction:row;align-items:center;margin:0}
-  #libraryTabs {grid-column:1/-1;justify-content:space-between;gap:6px}
-  #libraryTabs button {gap:5px;font-size:14px;min-height:44px}
-  #libraryViews {grid-column:1;gap:clamp(12px,4vw,22px)}
-  #libraryViews button {min-height:44px;min-width:34px;font-size:14px}
-  #libraryYears {grid-column:2}
-  #libraryYears select {display:block;border:0;padding:6px 0;min-height:44px;font-size:14px;color:var(--lib-sub);cursor:pointer}
-  #libraryYears .lib-year-list,#libraryYears .lib-more-years {display:none}
-  #libraryOptions {grid-column:1/-1;order:1;grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
-  #libraryOptions select,#libraryOptions button {font-size:13px;min-height:40px}
-  #libraryOptions button {grid-column:1/-1;text-align:center}
-  #library #libraryDismiss {
+  :where(body:not(.phone-expanded)) .lib-filters {grid-column:1/-1;margin:0 0 2px}
+  :where(body:not(.phone-expanded)) #library #libraryQuery {height:44px;font-size:16px}
+  :where(body:not(.phone-expanded)) #library #libraryAdvanced {width:44px;height:44px;margin-right:-9px}
+  :where(body:not(.phone-expanded)) #library #libraryAdvanced .lib-icon {width:19px;height:19px}
+  :where(body:not(.phone-expanded)) #libraryViews,:where(body:not(.phone-expanded)) #libraryTabs {flex-direction:row;align-items:center;margin:0}
+  :where(body:not(.phone-expanded)) #libraryTabs {grid-column:1/-1;justify-content:space-between;gap:6px}
+  :where(body:not(.phone-expanded)) #libraryTabs button {gap:5px;font-size:14px;min-height:44px}
+  :where(body:not(.phone-expanded)) #libraryViews {grid-column:1;gap:clamp(12px,4vw,22px)}
+  :where(body:not(.phone-expanded)) #libraryViews button {min-height:44px;min-width:34px;font-size:14px}
+  :where(body:not(.phone-expanded)) #libraryYears {grid-column:2}
+  :where(body:not(.phone-expanded)) #libraryYears select {display:block;border:0;padding:6px 0;min-height:44px;font-size:14px;color:var(--lib-sub);cursor:pointer}
+  :where(body:not(.phone-expanded)) #libraryYears .lib-year-list,:where(body:not(.phone-expanded)) #libraryYears .lib-more-years {display:none}
+  :where(body:not(.phone-expanded)) #libraryOptions {grid-column:1/-1;order:1;grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
+  :where(body:not(.phone-expanded)) #libraryOptions select,:where(body:not(.phone-expanded)) #libraryOptions button {font-size:13px;min-height:40px}
+  :where(body:not(.phone-expanded)) #libraryOptions button {grid-column:1/-1;text-align:center}
+  :where(body:not(.phone-expanded)) #library #libraryDismiss {
     display:block;grid-column:1/-1;order:2;min-height:44px;text-align:left;border-top:1px solid var(--lib-line);
     font-size:13px;color:var(--lib-muted);margin-bottom:-6px;
   }
-  #libraryFocus {top:0;max-height:calc(100dvh - var(--lib-bar))}
+  :where(body:not(.phone-expanded)) #libraryFocus {top:0;max-height:calc(100dvh - var(--lib-bar))}
 }
 @media(min-width:941px) {
   .lib-tools:has(#libraryOptions:not([hidden])) :is(#libraryTabs,#libraryViews) button {min-height:34px}
@@ -611,49 +634,49 @@ body.dark #library {
   #library .lib-author,.lib-meta,.lib-preview-footer,#libraryFocus .lib-actions {margin-top:6px}
 }
 @media(max-width:740px),(max-width:940px) and (orientation:portrait) {
-  #library {--lib-edge:4.5vw;--lib-top:9px}
-  .lib-wrap {display:flex;flex-direction:column;gap:0;align-items:stretch;min-height:100%}
-  .lib-collection {padding-bottom:28px;flex:none}
-  .lib-collection:has(.lib-case) {padding-top:calc(var(--lib-top) + 23px)}
-  .lib-dock {
+  :where(body:not(.phone-expanded)) #library {--lib-edge:4.5vw;--lib-top:9px}
+  :where(body:not(.phone-expanded)) .lib-wrap {display:flex;flex-direction:column;gap:0;align-items:stretch;min-height:100%}
+  :where(body:not(.phone-expanded)) .lib-collection {padding-bottom:28px;flex:none}
+  :where(body:not(.phone-expanded)) .lib-collection:has(.lib-case) {padding-top:calc(var(--lib-top) + 23px)}
+  :where(body:not(.phone-expanded)) .lib-dock {
     display:flex;align-items:center;position:sticky;bottom:0;z-index:2;flex:none;
     margin:auto calc(0px - var(--lib-edge)) 0;padding-bottom:env(safe-area-inset-bottom);
     border-top:1px solid var(--lib-line);background:var(--lib-paper);
   }
-  .lib-dock:not(:has(> :not([hidden]))) {display:none}
-  #library .lib-dock .lib-controls {margin:0 calc(var(--lib-edge) - 10px) 0 auto}
-  .lib-dock #libraryMenu {
+  :where(body:not(.phone-expanded)) .lib-dock:not(:has(> :not([hidden]))) {display:none}
+  :where(body:not(.phone-expanded)) #library .lib-dock .lib-controls {margin:0 calc(var(--lib-edge) - 10px) 0 auto}
+  :where(body:not(.phone-expanded)) .lib-dock #libraryMenu {
     right:10px;top:auto;bottom:calc(100% + 21px);
     max-height:calc(100dvh - var(--lib-bar) - 90px - env(safe-area-inset-bottom));
   }
-  #library .lib-dock .lib-selection {margin:0 var(--lib-edge);min-height:44px}
-  .lib-dock:has(.lib-selection:not([hidden])) {min-height:calc(72px + env(safe-area-inset-bottom))}
+  :where(body:not(.phone-expanded)) #library .lib-dock .lib-selection {margin:0 var(--lib-edge);min-height:44px}
+  :where(body:not(.phone-expanded)) .lib-dock:has(.lib-selection:not([hidden])) {min-height:calc(72px + env(safe-area-inset-bottom))}
   /* Without a preview or a selection, keep the action next to the empty state. */
-  .lib-dock.lib-empty-actions {
+  :where(body:not(.phone-expanded)) .lib-dock.lib-empty-actions {
     position:relative;bottom:auto;margin:0;border:0;background:none;justify-content:center;
   }
-  #library .lib-empty-actions .lib-controls {margin:0}
-  #library .lib-empty-actions #libraryMenuToggle {background:var(--lib-hover)}
-  .lib-empty-actions #libraryMenu {
+  :where(body:not(.phone-expanded)) #library .lib-empty-actions .lib-controls {margin:0}
+  :where(body:not(.phone-expanded)) #library .lib-empty-actions #libraryMenuToggle {background:var(--lib-hover)}
+  :where(body:not(.phone-expanded)) .lib-empty-actions #libraryMenu {
     bottom:calc(100% + 6px);right:50%;transform:translateX(50%);
   }
-  #libraryFocus {
+  :where(body:not(.phone-expanded)) #libraryFocus {
     position:static;margin:0;flex:1;padding:10px var(--lib-edge);display:grid;
     grid-template-columns:34px minmax(0,1fr) auto;gap:12px;align-items:center;
     overflow:visible;touch-action:pan-y pinch-zoom;
   }
-  #library .lib-focus-cover {width:100%}
-  #library .lib-paging {order:2;gap:0;margin:0 -10px 0 0}
-  #library .lib-paging button {width:44px;height:44px}
-  #libraryFocus .lib-copy {min-width:0;margin:0;position:relative}
-  #libraryFocus:has(.lib-focus-cover[hidden]) .lib-copy {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
-  #library .lib-book-title {font-size:16px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-  #library .lib-book-title::after {content:"";position:absolute;inset:-4px 0}
-  #libraryFocus .lib-author {font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
-  #libraryFocus :is(.lib-paging span,.lib-actions,.lib-date,.lib-meta,.lib-edition,.lib-excerpt,.lib-preview-footer,.lib-finished) {display:none}
-  .lib-cabinet .lib-caption {max-width:124px}
-  .lib-stack {gap:20px 14px;grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
-  .lib-stack .lib-caption strong {font-size:13px}
+  :where(body:not(.phone-expanded)) #library .lib-focus-cover {width:100%}
+  :where(body:not(.phone-expanded)) #library .lib-paging {order:2;gap:0;margin:0 -10px 0 0}
+  :where(body:not(.phone-expanded)) #library .lib-paging button {width:44px;height:44px}
+  :where(body:not(.phone-expanded)) #libraryFocus .lib-copy {min-width:0;margin:0;position:relative}
+  :where(body:not(.phone-expanded)) #libraryFocus:has(.lib-focus-cover[hidden]) .lib-copy {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
+  :where(body:not(.phone-expanded)) #library .lib-book-title {font-size:16px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  :where(body:not(.phone-expanded)) #library .lib-book-title::after {content:"";position:absolute;inset:-4px 0}
+  :where(body:not(.phone-expanded)) #libraryFocus .lib-author {font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+  :where(body:not(.phone-expanded)) #libraryFocus :is(.lib-paging span,.lib-actions,.lib-date,.lib-meta,.lib-edition,.lib-excerpt,.lib-preview-footer,.lib-finished) {display:none}
+  :where(body:not(.phone-expanded)) .lib-cabinet .lib-caption {max-width:124px}
+  :where(body:not(.phone-expanded)) .lib-stack {gap:20px 14px;grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
+  :where(body:not(.phone-expanded)) .lib-stack .lib-caption strong {font-size:13px}
   #libraryDetail,#libraryConfirm {padding:22px}
 }
 @media(min-height:600px) {

@@ -591,3 +591,60 @@ test('an extracted cover has depth and does not alter the hit area or trap adjac
   await expect(page.locator('#libraryFocus .lib-book-title')).toHaveText('书卷183');
   await expect(grid.locator('.lib-pulled')).toHaveCount(0);
 });
+
+test('live cabinet resize reuses the books, preview and filter, even across a column change', async ({ page }) => {
+  await page.setViewportSize({width:1260,height:860});
+  const original = await openFullShelf(page);
+  await page.locator('#libraryTabs [data-state="已读"]').click();
+  const grid = page.locator('#libraryGrid');
+  const current = grid.locator('[aria-current=true]');
+  await current.focus();
+  const result = await grid.evaluate(async node => {
+    const cabinet = node.querySelector('.lib-cabinet');
+    const preview = document.querySelector('#libraryFocus .lib-book-title');
+    const active = document.activeElement;
+    const cards = [...node.querySelectorAll('.lib-card')];
+    const dimmed = cards.map(card=>card.classList.contains('lib-dim'));
+    const start = cabinet.dataset.columns;
+    let repacks = 0;
+    const observer = new MutationObserver(() => repacks++);
+    observer.observe(cabinet,{childList:true});
+    const frame = () => new Promise(resolve=>requestAnimationFrame(resolve));
+    let resized = 0;
+    const sizes = new ResizeObserver(entries=>resized+=entries.length);
+    cards.forEach(card=>sizes.observe(card));
+    await frame();
+    await frame();
+    resized = 0;
+    const width = node.clientWidth;
+    for (let i=1; i<=12; i++) {
+      node.style.width = Math.round(width - (width-360)*i/12)+'px';
+      await frame();
+    }
+    await frame();
+    const during = repacks;
+    const surface = node.querySelector('.lib-surface');
+    const moving = getComputedStyle(surface).transform !== 'none' && surface.clientWidth === width;
+    sizes.disconnect();
+    const deadline = performance.now()+2500;
+    while (node.classList.contains('lib-sizing') && performance.now()<deadline) await frame();
+    observer.disconnect();
+    const sameOrder = [...node.querySelectorAll('.lib-card')].every((card,i)=>
+      card === cards[i] && card.classList.contains('lib-dim') === dimmed[i]);
+    return {
+      during,repacks,resized,moving,sameOrder,changed:cabinet.dataset.columns!==start,
+      settled:surface.clientWidth===node.clientWidth && getComputedStyle(surface).transform==='none',
+      focused:document.activeElement===active && active.isConnected,
+      preview:preview===document.querySelector('#libraryFocus .lib-book-title'),
+      fits:node.scrollWidth<=node.clientWidth+1,
+    };
+  });
+  expect(result).toEqual({during:0,repacks:1,resized:0,moving:true,settled:true,sameOrder:true,changed:true,focused:true,preview:true,fits:true});
+  await expect(grid.locator('.lib-card')).toHaveCount(184);
+  expect(await page.evaluate(()=>diaryLibrary.metadata())).toBe(original);
+  await grid.evaluate(node=>node.style.width='');
+  await page.locator('#libraryViews [data-view="list"]').click();
+  await expect(grid.locator('.lib-list')).toHaveCount(1);
+  await page.locator('#libraryClose').click();
+  await expect(grid.locator('.lib-card')).toHaveCount(0);
+});

@@ -133,17 +133,29 @@ const librarySpines = (() => {
   }
 
   function render(item) {
-    const { book, seed, width, stack } = item;
     const binding = span('');
     binding.setAttribute('aria-hidden', 'true');
+    resize(binding, item);
+    return binding;
+  }
+
+  // Keep the book and its sampled color through a repack. A paged-out book
+  // can return with the same dimensions after its observer was disconnected.
+  const geometry = new WeakMap();
+  function resize(binding, item) {
+    const { book, seed, width, height, stack } = item;
     const photo = libraryArtwork.hasCover(book);
     const [paper, ink, crop] = libraryArtwork.binding(book.title, seed);
-    print(binding, colors.get(book) || [paper, ink]);
+    if (!geometry.has(binding) || colors.has(book)) print(binding, colors.get(book) || [paper, ink]);
     if (photo && !colors.has(book)) {
       pending.set(binding, book);
       observer.observe(binding);
     }
 
+    const last = geometry.get(binding);
+    if (last && last.width === width && last.height === height && last.stack === stack) return;
+    geometry.set(binding, { width, height, stack });
+    if (last) binding.replaceChildren();
     const free = typeset(binding, item);
     const mark = !stack && free >= 27 && imprint(book.edition, width);
     if (!photo && !stack && (crop || (!mark && seed % 4 === 0)) && free >= width + 6) {
@@ -155,8 +167,7 @@ const librarySpines = (() => {
       if (seed % 3 === 0) mark.classList.add('lib-spine-reverse');
     }
     binding.dataset.layout = ['classic', 'modern', 'centered'][(seed >>> 16) % 3];
-    return binding;
   }
 
-  return { render, disconnect: () => observer.disconnect() };
+  return { render, resize, release: node => observer.unobserve(node), disconnect: () => observer.disconnect() };
 })();

@@ -1,17 +1,18 @@
 // Measure a group once. All the dimensions below are CSS pixels, including the
-// timber between adjacent bays. A filter only ever plans for its own results.
+// metal rails between adjacent bays. A filter only ever plans for its own results.
 const libraryShelves = (() => {
+  const rail = 2;
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
-  function plan(count, width, mode, { availableHeight = Infinity, touch = false, columns, panel } = {}) {
+  function plan(count, width, mode, { availableHeight = Infinity, touch = false, columns, panel, perBay } = {}) {
     if (!count) return { width: 0, columns: 0, rows: 0, panel: 0, height: 0, bayWidth: 0 };
     const mixed = mode === 'mixed';
-    const target = touch ? 5.5 : count <= 18 ? 6 : count <= 54 ? 6.5 : mixed ? 7.8 : 8.6;
+    const target = perBay ?? (touch ? 5.5 : count <= 18 ? 6 : count <= 54 ? 6.5 : mixed ? 7.8 : 8.6);
     const capacity = Math.ceil(count / target);
     const across = Math.max(1, Math.floor(width / (touch ? 144 : count <= 18 ? 202 : 124)));
     columns ??= Math.min(across, capacity, Math.max(2, Math.round(Math.sqrt(capacity * 1.1))));
     columns = clamp(columns, 1, count);
-    panel ??= count < 20 ? 6 : 4;
+    panel ??= rail;
     const rows = Math.ceil(count / (columns * target));
     const maxWidth =
       !mixed && count <= 6
@@ -32,6 +33,42 @@ const libraryShelves = (() => {
       clamp(Math.min(byWidth, byHeight), touch ? 132 : 110, count <= 18 ? 236 : count <= 54 ? 184 : 152),
     );
     return { width: outerWidth, columns, rows, panel, height, bayWidth };
+  }
+
+  // On the inner display, budget whole rows and group headings. Keep the
+  // same order as the browser, with contiguous [start, end) ranges per page.
+  function pages(groups, width, availableHeight) {
+    const panel = rail, perBay = 5, minRow = 132 + panel;
+    const across = Math.max(1, Math.floor(width / 148));
+    const result = [];
+    let start = 0;
+    for (const [label, books] of groups) {
+      const overhead = panel + (label ? 36 : 0);
+      const rows = Math.max(1, Math.floor((availableHeight - overhead) / minRow));
+      const capacity = rows * across * perBay;
+      // Balance the last page so a single extra book does not get a whole screen.
+      const size = Math.ceil(books.length / Math.ceil(books.length / capacity));
+      for (let offset = 0; offset < books.length; offset += size) {
+        const count = Math.min(size, books.length - offset);
+        const columns = Math.min(across, Math.ceil(count / perBay));
+        const needed = Math.ceil(count / (columns * perBay));
+        let page = result.at(-1);
+        if (!page || page.remaining < overhead + needed * minRow) {
+          page = { start, end: start, remaining: availableHeight, sections: [] };
+          result.push(page);
+        }
+        page.sections.push({ label, start, end: start + count, columns, rows: needed, panel, perBay });
+        page.remaining -= overhead + needed * minRow;
+        start += count;
+        page.end = start;
+      }
+    }
+    for (const page of result) {
+      const rows = page.sections.reduce((n, section) => n + section.rows, 0);
+      const extra = Math.max(0, Math.floor(page.remaining / rows));
+      for (const section of page.sections) section.availableHeight = section.rows * (minRow + extra) + panel;
+    }
+    return result;
   }
 
   function faces(books, count) {
@@ -64,6 +101,14 @@ const libraryShelves = (() => {
     const active = books.findIndex((book) => book.state === '在读');
     const activeBay = Math.floor((active * bays) / books.length);
     const result = [];
+    // Spread the three enamel forms out vertically, leaving the sculpture,
+    // stacks and current read alone. Allocate fewer books to these bays.
+    const accents = new Map();
+    if (options?.sculpture && mixed && columns > 1 && bays >= 4) {
+      accents.set(columns - 1, 'disc');
+      if (rows >= 3) accents.set(Math.floor(rows / 2) * columns, 'wedge');
+      if (rows >= 4) accents.set(bays - Math.ceil(columns / 2), 'block');
+    }
     // A displayed jacket occupies several bindings' worth of space. Balance the
     // free space across *all* bays so even the final shelf has books in every bay.
     const weights = Array.from({ length: bays }, (_, i) => {
@@ -71,6 +116,9 @@ const libraryShelves = (() => {
       if (i === sculptureBay) {
         const reserved = Math.floor(Math.min(innerWidth, height) * 0.46);
         return { reserved, weight: (innerWidth - reserved) / innerWidth, jacket: false, stack: false };
+      }
+      if (accents.has(i) && i !== activeBay) {
+        return { accent: accents.get(i), weight: .76, jacket: false, stack: false };
       }
       const jacket = mixed && (!dense || i === activeBay || (i * 5 + 6) % 11 === 0);
       const stack = dense && !jacket && (i * 11 + 7) % 17 < 2;
@@ -86,7 +134,11 @@ const libraryShelves = (() => {
       const current = active >= start && active < start + size;
       start += size;
       const reserved = bay.reserved || 0;
-      const room = innerWidth - reserved;
+      // A narrow bay always gives priority to readable spines.
+      const spare = innerWidth - size * (options?.touch ? 19 : dense ? 12 : 18);
+      const ornament = bay.accent && !current ? Math.floor(Math.min(40, height * .26, innerWidth * .23, spare - 2)) : 0;
+      const bookend = ornament >= 20 ? { shape: bay.accent, size: ornament } : null;
+      const room = innerWidth - reserved - (bookend ? ornament + 2 : 0);
       const seed = libraryArtwork.bookSeed(group[0].title);
       const seeds = group.map((book) => libraryArtwork.bookSeed(book.title));
       const stack = bay.stack && !current;
@@ -103,7 +155,7 @@ const libraryShelves = (() => {
       const coverWidth = count ? Math.min(((height - 10) * 2) / 3, (room - minSpine * (size - count)) / count - 3) : 0;
       const free = room - (coverWidth + 3) * count;
       const lean =
-        !reserved && !count && !stack && size > 2 && seed % 5 < 2
+        !reserved && !bookend && !count && !stack && size > 2 && seed % 5 < 2
           ? Math.max(0, Math.min(free - size * minSpine, height * (0.12 + (seed % 9) * 0.012)))
           : 0;
       const leaning = seed % 2 ? size - 1 : 0;
@@ -135,12 +187,15 @@ const libraryShelves = (() => {
         x += width + (i ? gap : 0);
         return { book, seed, width, height: Math.floor(length), tilt, center, cover, stack };
       });
-      const inset = stack ? edge : Math.max(edge, Math.floor((bayWidth - x) / 2));
-      for (const item of items) item.center += inset;
+      const extra = bookend ? ornament + 2 : 0;
+      const inset = stack ? edge : Math.max(edge, Math.floor((bayWidth - x - extra) / 2));
+      const onLeft = bookend?.shape === 'wedge';
+      if (bookend) bookend.left = onLeft ? inset : x + inset + 2;
+      for (const item of items) item.center += inset + (onLeft ? extra : 0);
       if (sculpture) sculpture.center += inset;
-      result.push({ items, edge: inset, height, stack, sculpture });
+      result.push({ items, edge: inset, height, stack, sculpture, bookend });
     }
     return result;
   }
-  return { plan, layout };
+  return { plan, layout, pages };
 })();

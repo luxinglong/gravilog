@@ -22,11 +22,16 @@ async function encodeDesktopDiary(snapshot,diary){
   }
 }
 
-function nativeSyncDirectory({id,name,displayPath,verifiedParts,journal},revision){
-  function checked(result){
-    if(result?.error)throw new DOMException(result.error,'DiarySyncUnavailable');
-    return result;
+function checkNativeSyncResult(result){
+  if(result?.error){
+    const error=new DOMException(result.error,'DiarySyncUnavailable');
+    error.retryable=result.retryable!==false;
+    throw error;
   }
+  return result;
+}
+
+function nativeSyncDirectory({id,name,displayPath,verifiedParts,journal},revision){
   const directory=(prefix='')=>({
     id,name,displayPath,kind:'directory',nativeSync:true,verifiedParts,
     parentReceipt:journal && {journal:journal.journal,checksum:journal.checksum},
@@ -37,13 +42,16 @@ function nativeSyncDirectory({id,name,displayPath,verifiedParts,journal},revisio
       ?paths=>desktopDirectoryAPI.unchangedResources(id,paths):null,
     async hasExternalChange(){
       const current=this.offlineSync?await desktopDirectoryAPI.revision(id,revision):await desktopDirectoryAPI.revision(id);
-      return current!==revision;
+      return checkNativeSyncResult(current)!==revision;
     },
     async getDirectoryHandle(child){return directory(prefix+child+'/')},
     async getFileHandle(child,{create=false}={}){
       const file=prefix+child;
-      const result=create?null:checked(await desktopDirectoryAPI.read(id,file));
+      const result=create?null:checkNativeSyncResult(await desktopDirectoryAPI.read(id,file));
       if(file==='diary.json'&&result)revision=result.revision;
+      if(result?.data===null&&file!=='diary.json'&&desktopDirectoryAPI.desktopDrafts){
+        throw new DOMException('日记引用的资源尚未下载完成。请等待云盘同步后重试。','DiarySyncUnavailable');
+      }
       if(result&&result.data===null)throw new DOMException('Diary file not found','NotFoundError');
       return {
         name:child,
@@ -59,7 +67,7 @@ function nativeSyncDirectory({id,name,displayPath,verifiedParts,journal},revisio
               else data=typeof value==='string'?new TextEncoder().encode(value):new Uint8Array(await value.arrayBuffer());
             },
             async close(){
-              const written=checked(await desktopDirectoryAPI.write(id,file,data,revision));
+              const written=checkNativeSyncResult(await desktopDirectoryAPI.write(id,file,data,revision));
               if(written.changed)throw new DOMException('The diary changed on disk','DiaryRevisionChanged');
               if(file==='diary.json')revision=written.revision;
             }

@@ -878,6 +878,50 @@ test('the packaged Android cabinet displays the marble bust offline without chan
   expect(await page.evaluate(() => writes.length)).toBe(0);
 });
 
+test('the unfolded cabinet pages by room and keeps the current book across resizes', async ({page}) => {
+  const original = await page.evaluate(() => {
+    for (let i = 0; i < 184; i++) {
+      const row = document.createElement('template');
+      row.dataset.libraryBook = JSON.stringify({
+        id: 'fold-' + i, title: '书卷' + i, state: i === 143 ? '在读' : '想读', format: '纸书',
+      });
+      doc.append(row);
+    }
+    diaryLibrary.load();
+    diaryLibrary.pick();
+    return diaryLibrary.metadata();
+  });
+  const cabinet = page.locator('#libraryGrid .lib-cabinet');
+  const current = page.locator('#libraryGrid .lib-card:has([aria-current=true])');
+  const pager = page.getByRole('navigation', {name: '书架翻页'});
+  await expect(cabinet).toHaveAttribute('data-columns', '3');
+  await expect(current).toHaveAttribute('data-id', 'fold-143');
+  await expect(pager).toHaveText('1 / 3 页');
+  const last = await cabinet.locator('.lib-card').last().getAttribute('data-id');
+  await pager.getByRole('button', {name: '下一页书架'}).tap();
+  await expect(pager).toHaveText('2 / 3 页');
+  await expect(current).toHaveAttribute('data-id', await cabinet.locator('.lib-card').first().getAttribute('data-id'));
+  await page.locator('#libraryFocus').getByRole('button', {name: '上一本'}).tap();
+  await expect(pager).toHaveText('1 / 3 页');
+  await expect(current).toHaveAttribute('data-id', last);
+  await page.setViewportSize({width: 600, height: 600});
+  await expect(cabinet).toHaveAttribute('data-columns', '2');
+  await expect(current).toHaveAttribute('data-id', last);
+  await expect(pager).toBeInViewport({ratio: 1});
+  expect(await page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const main = document.querySelector('#library main');
+    const center = box('.lib-cabinet');
+    return box('#libraryTools').right <= center.left && center.right <= box('#libraryFocus').left &&
+      main.scrollWidth <= main.clientWidth + 1;
+  })).toBe(true);
+  await page.locator('#libraryTabs [data-state="在读"]').tap();
+  await expect(current).toHaveAttribute('data-id', 'fold-143');
+  await expect(pager).toBeHidden();
+  expect(await page.evaluate(() => diaryLibrary.metadata())).toBe(original);
+  expect(await page.evaluate(() => writes.length)).toBe(0);
+});
+
 test('unfolding with stale WebView screen dimensions restores settings, editing and book creation', async ({page}) => {
   await page.setViewportSize({width:360,height:780});
   await page.addInitScript(()=>{

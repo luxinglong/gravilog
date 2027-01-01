@@ -52,6 +52,9 @@ const diaryLibrary = (() => {
   const controls = menu.parentElement;
   const compact = matchMedia('(max-width: 940px)');
   const bottomBar = matchMedia('(max-width: 740px), (max-width: 940px) and (orientation: portrait)');
+  const expanded = () => android && document.body.classList.contains('phone-expanded');
+  const isCompact = () => !expanded() && compact.matches;
+  const hasBottomBar = () => !expanded() && bottomBar.matches;
   const tools = byId('libraryTools');
   const browseToggle = byId('libraryBrowse');
   const queryInput = byId('libraryQuery');
@@ -59,12 +62,12 @@ const diaryLibrary = (() => {
   closeTitle.onclick = byId('libraryDismiss').onclick = () => shelf.close();
   // The compact header opens the same controls as the desktop sidebar.
   function showTools(open, restoreFocus = false) {
-    const expanded = compact.matches && open;
-    if (expanded) showMenu(false);
-    tools.hidden = compact.matches && !expanded;
-    shelf.classList.toggle('lib-tools-open',expanded);
-    browseToggle.setAttribute('aria-expanded',String(expanded));
-    if (restoreFocus && compact.matches) browseToggle.focus({preventScroll:true});
+    const visible = isCompact() && open;
+    if (visible) showMenu(false);
+    tools.hidden = isCompact() && !visible;
+    shelf.classList.toggle('lib-tools-open',visible);
+    browseToggle.setAttribute('aria-expanded',String(visible));
+    if (restoreFocus && isCompact()) browseToggle.focus({preventScroll:true});
   }
   function dismissOverlay() {
     if (!menu.hidden) showMenu(false,true);
@@ -84,10 +87,10 @@ const diaryLibrary = (() => {
     if (!tools.hidden && !event.detail) queryInput.focus();
   };
   shelf.addEventListener('focusin',event => {
-    if (compact.matches && !tools.hidden && !tools.contains(event.target) && event.target !== browseToggle) showTools(false);
+    if (isCompact() && !tools.hidden && !tools.contains(event.target) && event.target !== browseToggle) showTools(false);
   });
   shelf.addEventListener('click', event => {
-    if (!compact.matches || tools.hidden || event.target === browseToggle) return;
+    if (!isCompact() || tools.hidden || event.target === browseToggle) return;
     if (!tools.contains(event.target) || event.target.closest('#libraryViews button,#libraryTabs button')) {
       showTools(false,true);
     }
@@ -258,7 +261,7 @@ const diaryLibrary = (() => {
   const jacket = button('',null,'lib-focus-cover');
   const copy = element('div','','lib-copy');
   focus.append(jacket, paging, copy);
-  const browser = libraryBrowser({shelf, grid:byId('libraryGrid'), focus, bottomBar, preview:showPreview, art, showTools});
+  const browser = libraryBrowser({shelf, grid:byId('libraryGrid'), focus, hasBottomBar, preview:showPreview, art, showTools, revealEntry});
   let activeBooks = [];
   let noteIndex;
 
@@ -405,7 +408,7 @@ const diaryLibrary = (() => {
   yearNav.append(filterYear,yearList,moreYears);
   filterYear.onchange = () => {
     highlightBooks();
-    if (compact.matches) showTools(false,true);
+    if (isCompact()) showTools(false,true);
   };
   options.append(groupBooks,filterRating);
   options.append(button('重置',()=>{
@@ -450,7 +453,11 @@ const diaryLibrary = (() => {
     draw();
   });
   const selectAll = button('全选当前结果', () => {
-    for (const node of shelf.querySelectorAll('[data-select-book]')) selected.add(node.dataset.selectBook);
+    if (spread) {
+      for (const entry of spread.entries) selected.add(entry.book.id);
+    } else {
+      for (const node of shelf.querySelectorAll('[data-select-book]')) selected.add(node.dataset.selectBook);
+    }
     draw();
   });
   const deleteSelected = button('删除', () => {
@@ -467,13 +474,18 @@ const diaryLibrary = (() => {
     const restore = controls.contains(document.activeElement);
     showMenu(false);
     showTools(false);
-    if (bottomBar.matches) dock.append(selectionStatus,controls);
+    if (hasBottomBar()) dock.append(selectionStatus,controls);
     else {
       grid.before(selectionStatus);
-      const title = compact.matches ? browseToggle : byId('libraryTitle');
+      const title = isCompact() ? browseToggle : byId('libraryTitle');
       title.after(controls);
     }
     if (restore) menuToggle.focus({preventScroll:true});
+  }
+  function adaptLayout() {
+    queryInput.placeholder = expanded() ? '搜索藏书' : '搜索书名、作者';
+    placeLibraryControls();
+    if (shelf.open) draw();
   }
   compact.addEventListener('change',placeLibraryControls);
   bottomBar.addEventListener('change',placeLibraryControls);
@@ -653,19 +665,250 @@ const diaryLibrary = (() => {
     browser.reset(entries,preferred);
   }
   const main = shelf.querySelector('main');
-  let shelfWidth = 0, shelfHeight = 0;
+  let shelfWidth = 0, shelfHeight = 0, resizeTimer, resizeFrame;
+  const cabinets = [];
+  const surface = element('div','','lib-surface');
+
+  function sizeSurface() {
+    surface.style.width = shelfWidth + 'px';
+    surface.style.setProperty('--lib-vw',window.innerWidth / 100 + 'px');
+  }
+
+  // Preserve the button, selection, event handlers and decoded covers. A book
+  // can move between a stack, an upright spine and a displayed cover.
+  function placeCard(card, item, bayWidth) {
+    const {width,height,center,stack,tilt,cover} = item;
+    card.style.width = (stack ? height : width) / bayWidth * 100 + '%';
+    card.style.height = (stack ? width : height) + 'px';
+    card.style.left = stack ? '' : (center - width / 2) / bayWidth * 100 + '%';
+    card.style.setProperty('--tilt',tilt + 'deg');
+    const slot = card.querySelector('.lib-slot');
+    if (cover) {
+      if (card.dataset.facing !== 'cover') {
+        if (slot.firstElementChild) librarySpines.release(slot.firstElementChild);
+        slot.replaceChildren(art(item.book,true));
+      }
+    } else if (card.dataset.facing === 'spine') {
+      librarySpines.resize(slot.firstElementChild,item);
+    } else {
+      slot.replaceChildren(librarySpines.render(item),element('span','','lib-jacket'));
+    }
+    card.dataset.facing = cover ? 'cover' : 'spine';
+  }
+
+  function arrangeCabinet(group) {
+    const {books,cabinet,frame,cards,plan:before} = group;
+    const sizing = group.sizing || {availableHeight:Math.max(0,shelfHeight - 90),touch:matchMedia('(pointer: coarse)').matches,sculpture:!!frame};
+    const plan = libraryShelves.plan(books.length,shelfWidth,view,sizing);
+    group.plan = plan;
+    const {width,columns,panel,bayWidth,height} = plan;
+    if (width !== before?.width) {
+      cabinet.style.width = width + 'px';
+      if (frame) frame.style.width = width + 'px';
+    }
+    if (before && columns === before.columns && height === before.height && bayWidth === before.bayWidth &&
+        plan.rows === before.rows) return;
+    cabinet.style.setProperty('--columns',columns);
+    cabinet.style.setProperty('--panel',panel + 'px');
+    cabinet.dataset.columns = columns;
+    cabinet.classList.toggle('lib-divided',columns > 1);
+    // Most drags keep the same tiers. Leave their contents and focus in place
+    // unless a column change or the sculpture moves books to another bay.
+    const rows = libraryShelves.layout(books,shelfWidth,view,sizing);
+    const rebuild = !group.rows || rows.length !== group.rows.length || rows.some((row,i) =>
+      row.items.length !== group.rows[i].items.length || !!row.sculpture !== !!group.rows[i].sculpture);
+    group.rows = rows;
+    const tiers = rebuild ? document.createDocumentFragment() : null;
+    let index = 0;
+    for (const [i,row] of rows.entries()) {
+      const tier = rebuild ? element('div','','lib-tier') : cabinet.children[i];
+      tier.classList.toggle('lib-horizontal',row.stack);
+      tier.style.height = row.height + 'px';
+      if (row.sculpture) {
+        tier.style.setProperty('--david-center',row.sculpture.center / bayWidth * 100 + '%');
+        tier.style.setProperty('--david-space',row.sculpture.width / bayWidth * 100 + '%');
+        if (rebuild) {
+          const statue = element('img','','lib-david');
+          statue.src = './src/assets/david-bust.png';
+          statue.alt = '米开朗基罗《大卫》大理石胸像';
+          statue.draggable = false;
+          tier.append(statue);
+        }
+      }
+      let end = tier.querySelector('.lib-bookend');
+      if (row.bookend) {
+        if (!end) {
+          end = element('span','','lib-bookend');
+          end.setAttribute('aria-hidden','true');
+          tier.append(end);
+        }
+        end.dataset.shape = row.bookend.shape;
+        end.style.width = row.bookend.size / bayWidth * 100 + '%';
+        end.style.left = row.bookend.left / bayWidth * 100 + '%';
+      } else end?.remove();
+      for (const item of row.items) {
+        const card = cards[index++];
+        placeCard(card,item,bayWidth);
+        if (rebuild) tier.append(card);
+      }
+      if (rebuild) tiers.append(tier);
+    }
+    if (rebuild) cabinet.replaceChildren(tiers);
+  }
+
+  function makeCabinet(books,cards,grouped,sizing) {
+    const cabinet = element('div','','lib-cabinet');
+    const frame = grouped ? null : element('div','','lib-case');
+    if (frame) {
+      frame.innerHTML = libraryArtwork.cat;
+      frame.append(cabinet);
+    }
+    const layout = {books,cabinet,frame,cards,sizing};
+    cabinets.push(layout);
+    arrangeCabinet(layout);
+    return frame || cabinet;
+  }
+
+  // Paging is independent of the preview's previous/next-book buttons.
+  // Keep one ordered set of entries for filtering, keyboard use and selection.
+  let spread = null;
+  const pageNav = element('nav','','lib-pages');
+  pageNav.setAttribute('aria-label','书架翻页');
+  const pageNumber = element('span');
+  pageNumber.setAttribute('aria-live','polite');
+  const pageBack = action('',()=>turnPage(-1),'previous');
+  const pageForward = action('',()=>turnPage(1),'next');
+  pageBack.setAttribute('aria-label','上一页书架');
+  pageForward.setAttribute('aria-label','下一页书架');
+  pageNav.append(pageBack,pageNumber,pageForward);
+  pageNav.hidden = true;
+  grid.after(pageNav);
+
+  function paginate() {
+    // 46px top (including the cat), 12px bottom, and 52px only if paging.
+    const height = shelfHeight - 58 - (selected ? 40 : 0) - (refreshStatus.textContent ? 36 : 0);
+    const measure = available => libraryShelves.pages(spread.groups,shelfWidth,available);
+    spread.pages = measure(height);
+    if (spread.pages.length > 1) spread.pages = measure(height - 52);
+    const index = spread.entries.findIndex(({book})=>book.id === (previewId || activeBooks[0]?.id));
+    showPage(spread.pages.findIndex(page=>index < page.end));
+  }
+  function showPage(index) {
+    const page = spread.pages[index];
+    if (!page) return;
+    browser.stop();
+    librarySpines.disconnect();
+    cabinets.length = 0;
+    spread.current = index;
+    const content = document.createDocumentFragment();
+    for (const section of page.sections) {
+      const {label,start,end,columns,perBay,panel,availableHeight} = section;
+      if (label) content.append(element('h3',label,'lib-group-heading'));
+      const entries = spread.entries.slice(start,end);
+      const sizing = {columns,perBay,panel,availableHeight,touch:true,sculpture:!label};
+      content.append(makeCabinet(entries.map(e=>e.book),entries.map(e=>e.open.parentElement),!!label,sizing));
+    }
+    surface.replaceChildren(content);
+    main.scrollTop = 0;
+    pageNav.hidden = spread.pages.length < 2;
+    pageBack.disabled = index === 0;
+    pageForward.disabled = index === spread.pages.length - 1;
+    pageNumber.textContent = (index+1)+' / '+spread.pages.length+' 页';
+  }
+  function revealEntry(position) {
+    if (!spread) return;
+    const index = spread.pages.findIndex(page=>position < page.end);
+    if (index !== spread.current) showPage(index);
+  }
+  function turnPage(delta) {
+    if (!spread || resizeTimer) return;
+    const page = spread.pages[spread.current + delta];
+    if (!page) return;
+    let next = page.start;
+    while (next < page.end && spread.entries[next].dim) next++;
+    browser.choose(next < page.end ? next : page.start);
+  }
+  let swipeStart = null;
+  grid.addEventListener('touchstart',event=>{
+    swipeStart = spread && spread.pages.length > 1 && event.touches.length === 1 ? event.touches[0] : null;
+  },{passive:true});
+  grid.addEventListener('touchcancel',()=>{ swipeStart = null; });
+  grid.addEventListener('touchend',event=>{
+    const start = swipeStart;
+    swipeStart = null;
+    if (!start || !event.changedTouches.length) return;
+    const dx = event.changedTouches[0].clientX - start.clientX;
+    const dy = event.changedTouches[0].clientY - start.clientY;
+    if (Math.abs(dx) < Math.max(48,Math.abs(dy)*1.6)) return;
+    if (event.cancelable) event.preventDefault();
+    turnPage(dx < 0 ? 1 : -1);
+  });
+
+  // Keep the measured surface at its last pixel size. The outside grid
+  // follows the window, but its books do not reflow on every intermediate
+  // frame. Scale the existing layer around the visible part of the shelf.
+  function cancelRepack() {
+    clearTimeout(resizeTimer);
+    cancelAnimationFrame(resizeFrame);
+  }
+  function resetResize() {
+    cancelRepack();
+    resizeTimer = null;
+    surface.style.transform = '';
+    grid.classList.remove('lib-sizing');
+  }
+  let anchorY = 0;
   const resize = new ResizeObserver(() => {
-    if (!shelf.open || view === 'covers' || view === 'list' ||
-        (grid.clientWidth === shelfWidth && main.clientHeight === shelfHeight)) return;
-    const focused = grid.contains(document.activeElement) ? document.activeElement.closest('.lib-card')?.dataset.id : null;
-    draw();
-    if (focused) Array.from(grid.querySelectorAll('.lib-card')).find(node=>node.dataset.id === focused)
-      ?.querySelector('.lib-open').focus({preventScroll:true});
+    if (!shelf.open || !surface.isConnected) return;
+    const width = grid.clientWidth, height = main.clientHeight;
+    if (!width || !height || (width === shelfWidth && height === shelfHeight)) {
+      if (resizeTimer) resetResize();
+      return;
+    }
+    // Rotation and the Android keyboard usually arrive as a single large
+    // jump. Fit the visible page before paint instead of clipping its footer.
+    if (spread && Math.max(Math.abs(width-shelfWidth),Math.abs(height-shelfHeight)) >= 32) {
+      commit();
+      return;
+    }
+    if (!resizeTimer) {
+      browser.stop();
+      anchorY = main.scrollTop;
+      grid.classList.add('lib-sizing');
+    }
+    const scale = Math.min(1.2,width / Math.max(1,shelfWidth));
+    const left = (width - shelfWidth * scale) / 2;
+    surface.style.transform = 'translate3d('+left+'px,'+(anchorY * (1-scale))+'px,0) scale('+scale+')';
+    // A busy frame can outlast the delay. Let ResizeObserver see any queued
+    // sizes before committing a layout, even if the timeout has already fired.
+    cancelRepack();
+    resizeTimer = setTimeout(() => {
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = requestAnimationFrame(commit);
+      });
+    },100);
+
+    function commit() {
+      if (width !== grid.clientWidth || height !== main.clientHeight) return;
+      resetResize();
+      if (!shelf.open || !surface.isConnected) return;
+      shelfWidth = width;
+      shelfHeight = height;
+      sizeSurface();
+      const focused = grid.contains(document.activeElement) ? document.activeElement : null;
+      if (spread) paginate();
+      else for (const group of cabinets) arrangeCabinet(group);
+      if (focused?.isConnected && focused !== document.activeElement) focused.focus({preventScroll:true});
+    }
   });
   resize.observe(grid);
   resize.observe(main);
   shelf.addEventListener('close', () => {
     if (shelf.open) return;
+    resetResize();
+    spread = swipeStart = null;
+    pageNav.hidden = true;
+    cabinets.length = 0;
     // The DOM can hold many decoded covers and references to journal paragraphs.
     showMenu(false);
     showTools(false);
@@ -673,6 +916,7 @@ const diaryLibrary = (() => {
     browser.reset([], null);
     librarySpines.disconnect();
     grid.replaceChildren();
+    surface.replaceChildren();
     jacket.replaceChildren();
     jacket.onclick = null;
     copy.replaceChildren();
@@ -685,6 +929,10 @@ const diaryLibrary = (() => {
   function draw() {
     if (!shelf.open) return;
     librarySpines.disconnect();
+    resetResize();
+    spread = swipeStart = null;
+    pageNav.hidden = true;
+    cabinets.length = 0;
     shelfWidth = grid.clientWidth;
     shelfHeight = main.clientHeight;
     activeBooks = libraryReading.active(collection);
@@ -745,7 +993,7 @@ const diaryLibrary = (() => {
       groups.get(group).push(b);
     }
 
-    function bookCard(b,item,bayWidth) {
+    function bookCard(b) {
       const card = element('article', '', 'lib-card');
       card.dataset.id = b.id;
       const open = button('', () => {
@@ -756,7 +1004,10 @@ const diaryLibrary = (() => {
           updateDeleteCount();
           return;
         }
-        if (!linking) return details(b);
+        if (!linking) {
+          if (spread) browser.choose(Number(open.dataset.position));
+          return details(b);
+        }
         const block = linking;
         if (doc.contains(block) && change(() => { block.dataset.readingBook = b.id; })) shelf.close();
       }, 'lib-open');
@@ -768,26 +1019,17 @@ const diaryLibrary = (() => {
       open.setAttribute('aria-label',description);
       entries.push({open,book:b});
       const slot = element('span','','lib-slot');
-      if (item) {
-        // Keep the previous frame inside its bay until ResizeObserver measures the new width.
-        card.style.width = (item.stack ? item.height : item.width) / bayWidth * 100 + '%';
-        card.style.height = (item.stack ? item.width : item.height) + 'px';
-        if (!item.stack) card.style.left = (item.center - item.width / 2) / bayWidth * 100 + '%';
-        if (item.tilt) card.style.setProperty('--tilt',item.tilt+'deg');
-        card.dataset.facing = item.cover ? 'cover' : 'spine';
-      }
-      if (item && !item.cover) slot.append(librarySpines.render(item),element('span','','lib-jacket'));
-      else slot.append(art(b,true));
+      if (!physical) slot.append(art(b,true));
       const caption = element('span','','lib-caption');
       caption.append(element('strong',b.title),element('small',b.author || b.format || '　'));
       open.append(slot,caption);
       // Only the visible bookmark has a separate hit target in the cabinet.
-      const bookmark = !item || b.state === '在读';
+      const bookmark = !physical || b.state === '在读';
       const state = bookmark ? button(b.state, () => filterByState(b.state), 'lib-status') : element('span','','lib-status');
       state.dataset.state = b.state;
-      if (item) state.tabIndex = -1;
+      if (physical) state.tabIndex = -1;
       state.hidden = !!(selected || linking);
-      if (item) {
+      if (physical) {
         caption.append(element('small',b.state));
         if (bookmark) state.setAttribute('aria-label','只看' + b.state + '的书');
         else state.setAttribute('aria-hidden','true');
@@ -814,49 +1056,21 @@ const diaryLibrary = (() => {
     }
 
     const content = document.createDocumentFragment();
-    const sizing = {
-      availableHeight: Math.max(0, shelfHeight - 90),
-      touch: matchMedia('(pointer: coarse)').matches,
-      sculpture: !groupBy,
-    };
+    const paged = physical && expanded() && groups.size > 0;
     for (const [group,books] of groups) {
-      if (groupBy) content.append(element('h3',group,'lib-group-heading'));
+      if (groupBy && !paged) content.append(element('h3',group,'lib-group-heading'));
       if (!physical) {
         const stack = element('div','',view === 'list' ? 'lib-list' : 'lib-stack');
         for (const book of books) stack.append(bookCard(book));
         content.append(stack);
       } else {
-        const cabinet = element('div','','lib-cabinet');
-        const {width,columns,panel,bayWidth} = libraryShelves.plan(books.length,shelfWidth,view,sizing);
-        cabinet.style.width = width + 'px';
-        cabinet.style.setProperty('--columns',columns);
-        cabinet.style.setProperty('--panel',panel + 'px');
-        cabinet.dataset.columns = columns;
-        cabinet.classList.toggle('lib-divided',columns > 1);
-        for (const row of libraryShelves.layout(books,shelfWidth,view,sizing)) {
-          const tier = element('div','','lib-tier');
-          tier.classList.toggle('lib-horizontal',row.stack);
-          tier.style.height = row.height + 'px';
-          if (row.sculpture) {
-            tier.style.setProperty('--david-center',row.sculpture.center / bayWidth * 100 + '%');
-            tier.style.setProperty('--david-space',row.sculpture.width / bayWidth * 100 + '%');
-            const statue = element('img','','lib-david');
-            statue.src = './src/assets/david-bust.png';
-            statue.alt = '米开朗基罗《大卫》大理石胸像';
-            statue.draggable = false;
-            tier.append(statue);
-          }
-          for (const item of row.items) tier.append(bookCard(item.book,item,bayWidth));
-          cabinet.append(tier);
-        }
-        if (!groupBy && !content.children.length) {
-          const caseFrame = element('div','','lib-case');
-          caseFrame.style.width = width + 'px';
-          caseFrame.innerHTML = libraryArtwork.cat;
-          caseFrame.append(cabinet);
-          content.append(caseFrame);
-        } else content.append(cabinet);
+        const cards = books.map(bookCard);
+        if (!paged) content.append(makeCabinet(books,cards,!!groupBy));
       }
+    }
+    if (paged) {
+      spread = {groups,entries};
+      paginate();
     }
     if (selected) {
       const visible = new Set(entries.map(({book})=>book.id));
@@ -874,7 +1088,14 @@ const diaryLibrary = (() => {
       else if (editable) blank.append(element('p','添加第一本书，或将封面、EPUB 拖到这里。'));
       content.append(blank);
     }
-    grid.replaceChildren(content);
+    if (entries.length) {
+      sizeSurface();
+      if (!spread) surface.replaceChildren(content);
+      if (surface.parentElement !== grid) grid.replaceChildren(surface);
+    } else {
+      surface.replaceChildren();
+      grid.replaceChildren(content);
+    }
     if (cabinetEntries) highlightBooks();
     else browse(entries);
   }
@@ -904,7 +1125,7 @@ const diaryLibrary = (() => {
     byId('libraryFormat').value = '全部';
     byId('libraryQuery').value = '';
     if (!shelf.open) shelf.showModal();
-    if (compact.matches) shelf.focus({preventScroll:true});
+    if (isCompact()) shelf.focus({preventScroll:true});
     draw();
     shelf.querySelector('main').scrollTop = 0;
   }
@@ -1769,5 +1990,5 @@ const diaryLibrary = (() => {
   shelf.onpaste = e => {
     if (canEditBooks() && e.clipboardData.files.length) { e.preventDefault(); edit(null,Array.from(e.clipboardData.files)); }
   };
-  return {load,metadata,calendar,pick:openShelf,back,hasBooks:() => collection.size > 0};
+  return {load,metadata,calendar,pick:openShelf,back,adaptLayout,hasBooks:() => collection.size > 0};
 })();

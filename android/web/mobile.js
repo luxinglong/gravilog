@@ -100,6 +100,7 @@
     const cover = foldable && !expanded;
     document.body.classList.toggle('phone-cover', cover);
     document.body.classList.toggle('phone-compact', !expanded && !cover);
+    document.body.classList.toggle('phone-expanded', expanded);
     // Start each layout with the diary alone. Resizing within it keeps manual choices.
     if (!calendar.hidden) closeCalendar(false);
     if (cover) {
@@ -112,6 +113,7 @@
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     }
     updateReadingMode();
+    diaryLibrary.adaptLayout();
   }
   window.addEventListener('resize', adaptLayout);
   wide.addEventListener('change', adaptLayout);

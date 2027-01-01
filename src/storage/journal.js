@@ -324,7 +324,7 @@ const journalStore = (() => {
         while (end < refs.length && end - i < 64 && total + refs[end].size <= 2097152 && !reuse(refs[end])) {
           total += refs[end++].size;
         }
-        const values = await batch(handle.id, refs.slice(i, end));
+        const values = checkNativeSyncResult(await batch(handle.id, refs.slice(i, end)));
         if (values?.length !== end - i) throw invalid();
         // Native reader rechecks length, SHA-256 and the on-disk file stamp.
         for (const value of values) {
@@ -455,6 +455,9 @@ const journalStore = (() => {
       if (JSON.stringify(normalized[key]) !== JSON.stringify(snapshot[key])) throw invalid();
     }
     if (await handle.hasExternalChange()) {
+      if (desktopDirectoryAPI.desktopDrafts) {
+        throw new DOMException('读取期间日记版本发生变化，请稍后重试。', 'DiarySyncUnavailable');
+      }
       const error = invalid();
       if (handle.offlineSync) error.retryable = true;
       throw error;

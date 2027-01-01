@@ -198,9 +198,130 @@ test.each([false,true])('SQLite reuses verified parts after restart and never hi
     expect(await read()).toEqual(content);
     expect(reads).toBe(1);
     await fs.writeFile(file,'文件已损坏');
-    await expect(read()).rejects.toThrow();
+    expect(await next('parts',id,refs)).toMatchObject({error:expect.stringContaining('校验失败')});
     await fs.unlink(file);
-    await expect(read()).rejects.toThrow();
+    expect(await next('parts',id,refs)).toMatchObject({error:expect.stringContaining('分片')});
+  } finally {
+    await fs.rm(profile,{recursive:true,force:true});
+    await fs.rm(directory,{recursive:true,force:true});
+  }
+});
+
+test.each([false,true])('a cloud file must stabilize before its verified bytes are cached (Windows=%s)', async windows => {
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(),'gravilog-stamp-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(),'gravilog-parts-'));
+  try {
+    const content = Buffer.from('日记');
+    const hash = sha(content);
+    const refs = [{hash,size:content.length}];
+    const file = path.join(await fs.realpath(directory),'parts',hash+'.json');
+    await fs.mkdir(path.dirname(file));
+    await fs.writeFile(file,content);
+    await fs.writeFile(path.join(directory,'diary.json'),'{}');
+    let reads = 0, stamps = 0, moving = true;
+    const filesystem = {...fs,
+      async lstat(name,options) {
+        const stat = await fs.lstat(name,options);
+        if (name === file && options?.bigint && (moving || !stamps)) stat.ctimeNs += BigInt(++stamps);
+        return stat;
+      },
+      open(name,...args) {
+        if (name === file) reads++;
+        return fs.open(name,...args);
+      },
+    };
+    const api = await setupDesktop(profile,directory,{windows,filesystem});
+    const {id} = await api('choose');
+    expect(await api('parts',id,refs)).toMatchObject({error:expect.stringContaining('仍在变化')});
+    expect(reads).toBe(2);
+    moving = false;
+    stamps = 0;
+    expect(Buffer.from((await api('parts',id,refs))[0])).toEqual(content);
+    expect(reads).toBe(4);
+    expect(Buffer.from((await api('parts',id,refs))[0])).toEqual(content);
+    expect(reads).toBe(4);
+  } finally {
+    await fs.rm(profile,{recursive:true,force:true});
+    await fs.rm(directory,{recursive:true,force:true});
+  }
+});
+
+// Run the renderer reader against the actual desktop IPC handlers. Advancing
+// the fake clock lets a second client complete a download between attempts.
+async function mountReader(api, link, onWait) {
+  const bridge = {
+    desktopDrafts:true,
+    read:(...args)=>api('read',...args),
+    readJournalParts:(...args)=>api('parts',...args),
+    revision:id=>api('revision',id),
+  };
+  const status = {};
+  const context = vm.createContext({
+    window:{desktopDiarySync:bridge}, link, storageMode:'directory',
+    document:{getElementById:()=>({addEventListener(){}}),querySelector:()=>status},
+    TextDecoder, TextEncoder, Uint8Array, File, DOMException, crypto:require('node:crypto').webcrypto,
+    setTimeout(resolve,delay){onWait(delay).then(resolve);},
+  });
+  for (const name of ['schema','native-sync','journal','file-store','storage-sync']) {
+    const source = await fs.readFile(path.join(__dirname,'../src/storage',name+'.js'),'utf8');
+    vm.runInContext(source,context,{filename:name+'.js'});
+  }
+  vm.runInContext('directoryHandle=nativeSyncDirectory(link)',context);
+  return {bridge, status, context, read:()=>vm.runInContext('readMountSnapshot(true,true)',context)};
+}
+
+test('desktop mount retries a missing part and a newer index, never publishing a partial journal', async () => {
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(),'gravilog-mount-'));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(),'gravilog-download-'));
+  try {
+    const part = (kind,value)=>Buffer.from(JSON.stringify({kind,value}));
+    const first = part('body','<p>old</p>'), latest = part('body','<p>latest</p>');
+    const rest = [part('calendar',{}),part('writing',{dates:[],stats:{}}),part('profile',null)];
+    const root = fixture([first,...rest]), updated = fixture([latest,...rest],root,1);
+    const index = path.join(directory,'diary.json');
+    const file = bytes=>path.join(directory,'parts',sha(bytes)+'.json');
+    await fs.mkdir(path.join(directory,'parts'));
+    for (const bytes of rest) await fs.writeFile(file(bytes),bytes);
+    await fs.writeFile(index,JSON.stringify(root));
+    const api = await setupDesktop(profile,directory);
+    const link = await api('choose');
+    let retries = 0;
+    const reader = await mountReader(api,link,async()=>{
+      if (++retries === 1) await fs.writeFile(file(first),first);
+    });
+    const batch = reader.bridge.readJournalParts;
+    reader.bridge.readJournalParts = async (...args)=>{
+      const result = await batch(...args);
+      if (!result.error && retries === 1) {
+        await fs.writeFile(file(latest),latest);
+        await fs.writeFile(index,JSON.stringify(updated));
+      }
+      return result;
+    };
+    expect((await reader.read()).doc).toBe('<p>latest</p>');
+    expect(retries).toBe(2);
+    expect(reader.context.directoryHandle.journal.checksum).toBe(updated.checksum);
+    expect(reader.status.textContent).toContain('自动重试');
+
+    const revision = reader.bridge.revision;
+    reader.bridge.revision = async id=>{
+      reader.bridge.revision = revision;
+      return {error:'云盘忙，请稍后再试。'};
+    };
+    expect((await reader.read()).doc).toBe('<p>latest</p>');
+    expect(retries).toBe(3);
+
+    await fs.writeFile(file(latest),'broken');
+    retries = 0;
+    const failed = await mountReader(api,link,async()=>{ retries++; });
+    await expect(failed.read()).rejects.toMatchObject({name:'DiarySyncUnavailable',message:expect.stringContaining('校验失败')});
+    expect(retries).toBe(3);
+    expect(failed.context.directoryHandle.journal).toBeUndefined();
+    expect(await fs.readFile(index,'utf8')).toBe(JSON.stringify(updated));
+    expect(await fs.readFile(file(latest),'utf8')).toBe('broken');
+    failed.bridge.read = async ()=>({error:'目录已更换',retryable:false});
+    await expect(failed.read()).rejects.toMatchObject({message:'目录已更换'});
+    expect(retries).toBe(3);
   } finally {
     await fs.rm(profile,{recursive:true,force:true});
     await fs.rm(directory,{recursive:true,force:true});

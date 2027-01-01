@@ -351,6 +351,23 @@ async function restoreNativeMount(){
 function mountNativeLocation(link,options){
   return withJournalOpening(()=>readNativeLocation(link,options));
 }
+// A cloud client can publish the index first or replace it during a read.
+// Retry only the read, always starting at diary.json. Never repeat an
+// initialization, conflict decision, draft removal or write.
+async function readMountSnapshot(opening, retry){
+  const delays=retry?[250,700,1600]:[];
+  for(let attempt=0;;attempt++){
+    try{
+      return await readFileSnapshot({reconcile:true,opening});
+    }catch(error){
+      if(attempt>=delays.length||error.retryable===false||
+         !['DiarySyncUnavailable','NotFoundError','SyntaxError'].includes(error.name))throw error;
+      const status=document.querySelector('#journalOpening [role="status"]');
+      if(status)status.textContent='正在等待云盘同步，自动重试 '+(attempt+1)+'/'+delays.length+'…';
+      await new Promise(resolve=>setTimeout(resolve,delays[attempt]));
+    }
+  }
+}
 async function readNativeLocation(link,{remember=false,initialize=false,protectLocal=false,copyExistingDiary=false,candidate,snapshot}={}){
   if(unsavedRecovery&&directoryHandle?.id!==link.id){
     setMountMsg('恢复草稿尚未保存，请先重试原目录或导出当前日记。',true);
@@ -371,7 +388,11 @@ async function readNativeLocation(link,{remember=false,initialize=false,protectL
        await directoryHandle.offlineSync.restore(directoryHandle,recoveryDraft))return true;
     let local=unsavedRecovery||recoveryDraft||getLocalSnapshot();
     let remote;
-    try{remote=snapshot||await readFileSnapshot({reconcile:true,opening:!recoveryDraft&&!unsavedRecovery&&!hasPendingSync()})}
+    try{
+      const opening=!recoveryDraft&&!unsavedRecovery&&!hasPendingSync();
+      const retry=desktopDirectoryAPI.desktopDrafts&&!initialize&&!candidate&&!directoryHandle.offlineSync;
+      remote=snapshot||await readMountSnapshot(opening,retry);
+    }
     catch(error){
       if(!initialize||error.name!=='NotFoundError'||(!copyExistingDiary&&(snapshotHasContent(local)||hasPendingSync())))throw error;
       remote=copyExistingDiary?local:createEmptySnapshot();
@@ -428,8 +449,11 @@ async function readNativeLocation(link,{remember=false,initialize=false,protectL
     fileWritable=false;
     updateStorStatus(false);
     setMountFileText('同步目录：'+link.name);
-    setMountMsg(error.name==='DiarySyncUnavailable'?error.message:desktopDirectoryAPI.syncError?.(link.id,error)||
-      '同步文件或画布资源暂不可用。请等云盘同步完成后重试，或重新选择原目录。',true);
+    const message=error.name==='DiarySyncUnavailable'?error.message:desktopDirectoryAPI.syncError?.(link.id,error);
+    const fallback=error.name==='NotFoundError'?'找不到 diary.json。请确认原目录已同步到本机后重试。':
+      error.name==='SyntaxError'?'日记文件格式不完整。请等待云盘同步完成后重试。':
+      '无法打开日记。请检查原同步目录和本机存储空间后重试。';
+    setMountMsg(message||fallback,true);
     return false;
   }
 }
