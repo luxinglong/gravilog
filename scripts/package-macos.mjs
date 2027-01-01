@@ -23,6 +23,12 @@ try {
     recursive: true,
     filter: (source) => path.basename(source) !== '.DS_Store',
   });
+  for (const name of ['shelf-david.webp', 'shelf-damo.webp']) {
+    const file = path.join('src', 'assets', name);
+    if (!(await readFile(path.join(web, file))).equals(await readFile(path.join(root, file)))) {
+      throw new Error('Incorrect shelf asset: ' + name);
+    }
+  }
   let html = await readFile(path.join(root, 'index.html'), 'utf8');
   const resources = Array.from(html.matchAll(/(?:src|href)="(https:[^"]+)"/g), ([, url]) => url);
   for (const { cdn, directory, name, license } of [

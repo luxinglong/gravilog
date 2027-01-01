@@ -222,29 +222,22 @@ async function openFullShelf(page) {
   });
 }
 
-async function expectSharedSculpture(bay) {
-  const image = bay.getByAltText('米开朗基罗《大卫》大理石胸像');
+async function expectSharedSculpture(bay, kind = 'david') {
+  const image = bay.locator('.lib-sculpture');
   await expect(image).toBeVisible();
-  const ratio = await image.evaluate(async (img) => {
-    await img.decode();
-    return img.naturalHeight / img.naturalWidth;
-  });
-  expect(ratio).toBe(1.5);
+  await expect(image).toHaveAttribute('src', './src/assets/shelf-' + kind + '.webp');
+  await image.evaluate(img => img.decode());
   const bounds = await bay.boundingBox();
   const statue = await image.boundingBox();
-  expect(statue.width).toBeLessThan(bounds.width * 0.46);
-  expect(statue.height).toBeGreaterThan(bounds.height * 0.75);
-  expect(statue.height).toBeLessThan(bounds.height * 0.86);
+  expect(statue.height).toBeLessThanOrEqual(bounds.height + 0.5);
   expect(statue.y + statue.height).toBeCloseTo(bounds.y + bounds.height, 0);
-  const cards = await bay.locator('.lib-card').evaluateAll((nodes) =>
-    nodes.map((card) => {
-      const { left, right } = card.getBoundingClientRect();
-      return { left, right };
-    }),
+  const cards = await bay.locator('.lib-card').evaluateAll(nodes =>
+    nodes.map(node => node.getBoundingClientRect().toJSON()),
   );
-  expect(cards.some((card) => card.right < statue.x)).toBe(true);
-  expect(cards.some((card) => card.left > statue.x + statue.width)).toBe(true);
-  expect(cards.every((card) => card.right < statue.x || card.left > statue.x + statue.width)).toBe(true);
+  expect(cards).toHaveLength(2);
+  expect(cards[0].right).toBeCloseTo(cards[1].left, 0);
+  if (kind === 'david') expect(cards[0].left).toBeGreaterThanOrEqual(statue.x + statue.width - 0.5);
+  else expect(cards[1].right).toBeLessThanOrEqual(statue.x + 0.5);
 }
 
 test('browsing a full cabinet pulls books forward and follows the filtered keyboard order without editing', async ({
@@ -259,8 +252,9 @@ test('browsing a full cabinet pulls books forward and follows the filtered keybo
   await expect(grid.locator('.lib-tier')).toHaveCount(30);
   await expect(page.locator('.lib-pages')).toBeHidden();
   await expect(grid.locator('.lib-open')).toHaveCount(184);
-  const sculpture = grid.locator('.lib-david');
-  await expect(sculpture).toHaveCount(1);
+  const sculpture = grid.locator('.lib-sculpture');
+  await expect(sculpture).toHaveCount(2);
+  await expectSharedSculpture(grid.locator('.lib-tier').nth(24), 'damo');
   const shared = grid.locator('.lib-tier').nth(7);
   await expectSharedSculpture(shared);
   const neighbors = shared.locator('.lib-open');

@@ -847,7 +847,7 @@ for(const sqlite of [false,true])test('a 2.0 cloud diary reuses verified parts a
   }
 });
 
-test('the packaged Android cabinet displays the marble bust offline without changing books', async ({page}) => {
+test('the packaged Android cabinet displays both sculptures offline without changing books', async ({page}) => {
   const original = await page.evaluate(() => {
     for (let i = 0; i < 48; i++) {
       const row = document.createElement('template');
@@ -867,7 +867,13 @@ test('the packaged Android cabinet displays the marble bust offline without chan
   expect(await bust.evaluate(async img => {
     await img.decode();
     return img.currentSrc;
-  })).toBe(origin + 'src/assets/david-bust.png');
+  })).toBe(origin + 'src/assets/shelf-david.webp');
+  const damo = page.getByAltText('德化窑白釉达摩像，故宫博物院藏');
+  await expect(damo).toBeVisible();
+  expect(await damo.evaluate(async img => {
+    await img.decode();
+    return img.currentSrc;
+  })).toBe(origin + 'src/assets/shelf-damo.webp');
   await expect(page.locator('#libraryGrid .lib-open')).toHaveCount(48);
   await page.locator('#libraryMenuToggle').tap();
   await expect(page.locator('#libraryMenu')).toBeVisible();

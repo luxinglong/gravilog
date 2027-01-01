@@ -724,7 +724,7 @@ const diaryLibrary = (() => {
     // unless a column change or the sculpture moves books to another bay.
     const rows = libraryShelves.layout(books,shelfWidth,view,sizing);
     const rebuild = !group.rows || rows.length !== group.rows.length || rows.some((row,i) =>
-      row.items.length !== group.rows[i].items.length || !!row.sculpture !== !!group.rows[i].sculpture);
+      row.items.length !== group.rows[i].items.length || row.sculpture?.kind !== group.rows[i].sculpture?.kind);
     group.rows = rows;
     const tiers = rebuild ? document.createDocumentFragment() : null;
     let index = 0;
@@ -733,13 +733,16 @@ const diaryLibrary = (() => {
       tier.classList.toggle('lib-horizontal',row.stack);
       tier.style.height = row.height + 'px';
       if (row.sculpture) {
-        tier.style.setProperty('--david-center',row.sculpture.center / bayWidth * 100 + '%');
-        tier.style.setProperty('--david-space',row.sculpture.width / bayWidth * 100 + '%');
+        const {kind, center, width} = row.sculpture;
+        tier.style.setProperty('--figure-center',center / bayWidth * 100 + '%');
+        tier.style.setProperty('--figure-width',width / bayWidth * 100 + '%');
         if (rebuild) {
-          const statue = element('img','','lib-david');
-          statue.src = './src/assets/david-bust.png';
-          statue.alt = '米开朗基罗《大卫》大理石胸像';
+          tier.classList.add('lib-display');
+          const statue = element('img','','lib-sculpture');
+          statue.decoding = 'async';
           statue.draggable = false;
+          statue.alt = kind === 'david' ? '米开朗基罗《大卫》大理石胸像' : '德化窑白釉达摩像，故宫博物院藏';
+          statue.src = './src/assets/shelf-' + kind + '.webp';
           tier.append(statue);
         }
       }

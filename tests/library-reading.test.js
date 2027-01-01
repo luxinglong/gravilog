@@ -156,35 +156,59 @@ test('the cabinet scales down to the filtered result and has no filler bays', ()
   expect(shelves.layout([], 670, 'mixed', space)).toEqual([]);
 });
 
-test('David shares a bay with upright books on both sides without changing the reading order', () => {
-  const books = Array.from({ length: 184 }, (_, id) => ({ id, title: '第' + id + '册' }));
+test('the two figures face opposite pairs of books without changing their order', () => {
+  const books = Array.from({ length: 184 }, (_, id) => ({ id, title: '第' + id + '册', pageCount:id % 2 ? 100 : 720 }));
   books[60].state = '在读';
   for (const [width, touch, position] of [
-    [670, false, 7],
-    [351, true, 3],
-    [291, true, 3],
-    [256, true, 1],
+    [670, false, 7], [351, true, 3], [291, true, 3], [256, true, 1],
   ]) {
     const options = { touch, sculpture: true };
     const plan = shelves.plan(books.length, width, 'mixed', options);
     const bays = shelves.layout(books, width, 'mixed', options);
     expect(bays).toHaveLength(plan.rows * plan.columns);
-    expect(bays.filter((bay) => bay.sculpture)).toEqual([bays[position]]);
-    const { sculpture, items: neighbors } = bays[position];
-    expect(sculpture.width).toBeLessThan(plan.bayWidth / 2);
-    expect(neighbors[0].center).toBeLessThan(sculpture.center);
-    expect(neighbors.at(-1).center).toBeGreaterThan(sculpture.center);
-    for (const item of neighbors) {
-      expect(item.stack).toBe(false);
-      expect(item.tilt).toBe(0);
-      expect(Math.abs(item.center - sculpture.center)).toBeGreaterThanOrEqual(
-        (item.width + sculpture.width) / 2 - 0.01,
-      );
+    expect(bays[position].sculpture.kind).toBe('david');
+    const displays = bays.filter(bay => bay.sculpture);
+    expect(displays.map(b => b.sculpture.kind).sort()).toEqual(['damo', 'david']);
+    for (const {sculpture, items, bookend} of displays) {
+      expect(items).toHaveLength(2);
+      expect(bookend).toBeFalsy();
+      expect(items[0].center + items[0].width / 2).toBeCloseTo(items[1].center - items[1].width / 2);
+      expect(sculpture.center - sculpture.width / 2).toBeGreaterThanOrEqual(-0.01);
+      expect(sculpture.center + sculpture.width / 2).toBeLessThanOrEqual(plan.bayWidth + 0.01);
+      for (const item of items) {
+        expect(item.stack).toBe(false);
+        expect(item.tilt).toBe(0);
+        const gap = (item.center - sculpture.center) * (sculpture.kind === 'david' ? 1 : -1);
+        expect(gap).toBeGreaterThanOrEqual((item.width + sculpture.width) / 2 - 0.01);
+      }
     }
-    const items = bays.flatMap((bay) => bay.items);
-    expect(items.map((item) => item.book.id)).toEqual(books.map((book) => book.id));
+    const items = bays.flatMap(bay => bay.items);
+    expect(items.map(item => item.book.id)).toEqual(books.map(book => book.id));
     expect(items[60].cover).toBe(true);
-    expect(shelves.layout(books.slice(0, 2), width, 'mixed', options).some((bay) => bay.sculpture)).toBe(false);
+    expect(shelves.layout(books.slice(0, 2), width, 'mixed', options).some(b => b.sculpture)).toBe(false);
+    expect(shelves.layout(books, width, 'spines', options).some(b => b.sculpture)).toBe(false);
+  }
+});
+
+test('the unfolded display keeps its three columns and uses the same pages as an undecorated shelf', () => {
+  const books = Array.from({length:96}, (_,id) => ({id,title:'卷' + id}));
+  const pages = shelves.pages(new Map([[null,books]]),373,672);
+  expect(pages.map(page => page.end)).toEqual([48,96]);
+  for (const {sections:[section]} of pages) {
+    expect(section).toMatchObject({columns:3, rows:5, side:121});
+    const subset = books.slice(section.start,section.end);
+    const opts = {...section,touch:true};
+    const layout = sculpture => shelves.layout(subset,373,'mixed',{...opts,sculpture});
+    const bays = layout(true);
+    expect(bays[4].sculpture.kind).toBe('david');
+    expect(bays[11].sculpture.kind).toBe('damo');
+    expect(bays[4].items).toHaveLength(2);
+    expect(bays[11].items).toHaveLength(2);
+    const order = rows => rows.flatMap(bay => bay.items.map(item => item.book.id));
+    expect(order(bays)).toEqual(order(layout(false)));
+    const active = bays[4].items[0].book;
+    active.state = '在读';
+    expect(layout(true).flatMap(b => b.items).find(i => i.book === active).cover).toBe(true);
   }
 });
 

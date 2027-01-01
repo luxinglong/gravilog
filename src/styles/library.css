@@ -362,8 +362,14 @@ body:has(> #library[open]) > .main {content-visibility:hidden}
   left:calc(-1 * var(--panel));right:calc(-1 * var(--panel));height:var(--panel);
   bottom:100%;background:var(--rail);box-shadow:0 1px 1px var(--shelf-contact);
 }
-.lib-tier:has(.lib-david) {
-  --plinth:radial-gradient(ellipse calc(var(--david-space) * .45) 3% at var(--david-center) 100%,#16202899,transparent);
+/* A narrow strip of shelf remains visible in front of both bases. */
+.lib-tier.lib-display {
+  --plinth:linear-gradient(to top,#f1eadb 0%,#e7ddc8 3.9%,#d2c3aa 6.1%,#81694318 6.4%,transparent 11%);
+}
+.lib-display .lib-card:last-child::after {
+  content:"";position:absolute;inset:1.1% auto 0 99%;width:1.9px;
+  background:linear-gradient(90deg,#816c4c70,#816c4c25);
+  clip-path:polygon(0 0,100% 2%,100% 98.4%,0 100%);pointer-events:none;
 }
 /* Enamel bookends occupy existing gaps on the shelf. */
 .lib-bookend {position:absolute;bottom:0;aspect-ratio:1;pointer-events:none}
@@ -379,14 +385,13 @@ body:has(> #library[open]) > .main {content-visibility:hidden}
 .lib-bookend[data-shape="wedge"]::after {clip-path:polygon(100% 0,100% 100%,0 100%);background:linear-gradient(120deg,#ffcf43,#dfa313)}
 .lib-bookend[data-shape="block"]::after {background:linear-gradient(130deg,#3668ae,#1b4283)}
 .lib-highlighting .lib-bookend {opacity:.65}
-.lib-david {
-  position:absolute;bottom:0;left:var(--david-center);transform:translateX(-50%);
-  /* The bust fills the middle 74% of the PNG. Trim only transparent side margins. */
-  width:calc(var(--david-space) - 2px);aspect-ratio:8/15;object-fit:cover;object-position:center bottom;
-  filter:drop-shadow(3px 2px 3px #1e293049) drop-shadow(1px 1px 1px #1e293038);
+/* The transparent images include both cast and contact shadows. */
+.lib-sculpture {
+  position:absolute;bottom:0;left:var(--figure-center);transform:translateX(-50%);
+  width:var(--figure-width);height:auto;max-width:none;
   pointer-events:none;user-select:none;transition:opacity .28s;
 }
-.lib-highlighting .lib-david {opacity:.72}
+.lib-highlighting .lib-sculpture {opacity:.72}
 .lib-tier .lib-card {
   position:absolute;bottom:0;transform-origin:50% 100%;transform:rotate(var(--tilt,0deg));
   padding-inline:.25px;

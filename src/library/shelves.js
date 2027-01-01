@@ -141,7 +141,14 @@ const libraryShelves = (() => {
     // Leave the unused end of a sparse final page empty. One remaining
     // volume must not expand to a new cabinet or create duplicate cards.
     const bays = options?.fixed && books.length < slots * 4 ? Math.ceil(books.length / 5) : slots;
-    const sculptureBay = options?.sculpture && mixed && rows >= 2 && bays >= 6 ? columns + Math.floor(columns / 2) : -1;
+    // Decorations use only occupied bays on this page, never an extra row.
+    const fullRows = Math.floor(bays / columns);
+    const display = options?.sculpture && mixed && fullRows >= 2 && bays >= 6;
+    const david = display ? columns + Math.floor(columns / 2) : -1;
+    // Use the rightmost bay in the penultimate row, moving to the far
+    // row on short shelves to keep the two figures on different tiers.
+    const damoRow = fullRows === 3 ? 2 : fullRows - 2;
+    const damo = display ? (damoRow + 1) * columns - 1 : -1;
     const dense = books.length / bays > 5;
     const edge = Math.max(3, Math.floor(bayWidth * 0.05));
     const innerWidth = bayWidth - edge * 2;
@@ -159,10 +166,9 @@ const libraryShelves = (() => {
     // A displayed jacket occupies several bindings' worth of space. Balance the
     // free space across *all* bays so even the final shelf has books in every bay.
     const weights = Array.from({ length: bays }, (_, i) => {
-      // Share the bay with upright books, leaving space around the plinth.
-      if (i === sculptureBay) {
-        const reserved = Math.floor(innerWidth * 0.47);
-        return { reserved, weight: (innerWidth - reserved) / innerWidth, jacket: false, stack: false };
+      if (i === david || i === damo) {
+        const kind = i === david ? 'david' : 'damo';
+        return { kind, reserved: Math.floor(innerWidth * (kind === 'david' ? .47 : .45)), weight: 0, jacket: false, stack: false };
       }
       if (accents.has(i) && i !== activeBay) {
         return { accent: accents.get(i), weight: .76, jacket: false, stack: false };
@@ -171,12 +177,27 @@ const libraryShelves = (() => {
       const stack = dense && !jacket && (i * 11 + 7) % 17 < 2;
       return { jacket, stack, weight: dense && jacket ? 0.58 : stack ? 0.81 : 1 };
     });
+    // Budget both pairs before distributing the other books. This keeps the
+    // last bay from inheriting all the overflow on a densely packed page.
+    const figures = display ? 2 : 0;
+    const pair = books.length >= bays + figures ? 2 : 1;
+    let available = books.length - pair * figures;
+    let ordinary = bays - figures;
+    // With very few bays at desktop capacity, equal shares preserve the
+    // minimum spine width even in bays next to a face-out cover.
+    if (display && !options.touch && available > ordinary * booksPerBay) {
+      for (const bay of weights) if (!bay.kind) bay.weight = 1;
+    }
     let remaining = weights.reduce((sum, bay) => sum + bay.weight, 0);
     let start = 0;
     for (const [index, bay] of weights.entries()) {
-      const left = books.length - start;
-      const size = clamp(Math.round((left * bay.weight) / remaining), 1, left - (bays - index - 1));
-      remaining -= bay.weight;
+      let size = pair;
+      if (!bay.kind) {
+        ordinary--;
+        size = clamp(Math.round(available * bay.weight / remaining), 1, available - ordinary);
+        available -= size;
+        remaining -= bay.weight;
+      }
       const group = books.slice(start, start + size);
       const current = active >= start && active < start + size;
       start += size;
@@ -208,13 +229,8 @@ const libraryShelves = (() => {
       const spines = showCover ? size - 1 : size;
       const base = Math.min(10.5, budget / Math.max(1, spines));
       const scale = total <= budget ? 1 : Math.max(0, (budget - base * spines) / (total - base * spines));
-      let sculpture;
       let x = 0;
       const items = group.map((book, i) => {
-        if (reserved && i === Math.floor(size / 2)) {
-          sculpture = { center: x + reserved / 2, width: reserved };
-          x += reserved;
-        }
         const seed = seeds[i];
         const cover = i === front;
         const width = cover ? jacket : Math.floor((base + (thickness[i] - base) * scale) * 10) / 10;
@@ -231,11 +247,22 @@ const libraryShelves = (() => {
         return { book, seed, width, height: Math.floor(length), tilt, center, cover, stack };
       });
       const extra = bookend ? ornament + 2 : 0;
-      const inset = stack ? edge : Math.max(edge, Math.floor((bayWidth - x - extra) / 2));
+      let inset = stack ? edge : Math.max(edge, Math.floor((bayWidth - x - extra) / 2));
+      let sculpture;
+      if (bay.kind) {
+        // One continuous block of books opposite the figure. Centre the
+        // base on the shelf space left by their actual binding widths.
+        const margin = clamp(bayWidth * .085, edge, bayWidth - x - reserved - edge);
+        const opening = bayWidth - margin - x;
+        const left = bay.kind === 'david';
+        inset = left ? opening : margin;
+        const center = left ? opening * .49 : bayWidth - opening * .51;
+        const width = Math.min(opening * .98, bayWidth * (left ? .64 : 640 / 1070));
+        sculpture = { kind: bay.kind, center, width };
+      }
       const onLeft = bookend?.shape === 'wedge';
       if (bookend) bookend.left = onLeft ? inset : x + inset + 2;
       for (const item of items) item.center += inset + (onLeft ? extra : 0);
-      if (sculpture) sculpture.center += inset;
       result.push({ items, edge: inset, height, stack, sculpture, bookend });
     }
     while (result.length < slots) result.push({ items: [], edge, height, stack: false });

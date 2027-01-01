@@ -132,6 +132,7 @@ public final class MainActivity extends Activity {
                     String mime = URLConnection.guessContentTypeFromName(path);
                     if (path.endsWith(".js")) mime = "text/javascript";
                     if (path.endsWith(".woff2")) mime = "font/woff2";
+                    if (path.endsWith(".webp")) mime = "image/webp";
                     if (path.endsWith(".svg")) mime = "image/svg+xml";
                     // Only the sandboxed preview needs WebAssembly for the bundled D2 worker.
                     String policy = MERMAID_PREVIEW.equals(uri.toString())

@@ -10,8 +10,10 @@ test.skipIf(!fs.existsSync(chrome))('desktop shelf and footer fit the same windo
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
     const root = path.resolve(__dirname, '..');
+    const loads = [];
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
+      if (url.pathname.startsWith('/src/assets/shelf-')) loads.push(url.pathname);
       const file = path.resolve(root, '.' + url.pathname);
       if (url.origin !== 'http://127.0.0.1' ||
           !(file === path.join(root, 'index.html') || file.startsWith(path.join(root, 'src') + path.sep))) {
@@ -29,8 +31,27 @@ test.skipIf(!fs.existsSync(chrome))('desktop shelf and footer fit the same windo
         doc.append(record);
       }
       diaryLibrary.load();
+    });
+    expect(loads).toEqual([]);
+    await page.evaluate(() => {
       diaryLibrary.pick();
     });
+    const figures = page.locator('#libraryGrid .lib-sculpture');
+    const checkFigures = () => figures.evaluateAll(images => Promise.all(images.map(async img => {
+      await img.decode();
+      const bounds = img.getBoundingClientRect();
+      const books = [...img.parentElement.querySelectorAll('.lib-card')].map(b => b.getBoundingClientRect());
+      return [
+        img.getAttribute('src'), img.decoding, getComputedStyle(img).filter,
+        books.length, books.every(b => b.left >= bounds.right - .5) ? 'right' :
+          books.every(b => b.right <= bounds.left + .5) ? 'left' : 'overlap',
+      ];
+    })));
+    const expected = [
+      ['./src/assets/shelf-david.webp', 'async', 'none', 2, 'right'],
+      ['./src/assets/shelf-damo.webp', 'async', 'none', 2, 'left'],
+    ];
+    expect(await checkFigures()).toEqual(expected);
     const measure = () => page.evaluate(() => {
       const box = selector => document.querySelector(selector).getBoundingClientRect();
       const main = box('#library main'), cabinet = box('.lib-cabinet'), footer = box('.lib-pages');
@@ -45,8 +66,10 @@ test.skipIf(!fs.existsSync(chrome))('desktop shelf and footer fit the same windo
     expect(first.count).toBe(200);
     await page.locator('[aria-label="下一页书架"]').click();
     expect(await measure()).toEqual({ ...first, count: 1 });
+    expect(await figures.count()).toBe(0);
     await page.locator('#libraryGrid .lib-open').press('PageUp');
     expect(await measure()).toEqual(first);
+    expect(await checkFigures()).toEqual(expected);
   } finally {
     await browser.close();
   }
