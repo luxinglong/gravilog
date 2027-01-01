@@ -92,7 +92,7 @@ test('generated covers are stable, escape arbitrary titles and authors, and need
 
 const shelves = vm.runInNewContext(
   fs.readFileSync(path.join(__dirname, '../src/library/shelves.js'), 'utf8') + '\nlibraryShelves',
-  { libraryArtwork: art },
+  { libraryArtwork: art, libraryReading: reading },
 );
 
 test('mixed shelves keep the current read and available cover photos face out without changing order', () => {
@@ -144,9 +144,9 @@ test('the cabinet scales down to the filtered result and has no filler bays', ()
   const books = Array.from({ length: 184 }, (_, id) => ({ id, title: '第' + id + '本' }));
   books[40].state = '在读';
   const space = { availableHeight: 718 };
-  expect(shelves.plan(books.length, 670, 'mixed', space)).toMatchObject({ columns: 5, rows: 5 });
+  expect(shelves.plan(books.length, 670, 'mixed', space)).toMatchObject({ columns: 3, rows: 9 });
   const bays = shelves.layout(books, 670, 'mixed', space);
-  expect(bays).toHaveLength(25);
+  expect(bays).toHaveLength(27);
   expect(bays.some((bay) => bay.stack)).toBe(true);
   expect(bays.flatMap((bay) => bay.items).find((item) => item.book === books[40]).cover).toBe(true);
   const one = shelves.plan(1, 670, 'mixed', space);
@@ -160,7 +160,7 @@ test('David shares a bay with upright books on both sides without changing the r
   const books = Array.from({ length: 184 }, (_, id) => ({ id, title: '第' + id + '册' }));
   books[60].state = '在读';
   for (const [width, touch, position] of [
-    [670, false, 7],
+    [670, false, 4],
     [351, true, 3],
     [291, true, 3],
     [256, true, 1],
@@ -245,7 +245,10 @@ test('expanded shelves keep whole rows and group headings on screen without dupl
           expect(end).toBeGreaterThan(start);
           const plan = shelves.plan(end - start, width, 'mixed', { ...section, touch: true });
           expect(plan).toMatchObject({ rows, columns, panel: 2 });
-          expect(plan.height).toBeGreaterThanOrEqual(132);
+          expect(plan.columns).toBe(Math.min(3, end - start));
+          expect(plan.height).toBe(plan.bayWidth);
+          expect(plan.width).toBe(plan.columns * plan.height + (plan.columns + 1) * plan.panel);
+          expect(plan.height).toBeGreaterThan(0);
           expect(plan.width).toBeLessThanOrEqual(width);
           used += (label ? 36 : 0) + (plan.height + plan.panel) * rows + plan.panel;
           index = end;
@@ -279,5 +282,60 @@ test('steel shelves reserve the bookend footprint and keep the active book facin
         expect(item.center + item.width / 2 < left || item.center - item.width / 2 > left + size).toBe(true);
       }
     }
+  }
+});
+
+
+test('page counts are optional, tolerate pasted units and survive incomplete catalogue updates', () => {
+  const original = { id: 'a', pageCount: '168', state: '想读' };
+  expect(reading.pageCount({ pages: '１，０２４ 页' })).toBe(1024);
+  expect(reading.pageCount({ pageCount: 512 })).toBe(512);
+  for (const pageCount of [undefined, '', '0', '-25', '17.3', '12-88', '2026-01', '2册', 'NaN']) {
+    expect(reading.pageCount({ pageCount })).toBe(0);
+    expect(reading.merge(original, { pageCount })).toEqual(original);
+  }
+  expect(reading.merge(original, { pageCount: '402 pages' })).toEqual({ ...original, pageCount: '402' });
+});
+
+test('thickness follows the page count and leaves spare room in a square bay', () => {
+  const books = [96, 260, 580, null].map((pageCount, i) => ({ title: '册' + i, pageCount }));
+  for (const width of [112, 138, 236]) {
+    const [bay] = shelves.layout(books, width, 'spines', { columns: 1 });
+    const [thin, mid, thick, fallback] = bay.items.map(item => item.width);
+    expect(thin).toBeLessThan(mid);
+    expect(mid).toBeLessThan(thick);
+    expect(fallback).toBe(mid);
+    expect(thick).toBeLessThan(width * 0.2);
+    expect(bay.items.reduce((sum, i) => sum + i.width, 0)).toBeLessThan(bay.height * .65);
+  }
+  expect(books.at(-1).pageCount).toBeNull();
+});
+
+test('expanded pages use three square openings and fit the complete collection in order', () => {
+  const books = Array.from({ length: 181 }, (_, id) => ({
+    id, title: '第' + id + '册', pageCount: id % 3 ? 120 : 950, state: id === 26 ? '在读' : '想读',
+  }));
+  for (const [width, available] of [[264, 490], [374, 673], [419, 790], [458, 260], [512, 172]]) {
+    const pages = shelves.pages(new Map([[null, books]]), width, available);
+    const placed = [];
+    for (const page of pages) {
+      const [section] = page.sections;
+      const { start, end, columns, rows, side } = section;
+      expect(columns).toBe(3);
+      expect((side + 2) * rows + 2).toBeLessThanOrEqual(available);
+      const tiers = shelves.layout(books.slice(start, end), width, 'mixed', { ...section, touch: true, sculpture: true });
+      expect(tiers).toHaveLength(rows * columns);
+      for (const tier of tiers) {
+        expect(tier.height).toBe(side);
+        for (const item of tier.items) {
+          expect(item.center - item.width / 2).toBeGreaterThanOrEqual(0);
+          expect(item.center + item.width / 2).toBeLessThanOrEqual(side);
+          expect(item.height).toBeLessThan(side);
+          if (item.book.state === '在读') expect(item.cover).toBe(true);
+          placed.push(item.book.id);
+        }
+      }
+    }
+    expect(placed).toEqual(books.map(book => book.id));
   }
 });

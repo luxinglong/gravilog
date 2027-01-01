@@ -90,7 +90,7 @@ function finishChecklistEdit(list,focus,{offset=0,keyboard=false}={}){
   else placeCursorInBlock(focus);
   focus.scrollIntoView({block:'nearest'});
   rememberEditorSelection();
-  if(keyboard&&windowsEditor)commitKeyboardEdit();
+  if(keyboard&&blinkEditor)commitKeyboardEdit();
   else{pushUndo();save()}
 }
 
@@ -336,7 +336,14 @@ function updateChecklistInput(event){
   if(!list?.matches('.doc-checklist'))return;
   const sel=getSelection();
   const body=rangeElement(sel.anchorNode)?.closest('.todo-text');
-  if(sel.isCollapsed&&body&&list.contains(body))convertChecklistHeading(body);
+  if(sel.isCollapsed&&body&&list.contains(body)){
+    const row=body.closest('.todo-item');
+    convertChecklistHeading(body);
+    // A normal keystroke inside an already nonempty task cannot change
+    // totals. Structural edits and transitions to/from empty still recount.
+    if(androidEditor&&row?.parentElement===list&&!row.matches('.cl-section,.cl-empty')&&
+       (event.inputType==='insertText'||event.type==='compositionend')&&checklistText(body))return;
+  }
   refreshChecklist(list);
 }
 doc.addEventListener('input',updateChecklistInput);

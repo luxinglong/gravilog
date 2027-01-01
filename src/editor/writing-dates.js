@@ -83,7 +83,7 @@ function insertDatedPaste(text) {
   if(text)renderPendingMarkdownLink(true);
 }
 
-doc.addEventListener('compositionstart', () => { composingWriting = true; });
+doc.addEventListener('compositionstart', () => { composingWriting = true; clearTimeout(writingHighlightTimer); });
 doc.addEventListener('compositionend', event => {
   composingWriting = false;
   if (event.data) recordWrittenText(event.data);
@@ -126,7 +126,7 @@ function highlightWritingDay(date = '', reveal = false) {
 
 function refreshWritingHighlight() {
   if (!highlightedWritingDay) return;
-  if (windowsEditor) {
+  if (blinkEditor) {
     // Existing live ranges already follow edits. Collect new runs once
     // after a burst, outside IME composition and the next paint.
     clearTimeout(writingHighlightTimer);

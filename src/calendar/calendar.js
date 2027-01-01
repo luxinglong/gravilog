@@ -251,7 +251,7 @@ function renderCal({ focus = false, revealWriting = false, writingOnly = false }
 
   // Recovery checkpoints only change writing records. Preserve focus, grid
   // and scroll position if the set of marked days has stayed identical.
-  const sameMarks = writingOnly && windowsEditor && sameDate && sameView &&
+  const sameMarks = writingOnly && blinkEditor && sameDate && sameView &&
     calendarBody.dataset.today === todayStr() && renderedWritingDays?.size === written.size &&
     Array.from(written).every(day => renderedWritingDays.has(day));
   if (sameMarks) {

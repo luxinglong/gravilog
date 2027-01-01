@@ -71,7 +71,55 @@ window.gravilogAppearance = {
     return bytes;
   }
 
+  // Draft writes are serialized by draftTail. A failed or interrupted
+  // encoding always falls back to the complete snapshot held by the editor.
+  let encoder = null, encoderId = null, interruptEncoding = null;
+  let flushUntil = 0;
+  function stopEncoder() {
+    interruptEncoding?.();
+    encoder?.terminate();
+    encoder = encoderId = null;
+  }
+  function encodeDraft(id, draft) {
+    if (draft.base === null) {
+      stopEncoder();
+      if (draft.insert.reduce((size, html) => size + html.length, 0) < 65536) return null;
+      encoder = new Worker('./src/storage/diary-encoder.js');
+      encoderId = id;
+    }
+    if (!encoder || encoderId !== id) return null;
+    return new Promise(resolve => {
+      const worker = encoder;
+      const timer = setTimeout(() => finish(null), 3000);
+      function finish(result) {
+        clearTimeout(timer);
+        worker.onmessage = worker.onerror = worker.onmessageerror = interruptEncoding = null;
+        resolve(result);
+      }
+      interruptEncoding = worker.onerror = worker.onmessageerror = () => finish(null);
+      worker.onmessage = event => finish(event.data);
+      worker.postMessage({ draft });
+    });
+  }
+
   window.desktopDiarySync = {
+    backgroundEncoding: true,
+    flushDraftEncoding() {
+      // onPause may suspend the worker before its reply. Include any
+      // already queued checkpoint in the synchronous flush.
+      flushUntil = performance.now() + 1000;
+      stopEncoder();
+    },
+    async saveDraftBlocks(id, draft) {
+      if (document.hidden || performance.now() < flushUntil || typeof Worker === 'undefined') return null;
+      let result;
+      try { result = await encodeDraft(id, draft); }
+      catch { stopEncoder(); }
+      if (!result?.encoded) return null;
+      // The original atomic write is the acknowledgement, never the worker reply.
+      check(files.writeFile(id, 'draft.json', result.encoded, ''));
+      return result.version;
+    },
     partCache: files.cachedPart && files.cachePart && files.retainParts ? {
       stamps(id) {
         return id.startsWith('folder-') ? JSON.parse(files.folderPartStamps(id)) : null;
@@ -150,6 +198,7 @@ window.gravilogAppearance = {
       return data === null ? null : JSON.parse(new TextDecoder().decode(data));
     },
     async saveDraft(id, snapshot) {
+      stopEncoder();
       await this.write(id, 'draft.json', new TextEncoder().encode(JSON.stringify(snapshot)));
     },
     offlineSync: id => isCloud(id) ? oneDriveSync : null,
@@ -161,6 +210,9 @@ window.gravilogAppearance = {
       await this.write(id, 'base.json', new TextEncoder().encode(JSON.stringify(base)));
     },
     syncError: (id, error) => isCloud(id) ? error.message : '',
-    async clearDraft(id) { files.clearDraft(id); },
+    async clearDraft(id) {
+      if (encoderId === id) stopEncoder();
+      files.clearDraft(id);
+    },
   };
 })();

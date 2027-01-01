@@ -29,9 +29,20 @@ const libraryReading = (() => {
     return true;
   }
 
+  // A missing page count stays unknown. Do not interpret dates, page
+  // ranges or multi-volume lists as a single book's length.
+  function pageCount(book) {
+    const raw = book.pageCount ?? book.pages;
+    if (typeof raw !== 'string' && typeof raw !== 'number') return 0;
+    const count = String(raw).normalize('NFKC').trim().match(/^(\d{1,5}|\d{1,2},\d{3})\s*(?:页|pages?|p\.?)?$/i);
+    return count ? Number(count[1].replace(',', '')) : 0;
+  }
+
   // Catalogue providers supply bibliographic fields only, never reading state or identity.
   function merge(book, incoming) {
     const result = { ...book };
+    const pages = pageCount(incoming);
+    if (pages) result.pageCount = String(pages);
     for (const key of [
       'title',
       'author',
@@ -49,5 +60,5 @@ const libraryReading = (() => {
     return result;
   }
 
-  return { states, active, allowed, canRemove, resolve, merge };
+  return { states, active, allowed, canRemove, resolve, merge, pageCount };
 })();

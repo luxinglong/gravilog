@@ -4,6 +4,7 @@ const desktopDirectoryAPI=window.desktopDiarySync;
 // One worker per directory write keeps a failed job isolated from later retries.
 async function encodeDesktopDiary(snapshot,diary){
   if(typeof Worker==='undefined')return null;
+  if(desktopDirectoryAPI.backgroundEncoding&&(document.hidden||snapshot.doc.length<65536))return null;
   let worker,timeout;
   try{
     worker=new Worker('./src/storage/diary-encoder.js');
@@ -37,7 +38,7 @@ function nativeSyncDirectory({id,name,displayPath,verifiedParts,journal},revisio
     parentReceipt:journal && {journal:journal.journal,checksum:journal.checksum},
     offlineSync:desktopDirectoryAPI.offlineSync?.(id),
     get revision(){return revision},
-    encodeDiary:desktopDirectoryAPI.desktopDrafts?encodeDesktopDiary:null,
+    encodeDiary:desktopDirectoryAPI.desktopDrafts||desktopDirectoryAPI.backgroundEncoding?encodeDesktopDiary:null,
     unchangedResources:desktopDirectoryAPI.unchangedResources
       ?paths=>desktopDirectoryAPI.unchangedResources(id,paths):null,
     async hasExternalChange(){

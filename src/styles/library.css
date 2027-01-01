@@ -72,7 +72,7 @@ body.dark :is(#library,#libraryDetail,#libraryConfirm,#calendarBooks) {
   #libraryDetail:has(.lib-entry-form) {width:min(580px,94vw)}
   #bookBody .lib-entry-form {grid-template-columns:repeat(2,minmax(0,1fr));gap:11px 16px}
   .lib-entry-form>* {grid-column:1/-1}
-  .lib-entry-form :is([data-field="edition"],[data-field="published"],[data-field="format"],[data-field="state"]) {grid-column:auto}
+  .lib-entry-form :is([data-field="edition"],[data-field="published"],[data-field="isbn"],[data-field="pageCount"],[data-field="format"],[data-field="state"]) {grid-column:auto}
 }
 .lib-notice{justify-content:flex-start;align-items:flex-start;gap:10px;background:var(--lib-pale);padding:14px;border-radius:9px;font-size:13px;color:var(--lib-sub);line-height:1.8}
 .lib-notice svg{margin-top:3px}
@@ -147,10 +147,9 @@ body.dark :is(#library,#libraryDetail,#libraryConfirm,#calendarBooks) {
   --lib-sub:#3f5971;
   --lib-muted:#607387;
   --lib-line:#3f5c7929;
-  --lib-paper:#f9faf6;
-  --lib-wash:#eaf2f6;
+  --lib-paper:#fff;
   --lib-hover:#344f6810;
-  --lib-edge:max(4.2vw,(100vw - 1560px)/2);
+  --lib-edge:max(5vw,(100vw - 1560px)/2);
   --lib-bar:0px;
   --lib-top:clamp(60px,8vh,86px);
   --lib-side-top:clamp(20px,3vh,36px);
@@ -162,16 +161,12 @@ body.dark :is(#library,#libraryDetail,#libraryConfirm,#calendarBooks) {
   --shelf-contact:#57432338;
   inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;overflow:hidden;
   color:var(--lib-ink);
-  background:linear-gradient(165deg,var(--lib-wash),var(--lib-paper) 86%);
+  background:var(--lib-paper);
   -webkit-font-smoothing:antialiased;
-}
-#library::before {
-  content:"";position:absolute;inset:0;opacity:.044;pointer-events:none;
-  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='178' height='178'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath filter='url(%23n)' opacity='.9' d='M0 0h178v178H0z'/%3E%3C/svg%3E");
 }
 body.dark #library {
   --lib-ink:#ebeee8;--lib-sub:#b6c5d4;--lib-muted:#9badbb;
-  --lib-paper:#191d20;--lib-wash:#1b2933;--lib-line:#bacad438;--lib-hover:#a3bed21c;
+  --lib-paper:#191d20;--lib-line:#bacad438;--lib-hover:#a3bed21c;
   --steel:#c6bdab;
   --steel-glint:#efe9dc;
   --steel-edge:#736a59;
@@ -211,7 +206,7 @@ body:has(> #library[open]) > .main {content-visibility:hidden}
 #library main {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;overflow-anchor:none}
 .lib-wrap {
   margin:0 var(--lib-edge);
-  display:grid;align-items:start;gap:clamp(26px,3.5vw,62px);
+  display:grid;align-items:start;gap:clamp(28px,4vw,64px);
   grid-template-columns:clamp(157px,14vw,216px) minmax(0,1fr) clamp(208px,17.4vw,268px);
 }
 .lib-tools,#libraryFocus {
@@ -302,6 +297,7 @@ body:has(> #library[open]) > .main {content-visibility:hidden}
 .lib-meta > span::before {content:"·";padding:0 8px;color:var(--lib-muted)}
 #library .lib-read-state {font-weight:500;color:var(--lib-ink)}
 .lib-date,.lib-edition {font-size:13px;color:var(--lib-muted);line-height:1.75;margin-top:4px}
+.lib-edition > span {white-space:nowrap}
 .lib-date {font-variant-numeric:tabular-nums;font-size:12px}
 #library .lib-excerpt {
   display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;font:15px/1.85 var(--lib-serif);
@@ -476,9 +472,9 @@ body:has(> #library[open]) > .main {content-visibility:hidden}
 /* Print the title along the binding. Logical spacing follows books in a stack. */
 .lib-spine {
   --across:90deg;--along:180deg;
-  position:relative;display:flex;align-items:center;justify-content:space-evenly;
+  position:relative;display:flex;align-items:center;justify-content:center;
   height:100%;width:100%;overflow:hidden;border-radius:1.5px 1px .5px .5px;
-  writing-mode:vertical-rl;gap:7px;
+  writing-mode:vertical-rl;text-orientation:mixed;gap:8px;font-synthesis:none;
   color:var(--print-color);background:var(--paper-color);
   box-shadow:1px 0 2px #25170f48,0 -1px 2px #37251c21;
 }
@@ -486,39 +482,26 @@ body:has(> #library[open]) > .main {content-visibility:hidden}
 .lib-spine::before,.lib-spine::after {content:"";position:absolute;inset:0;pointer-events:none}
 .lib-spine::before {
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath d='M0 0h96v96H0z' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 54px;
-  opacity:.13;mix-blend-mode:luminosity;
+  opacity:.075;mix-blend-mode:luminosity;
 }
 .lib-spine::after {
   background:
-    linear-gradient(var(--across),#170e0761,#fff2 6%,#26180b12 9%,#fff2 15%,transparent 31%,transparent 72%,#160e0920 94%,#110a035a),
+    linear-gradient(var(--across),#170e0740,#fff3 7%,transparent 19%,transparent 77%,#160e0916 94%,#110a0336),
     linear-gradient(var(--along),#fff5 0,transparent 1.5px,transparent 91%,#23160713 98%,#23160b40);
   box-shadow:inset 0 0 0 .5px #31221219;
 }
 .lib-spine-title,.lib-spine-author {
   display:block;flex:none;max-inline-size:100%;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;line-height:1.12;text-align:center;
+  font-family:Arial,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  font-weight:400;
 }
-.lib-spine-title {font-family:var(--lib-serif);font-weight:500}
-.lib-spine[data-face=sans] .lib-spine-title {font-family:Arial,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-weight:500}
-.lib-spine[data-face=kai] .lib-spine-title {font-family:"Kaiti SC",STKaiti,KaiTi,var(--lib-serif);font-weight:400}
-.lib-spine-wrap {
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
-  white-space:normal;overflow-wrap:anywhere;text-wrap:balance;
-}
-.lib-spine-author {font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif;font-weight:400;opacity:.86;letter-spacing:.04em}
+.lib-spine-title:not(:only-child) {margin-inline-end:auto}
+.lib-spine-author {opacity:.8;letter-spacing:.04em}
 .lib-spine-imprint {
-  flex:none;writing-mode:horizontal-tb;white-space:pre;text-align:center;margin-top:auto;
-  font:500 6px/1.1 var(--lib-serif);opacity:.9;
+  flex:none;writing-mode:horizontal-tb;white-space:pre;text-align:center;
+  font:400 6px/1.15 var(--lib-serif);opacity:.8;
 }
-.lib-spine-detail {display:block;flex:none;block-size:82%;aspect-ratio:1;overflow:hidden;margin-inline-start:auto}
-.lib-spine-detail svg {display:block;width:100%;height:100%}
-.lib-spine-reverse {
-  align-self:stretch;background:var(--print-color);color:var(--paper-color);
-  padding-top:4px;box-shadow:0 15px var(--print-color);opacity:1;
-}
-.lib-spine[data-layout=modern] .lib-spine-title:not(:only-child) {margin-inline-end:auto}
-.lib-spine[data-layout=classic] .lib-spine-title:not(:only-child) {margin-inline-start:auto}
-.lib-spine[data-layout=classic] .lib-spine-author:last-child {margin-inline-end:auto}
 
 .lib-case .lib-cat {position:absolute;right:17%;bottom:calc(100% - 2px);width:clamp(46px,4.3 * var(--lib-vw),68px);z-index:1}
 .lib-cat {overflow:visible}
@@ -557,8 +540,8 @@ body:has(> #library[open]) > .main {content-visibility:hidden}
 /* Gradually compress the sidebars and margins. A hard switch at 1100px
    used to make the cabinet jump wider while shrinking the window. */
 @media(max-width:1200px) {
-  #library {--lib-edge:max(3.2vw,10vw - 69.6px)}
-  .lib-wrap {grid-template-columns:max(145px,16vw - 24px) minmax(0,1fr) max(184px,20vw - 31.2px);gap:max(2.6vw,9vw - 66px)}
+  #library {--lib-edge:max(4vw,10vw - 60px)}
+  .lib-wrap {grid-template-columns:max(145px,16vw - 24px) minmax(0,1fr) max(184px,20vw - 31.2px);gap:max(3.2vw,9vw - 60px)}
 }
 @media(max-width:1100px) {
   .lib-list .lib-caption {grid-template-columns:minmax(0,1fr)}

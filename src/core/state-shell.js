@@ -113,11 +113,15 @@ initCalendarShell();
 const doc=document.getElementById('doc');
 const windowsEditor=!!window.gravilogWindows||navigator.platform.startsWith('Win');
 
-// Keep a single native editing host and selection. Chromium can skip layout
-// for distant groups without removing searchable or selectable text. Only
-// group on document replacement, never reparent a live caret or IME range.
+// Android WebView and Windows share Blink's editing costs. Keep desktop
+// wheel handling and native integrations independent of editor scheduling.
+const androidEditor=document.body.classList.contains('android-app');
+const blinkEditor=windowsEditor||androidEditor;
+
+// Chromium can skip distant groups without removing searchable text.
+// Group only on document replacement, never reparent a live caret or IME range.
 function groupEditorBlocks(){
-  if(!windowsEditor||doc.childElementCount<256||!CSS.supports('content-visibility','auto'))return;
+  if(!blinkEditor||doc.childElementCount<256||!CSS.supports('content-visibility','auto'))return;
   const blocks=Array.from(doc.childNodes);
   doc.replaceChildren();
   const fragment=document.createDocumentFragment();
@@ -140,8 +144,8 @@ function flattenEditorGroups(copy){
 }
 // Immediately after a scroll jump, Blink can treat an unlaid-out neighbour
 // as a single deletable object. Resolve that boundary before native deletion.
-if(windowsEditor)doc.addEventListener('beforeinput',event=>{
-  if(!event.inputType.startsWith('delete')||!getSelection().isCollapsed)return;
+if(blinkEditor)doc.addEventListener('beforeinput',event=>{
+  if(event.isComposing||!event.inputType?.startsWith('delete')||!getSelection().isCollapsed||!event.getTargetRanges)return;
   for(const range of event.getTargetRanges()){
     for(const node of [range.startContainer,range.endContainer]){
       if(!isEditorGroup(node))continue;
@@ -258,12 +262,18 @@ removeDateRailArtifacts();
 const MAX_UNDO=80,UNDO_BYTES=32*1024*1024;
 let undoStack=[],redoStack=[],undoPaused=false,historyBytes=0,undoPending=false;
 const historyBlocks=new WeakMap();
+// A WebView DOM traversal crosses the JS/native boundary per node. Reuse
+// unchanged runs of blocks, including across splits, merges and reordering.
+const historyGroups=new WeakMap();
 function invalidateBlocks(records){
   for(const record of records){
     invalidateTaskSnapshot(record);
     if(editorBlockParent(record.target)){
+      if(record.type!=='childList')continue;
+      historyGroups.delete(record.target);
       for(const node of record.addedNodes){
         if(isEditorGroup(node)){
+          historyGroups.delete(node);
           for(const child of node.childNodes)historyBlocks.delete(child);
         }else historyBlocks.delete(node);
       }
@@ -271,6 +281,7 @@ function invalidateBlocks(records){
     }
     let block=record.target;
     while(block.parentNode&&!editorBlockParent(block.parentNode))block=block.parentNode;
+    if(block.parentNode!==doc)historyGroups.delete(block.parentNode);
     historyBlocks.delete(block);
   }
 }
@@ -289,7 +300,7 @@ function captureSnapshot(previous,{assignIds=true}={}){
   const tasks=taskSnapshotHTML();
   invalidateBlocks(historyObserver.takeRecords());
   const blocks=[];
-  for(const node of diaryBlocks()){
+  function append(node){
     let block=historyBlocks.get(node);
     if(!block){
       if(assignIds&&node.nodeType===1)ensureEditorBlockId(node);
@@ -298,6 +309,21 @@ function captureSnapshot(previous,{assignIds=true}={}){
       if(node.nodeType!==1||node.dataset.blockId)historyBlocks.set(node,block);
     }
     blocks.push(block);
+  }
+  if(androidEditor&&isEditorGroup(doc.firstElementChild)){
+    for(let group=doc.firstChild;group;group=group.nextSibling){
+      if(!isEditorGroup(group)){append(group);continue}
+      const run=historyGroups.get(group);
+      if(run){
+        for(const block of run)blocks.push(block);
+        continue;
+      }
+      const start=blocks.length;
+      for(let node=group.firstChild;node;node=node.nextSibling)append(node);
+      if(assignIds)historyGroups.set(group,blocks.slice(start));
+    }
+  }else{
+    for(const node of diaryBlocks())append(node);
   }
   // Assigning missing block IDs above was synchronous and is already reflected
   // in the cached HTML. Do not invalidate those blocks on the next keystroke.

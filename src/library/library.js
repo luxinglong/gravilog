@@ -325,7 +325,13 @@ const diaryLibrary = (() => {
     const footer = element('div','','lib-preview-footer');
     footer.append(noteCount,info);
     copy.replaceChildren(title,author,meta);
-    if (edition) copy.append(element('p',edition,'lib-edition'));
+    if (edition) {
+      const line = element('p',edition,'lib-edition');
+      // A narrow preview can wrap before a date, never inside the month.
+      const date = edition.match(/\d{4}-\d{1,2}(?:-\d{1,2})?$/);
+      if (date) line.replaceChildren(edition.slice(0,date.index),element('span',date[0]));
+      copy.append(line);
+    }
     if (book.addedOn) copy.append(element('p',String(book.addedOn).slice(0,10).replaceAll('-','.')+' 入藏','lib-date'));
     if (recent.length) {
       const block = recent[0].block;
@@ -698,7 +704,7 @@ const diaryLibrary = (() => {
 
   function arrangeCabinet(group) {
     const {books,cabinet,frame,cards,plan:before} = group;
-    const sizing = group.sizing || {availableHeight:Math.max(0,shelfHeight - 90),touch:matchMedia('(pointer: coarse)').matches,sculpture:!!frame};
+    const sizing = group.sizing || {touch:matchMedia('(pointer: coarse)').matches,sculpture:!!frame};
     const plan = libraryShelves.plan(books.length,shelfWidth,view,sizing);
     group.plan = plan;
     const {width,columns,panel,bayWidth,height} = plan;
@@ -802,10 +808,10 @@ const diaryLibrary = (() => {
     spread.current = index;
     const content = document.createDocumentFragment();
     for (const section of page.sections) {
-      const {label,start,end,columns,perBay,panel,availableHeight} = section;
+      const {label,start,end,columns,rows,side} = section;
       if (label) content.append(element('h3',label,'lib-group-heading'));
       const entries = spread.entries.slice(start,end);
-      const sizing = {columns,perBay,panel,availableHeight,touch:true,sculpture:!label};
+      const sizing = {columns,rows,side,touch:true,sculpture:!label};
       content.append(makeCabinet(entries.map(e=>e.book),entries.map(e=>e.open.parentElement),!!label,sizing));
     }
     surface.replaceChildren(content);
@@ -821,7 +827,7 @@ const diaryLibrary = (() => {
     if (index !== spread.current) showPage(index);
   }
   function turnPage(delta) {
-    if (!spread || resizeTimer) return;
+    if (!spread || resizeTimer || grid.classList.contains('lib-single')) return;
     const page = spread.pages[spread.current + delta];
     if (!page) return;
     let next = page.start;
@@ -1182,7 +1188,7 @@ const diaryLibrary = (() => {
     const candidates = other?.status === 'fulfilled' ? other.value : [];
     if (isbn && candidates.length) {
       const fields = {};
-      for (const key of ['title','author','edition','published','isbn','cover']) {
+      for (const key of ['title','author','edition','published','isbn','pageCount','cover']) {
         const candidate = candidates.find(book=>book[key]);
         if (candidate) fields[key] = candidate[key];
       }
@@ -1224,6 +1230,8 @@ const diaryLibrary = (() => {
     const meta = element('div');
     meta.append(element('strong',[b.state,b.format,b.rating && '豆瓣 '+b.rating].filter(Boolean).join(' · ')),
       element('p',b.author),element('small',editionLabel(b)));
+    const pages = libraryReading.pageCount(b);
+    if (pages) meta.append(element('small',pages + ' 页'));
     if (b.isbn) meta.append(element('small','ISBN '+b.isbn));
     summary.append(art(b),meta);
     body.append(summary);
@@ -1284,7 +1292,7 @@ const diaryLibrary = (() => {
     webSearch.rel = 'noopener noreferrer';
     const input = element('textarea');
     input.setAttribute('aria-label','网页书目信息');
-    input.placeholder = '粘贴作者、出版社、出版时间、ISBN 或豆瓣评分';
+    input.placeholder = '粘贴作者、出版社、出版时间、页数、ISBN 或豆瓣评分';
     input.rows = 5;
     const feedback = element('small');
     feedback.setAttribute('role','status');
@@ -1297,7 +1305,8 @@ const diaryLibrary = (() => {
       const isbn = value(/ISBN(?:-1[03])?[ \t]*:?[ \t]*([\dXx-]{10,17})/i).replace(/-/g,'');
       const score = value(/^[ \t]*豆瓣评分[ \t]*:?[ \t\r\n]*(\d{1,2}(?:\.\d+)?)[ \t]*(?:分)?[ \t]*$/m);
       const rating = score && Number(score) > 0 && Number(score) <= 10 ? score : '';
-      const fields = Object.fromEntries(Object.entries({author,edition,published,isbn,rating}).filter(([,v])=>v));
+      const pageCount = libraryReading.pageCount({pageCount:value(/^[ \t]*(?:页数|总页数|Pages|Page count)[ \t]*:[ \t]*([^\n\r]+)/im)});
+      const fields = Object.fromEntries(Object.entries({author,edition,published,isbn,rating,pageCount:pageCount && String(pageCount)}).filter(([,v])=>v));
       if (!Object.keys(fields).length) {
         feedback.textContent = '未识别到书目信息，请复制含“作者”“出版社”等标签的文字。';
         return;
@@ -1390,7 +1399,7 @@ const diaryLibrary = (() => {
       try {
         const stored = !current && host.closest('.lib-batch-row') && [...collection.values()].find(
           book => book.catalogSource === 'douban' && book.cover && validDouban(book.douban)?.split('/')[4] === id);
-        const book = stored ? Object.fromEntries(['title','author','edition','isbn','published','rating','douban','cover'].map(key=>[key,stored[key] || ''])) : await api.book(id);
+        const book = stored ? Object.fromEntries(['title','author','edition','isbn','published','pageCount','rating','douban','cover'].map(key=>[key,stored[key] || ''])) : await api.book(id);
         if (!live(sequence)) return;
         apply(book);
         preview.replaceChildren(art(book),element('small',[book.author,book.edition,book.isbn].filter(Boolean).join(' · ')));
@@ -1458,13 +1467,21 @@ const diaryLibrary = (() => {
     const preview = element('div');
     const fields = {};
     for (const [key,label,values] of [
-      ['title','书名'],['author','作者 / 译者'],['edition','版本 / 出版社'],['published','出版时间'],['isbn','ISBN'],
+      ['title','书名'],['author','作者 / 译者'],['edition','版本 / 出版社'],['published','出版时间'],['isbn','ISBN'],['pageCount','页数'],
       ['format','藏书形式',formats],['state','阅读状态',states],['douban','豆瓣条目链接']
     ]) {
       const wrapper = element('label',label);
       const input = element(values ? 'select' : 'input');
       if (values) for (const value of values) input.append(element('option',value));
       input.value = current[key] || '';
+      if (key === 'pageCount') {
+        input.type = 'number';
+        input.inputMode = 'numeric';
+        input.min = '1';
+        input.max = '99999';
+        input.placeholder = '选填，用于估算书脊厚度';
+        input.value = libraryReading.pageCount(current) || '';
+      }
       input.required = key === 'title';
       wrapper.append(input);
       wrapper.dataset.field = key;
@@ -1502,6 +1519,7 @@ const diaryLibrary = (() => {
         catalog = book;
         if (book) {
           for (const key of ['title','author','edition','isbn','published','douban']) fields[key].value = book[key] || '';
+          fields.pageCount.value = libraryReading.pageCount(book) || fields.pageCount.value;
           cover = book.cover || cover;
           renderCover();
         }
@@ -1536,6 +1554,7 @@ const diaryLibrary = (() => {
               alternative = book;
               catalog = null;
               for (const key of ['title','author','edition','published','isbn']) fields[key].value = book[key] || '';
+              fields.pageCount.value = libraryReading.pageCount(book) || fields.pageCount.value;
               if (book.cover) cover = book.cover;
               renderCover();
               sources.textContent = '已采用 '+book.catalogSource+' 的书目';
@@ -1549,7 +1568,7 @@ const diaryLibrary = (() => {
       });
       links.prepend(lookup);
     }
-    fields.isbn.parentElement.after(links,sources);
+    fields.pageCount.parentElement.after(links,sources);
     const localCover = element('input');
     localCover.type = 'file';
     localCover.accept = 'image/*';
@@ -1612,6 +1631,7 @@ const diaryLibrary = (() => {
         for (const key of ['title','author','edition','published','isbn']) {
           if (book[key] || !existing) fields[key].value = book[key] || '';
         }
+        if (!existing) fields.pageCount.value = libraryReading.pageCount(book) || '';
         if (!fields.title.value) fields.title.value = file.name.replace(/\.epub$/i,'');
         fields.format.value = '电子书';
         cover = book.cover || existing?.cover || '';
@@ -1687,6 +1707,8 @@ const diaryLibrary = (() => {
       if (submit.disabled) return;
       const values = Object.fromEntries(Object.entries(fields).map(([k,v]) => [k,v.value.trim()]));
       if (!values.title) { fields.title.focus(); return; }
+      if (values.pageCount) values.pageCount = String(fields.pageCount.valueAsNumber);
+      else if (existing?.pageCount == null && existing?.pages == null) delete values.pageCount;
       if (values.douban && !validDouban(values.douban)) { message.textContent='请输入豆瓣读书的具体图书条目链接。'; fields.douban.focus(); return; }
       const book = {...existing,...values,...(alternative && {catalogSource:alternative.catalogSource,sourceURL:alternative.sourceURL}),
         ...(catalog && {rating:catalog.rating,catalogSource:'douban',sourceURL:''}),

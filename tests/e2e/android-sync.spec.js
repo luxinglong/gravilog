@@ -896,16 +896,33 @@ test('the unfolded cabinet pages by room and keeps the current book across resiz
   const pager = page.getByRole('navigation', {name: '书架翻页'});
   await expect(cabinet).toHaveAttribute('data-columns', '3');
   await expect(current).toHaveAttribute('data-id', 'fold-143');
-  await expect(pager).toHaveText('1 / 3 页');
+  await expect(pager).toHaveText('1 / 4 页');
   const last = await cabinet.locator('.lib-card').last().getAttribute('data-id');
   await pager.getByRole('button', {name: '下一页书架'}).tap();
-  await expect(pager).toHaveText('2 / 3 页');
+  await expect(pager).toHaveText('2 / 4 页');
   await expect(current).toHaveAttribute('data-id', await cabinet.locator('.lib-card').first().getAttribute('data-id'));
   await page.locator('#libraryFocus').getByRole('button', {name: '上一本'}).tap();
-  await expect(pager).toHaveText('1 / 3 页');
+  await expect(pager).toHaveText('1 / 4 页');
   await expect(current).toHaveAttribute('data-id', last);
-  await page.setViewportSize({width: 600, height: 600});
-  await expect(cabinet).toHaveAttribute('data-columns', '2');
+  await expect(page.locator('#library')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  for (const [width,height] of [[748,782],[840,900],[600,600]]) {
+    await page.setViewportSize({width,height});
+    await expect.poll(() => page.evaluate(() => {
+      const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+      const wrap = bounds('.lib-wrap'), shelf = bounds('.lib-cabinet');
+      return wrap.left >= innerWidth * .04 && innerWidth - wrap.right >= innerWidth * .04 &&
+        shelf.left - bounds('#libraryTools').right > innerWidth * .024 &&
+        bounds('#libraryFocus').left - shelf.right > innerWidth * .024 &&
+        document.querySelector('.lib-cabinet').dataset.columns === '3' &&
+        [...document.querySelectorAll('.lib-tier')].every(tier => {
+          const box = tier.getBoundingClientRect();
+          return Math.abs(box.width - box.height) < .1;
+        });
+    })).toBe(true);
+    await expect(pager).toBeInViewport({ratio: 1});
+    await expect(current).toHaveAttribute('data-id', last);
+  }
+  await expect(cabinet).toHaveAttribute('data-columns', '3');
   await expect(current).toHaveAttribute('data-id', last);
   await expect(pager).toBeInViewport({ratio: 1});
   expect(await page.evaluate(() => {
@@ -918,6 +935,7 @@ test('the unfolded cabinet pages by room and keeps the current book across resiz
   await page.locator('#libraryTabs [data-state="在读"]').tap();
   await expect(current).toHaveAttribute('data-id', 'fold-143');
   await expect(pager).toBeHidden();
+  await expect(page.locator('#libraryGrid .lib-card:not(.lib-dim)')).toHaveCount(1);
   expect(await page.evaluate(() => diaryLibrary.metadata())).toBe(original);
   expect(await page.evaluate(() => writes.length)).toBe(0);
 });
@@ -1030,4 +1048,44 @@ test('fold and unfold recover from stale screen size without dropping the readin
   await expect(mode).toHaveAttribute('aria-pressed','false');
   await expect(page.locator('#doc')).toHaveAttribute('contenteditable','true');
   expect(await page.evaluate(()=>writes.length)).toBe(0);
+});
+
+test('Android long diary keeps the IME host stable, saves committed text and restores undo', async ({ page }) => {
+  await expect(page.locator('#journalOpening')).toHaveCount(0);
+  await page.evaluate(() => {
+    const html = Array.from({ length: 1200 }, (_, i) => '<p>长日记第' + i + '段内容</p>').join('');
+    displayMountedSnapshot({ doc: html });
+    const block = doc.querySelectorAll('p')[530];
+    window.originalBlock = block;
+    block.scrollIntoView({ block: 'center' });
+    doc.focus({ preventScroll: true });
+    getSelection().collapse(block.firstChild, block.textContent.length);
+    block.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }));
+  });
+  await page.waitForFunction(() => isEditorGroup(editWindow));
+  await page.evaluate(() => {
+    window.originalHost = editorHost();
+    window.moved = 0;
+    new MutationObserver(() => moved++).observe(originalHost, { childList: true });
+  });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 });
+  expect(await page.evaluate(() => {
+    captureLocalDraft();
+    return [editorHost() === originalHost, localFile('draft.json')?.doc.includes('nihao') ?? false];
+  })).toEqual([true, false]);
+  await cdp.send('Input.insertText', { text: '你好' });
+  await page.keyboard.insertText('🌱');
+  await page.waitForFunction(() => localFile('draft.json')?.doc.includes('你好🌱'));
+  expect(await page.evaluate(() => {
+    const saved = localFile('draft.json').doc;
+    return [originalBlock.parentNode === originalHost, document.activeElement === originalHost,
+      moved, saved === editorSnapshotHTML(), saved.includes('editor-group')];
+  })).toEqual([true, true, 0, true, false]);
+  expect(await page.evaluate(() => {
+    doUndo();
+    const before = doc.querySelectorAll('p')[530].textContent;
+    doRedo();
+    return [before, doc.querySelectorAll('p')[530].textContent];
+  })).toEqual(['长日记第530段内容', '长日记第530段内容你好🌱']);
 });

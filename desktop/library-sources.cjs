@@ -45,7 +45,7 @@ function registerLibrarySources(entry) {
         (!isbn || b.industryIdentifiers?.some(id=>isbnKey(id.identifier)===isbn))).map(item => {
         const b = item.volumeInfo;
         return {isbn:isbn || b.industryIdentifiers?.map(id=>isbnKey(id.identifier)).find(Boolean),title:b.title,
-          author:b.authors?.join(' / '),edition:b.publisher,published:b.publishedDate,catalogSource:'Google Books',
+          author:b.authors?.join(' / '),edition:b.publisher,published:b.publishedDate,pageCount:String(b.pageCount || ''),catalogSource:'Google Books',
           sourceURL:'https://books.google.com/books?id='+encodeURIComponent(item.id),imageURL:b.imageLinks?.thumbnail};
       });
     };
@@ -63,7 +63,7 @@ function registerLibrarySources(entry) {
       const b = result[key];
       if (!b) return [];
       return [{isbn,title:b.title,author:b.authors?.map(a=>a.name).join(' / '),
-        edition:b.publishers?.map(p=>p.name).join(' / '),published:b.publish_date,
+        edition:b.publishers?.map(p=>p.name).join(' / '),published:b.publish_date,pageCount:String(b.number_of_pages || ''),
         catalogSource:'Open Library',sourceURL:'https://openlibrary.org/isbn/'+isbn,imageURL:b.cover?.large || b.cover?.medium}];
     };
     const results = await Promise.allSettled([google(),openLibrary()]);

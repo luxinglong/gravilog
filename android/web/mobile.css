@@ -233,13 +233,13 @@ body.android-app {
 
 /* Match the native expanded-window signal, including portrait and IME resizes. */
 .phone-expanded #library {
-  --lib-edge:clamp(12px,2vw,38px);
+  --lib-edge:clamp(22px,4.5vw,72px);
   --lib-side-top:14px;
   --lib-top:46px;
 }
 .phone-expanded .lib-wrap {
-  grid-template-columns:clamp(116px,15.8vw,196px) minmax(0,1fr) clamp(128px,17.8vw,246px);
-  gap:clamp(12px,2vw,42px);
+  grid-template-columns:clamp(110px,15.5vw,196px) minmax(0,1fr) clamp(126px,18vw,246px);
+  gap:clamp(20px,3.8vw,60px);
 }
 .phone-expanded .lib-tools {margin-left:-6px;padding-left:6px}
 .phone-expanded #libraryTitle {font-size:clamp(20px,2.8vw,30px);letter-spacing:.045em}
@@ -264,7 +264,10 @@ body.android-app {
 .phone-expanded #library .lib-paging span {font-size:11px;letter-spacing:0;min-width:0}
 .phone-expanded #library .lib-paging span::before {content:none}
 .phone-expanded #library .lib-book-title {font-size:clamp(18px,2.5vw,27px)}
-.phone-expanded #libraryFocus .lib-author {font-size:15px}
+.phone-expanded #libraryFocus .lib-author {font:400 14px/1.65 var(--editor-font-family);text-wrap:balance}
+.phone-expanded #libraryFocus .lib-edition {font-size:12px;text-wrap:pretty}
+.phone-expanded #libraryFocus .lib-meta {font-size:12px;row-gap:3px}
+.phone-expanded #libraryFocus .lib-meta > span {white-space:nowrap}
 .phone-expanded .lib-meta {margin-top:12px}
 .phone-expanded #library .lib-meta > span::before {padding:0 4px}
 .phone-expanded #libraryFocus .lib-actions {margin-top:8px;gap:0 12px}
@@ -273,6 +276,7 @@ body.android-app {
 .phone-expanded .lib-group-heading {height:36px;line-height:36px;margin:0}
 .phone-expanded #libraryGrid {touch-action:pan-y pinch-zoom}
 .phone-expanded .lib-pages {display:flex;align-items:center;justify-content:center;gap:12px;height:52px;padding-top:8px}
+.phone-expanded #libraryGrid.lib-single + .lib-pages {display:none}
 .phone-expanded .lib-pages span {font-size:13px;font-variant-numeric:tabular-nums;letter-spacing:.04em;color:var(--lib-sub)}
 .phone-expanded #library .lib-pages button {display:grid;place-items:center;width:44px;height:44px;touch-action:manipulation}
 .phone-expanded .lib-pages button:disabled {opacity:.3}

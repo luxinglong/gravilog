@@ -211,7 +211,7 @@ function updateCodeHighlightLayer(code,text){
   if(!pre)return;
   const layer=ensureCodeHighlightLayer(pre);
   clearTimeout(pendingCodeLayers.get(code));
-  if(windowsEditor&&text.length>=4096){
+  if(androidEditor||(blinkEditor&&text.length>=4096)){
     // Show the editable text immediately. A stale mirror would hide the
     // characters being typed until the tokenizer and layout both finished.
     if(layer.firstChild)layer.replaceChildren();
@@ -481,7 +481,7 @@ function scheduleActiveRender(structureChanged=false){
 function commitKeyboardEdit(){
   pushUndo();
   // Keep the undo boundary, but batch disk writes with the surrounding typing.
-  if(usesDesktopDrafts())scheduleEditorSave();
+  if(androidEditor||usesDesktopDrafts())scheduleEditorSave();
   else save();
 }
 function scheduleEditorSave(){
@@ -498,7 +498,7 @@ doc.addEventListener('input',e=>{
   const activeCode=getCursorCode();
   if(activeTex&&texSelection(activeTex.el))return;
   if(activeCode){
-    const text=plainTextFromCode(activeCode);
+    const text=androidEditor&&!isDeleteInput(e)?null:plainTextFromCode(activeCode);
     if(isDeleteInput(e)&&!text)restoreFenceFromCodeBlock(activeCode);
     else updateCodeHighlightLayer(activeCode,text);
     return;
@@ -515,7 +515,7 @@ doc.addEventListener('input',e=>{
   // would re-render formulas and code in every unrelated item on Enter.
   const plain=e.inputType==='insertText'||e.inputType==='insertReplacementText'||
     e.inputType==='insertParagraph'||e.inputType==='insertLineBreak'||isDeleteInput(e);
-  if(windowsEditor && plain && e.inputType==='insertText' && e.data && !/[\s$`*]$/.test(e.data))return;
+  if(blinkEditor && (e.inputType==='insertText'||e.inputType==='insertReplacementText') && e.data && !/[\s$`*]$/.test(e.data))return;
   scheduleActiveRender(!plain);
 });
 doc.addEventListener('click',e=>{
@@ -530,14 +530,15 @@ doc.addEventListener('blur',flushEditorDraft);
 doc.addEventListener('keydown',function(e){
   if(e.isComposing||composingStats)return;
   // Character insertion needs no block, checklist or formula dispatch.
-  if(windowsEditor&&!activeTex&&e.key.length===1&&e.key!==' '&&e.key!=='#')return;
+  if(androidEditor&&e.key==='Unidentified')return;
+  if(blinkEditor&&!activeTex&&e.key.length===1&&e.key!==' '&&e.key!=='#')return;
   if(isFoldedBlock(e.target)&&(e.key==='Enter'||e.key===' ')){
     e.preventDefault();
     setBlocksFolded([e.target],false);
     return;
   }
   if((e.key===' '||e.key==='Enter')&&!e.ctrlKey&&!e.altKey&&!e.metaKey)renderPendingMarkdownLink();
-  if(windowsEditor && e.key==='Enter' && !activeTex && getSelection().isCollapsed){
+  if(blinkEditor && e.key==='Enter' && !activeTex && getSelection().isCollapsed){
     const node=getSelection().anchorNode;
     const block=rangeElement(node)?.closest('p');
     // Let Chromium split plain paragraphs natively. Keep the code fence
@@ -557,15 +558,29 @@ doc.addEventListener('keydown',function(e){
   if(e.key==='Enter'){handleMdEnter(e)}
   if(e.key==='Tab'){handleTab(e)}
 });
+let idleDraft=null;
+function cancelLocalCapture(){
+  clearTimeout(localSaveTimer);
+  if(idleDraft!==null)cancelIdleCallback(idleDraft);
+  idleDraft=null;
+}
+function afterTypingPause(){
+  if(composingStats)return;
+  if(!androidEditor||!window.requestIdleCallback){captureLocalDraft();return}
+  // Give a pending WebView paint priority. The independent 3s deadline
+  // still protects continuous typing, even if there is no idle frame.
+  idleDraft=requestIdleCallback(captureLocalDraft,{timeout:80});
+}
 function cancelDraftTimers(){
   clearTimeout(saveTimer);
-  clearTimeout(localSaveTimer);
+  cancelLocalCapture();
   clearTimeout(maxDraftTimer);
   clearTimeout(activeRenderTimer);
   saveTimer=localSaveTimer=maxDraftTimer=null;
   draftDeadline=0;
 }
 function flushEditorDraft(){
+  if(androidEditor)desktopDirectoryAPI?.flushDraftEncoding?.();
   if(!syncReady||(!saveTimer&&!localSaveTimer&&!latestFileSnapshot))return;
   if(latestFileSnapshot&&!localSaveTimer&&!undoPending){
     cancelDraftTimers();
@@ -611,7 +626,7 @@ function captureLocalDraft(){
   // A timer from the preceding word can expire while the IME is still open.
   // Leave it pending for compositionend to re-arm, or for an explicit flush.
   if(composingStats)return;
-  clearTimeout(localSaveTimer);
+  cancelLocalCapture();
   clearTimeout(maxDraftTimer);
   localSaveTimer=maxDraftTimer=null;
   draftDeadline=0;
@@ -622,8 +637,8 @@ function captureLocalDraft(){
 function scheduleLocalDraftSave(){
   editVersion++;
   setPendingSync(true);
-  clearTimeout(localSaveTimer);
-  localSaveTimer=setTimeout(captureLocalDraft,LOCAL_SAVE_DELAY);
+  cancelLocalCapture();
+  localSaveTimer=setTimeout(afterTypingPause,LOCAL_SAVE_DELAY);
   // Preserve the maximum wait across successive IME composition sessions.
   if(!draftDeadline)draftDeadline=performance.now()+3000;
   if(!maxDraftTimer)maxDraftTimer=setTimeout(()=>{
@@ -635,18 +650,20 @@ function saveLocalDraft(pending,options={}){
   markDate();
   flushDailyWriting();
   if(options.normalize!==false)normalizeEditorTypography(doc);
-  syncTodoCheckboxState(doc);
+  // Checkbox commands and checklist construction already mirror checked
+  // into markup. Keep the full repair pass for explicit saves and imports.
+  if(!androidEditor||options.normalize!==false)syncTodoCheckboxState(doc);
   // Explicit saves often follow pushUndo(). Recheck mutations without adding
   // another history entry so these saves can reuse the same media blocks.
   let history=null;
   if(!composingStats){
     if(undoPending)history=pushUndo();
-    else if(usesDesktopDrafts())history=captureSnapshot(undoStack.at(-1),{assignIds:false});
+    else if(androidEditor||usesDesktopDrafts())history=captureSnapshot(undoStack.at(-1),{assignIds:false});
   }
   if(!history)refreshTaskSources();
   // Leave large image strings shared until a full export or sync actually
   // needs contiguous text. Incremental recovery consumes the blocks directly.
-  const body=history&&desktopDirectoryAPI?.saveDraftBlocks
+  const body=history&&usesDesktopDrafts()&&desktopDirectoryAPI?.saveDraftBlocks
     ?history.reduce((text,block)=>text+block.html,'')
     :history?snapshotHTML(history):editorSnapshotHTML();
   const snapshot={doc:body,dates:getDates(),stats:getStats(),todos:getTodos(),profile:diaryProfile.current(),savedAt:new Date().toISOString()};
@@ -688,8 +705,8 @@ doc.addEventListener('compositionend',event=>{
   scheduleEditorSave();
   if(/[)）]$/.test(event.data||''))renderPendingMarkdownLink();
   const code=getCursorCode();
-  if(code)updateCodeHighlightLayer(code,plainTextFromCode(code));
-  else if(!windowsEditor||!event.data||/[\s$`*]$/.test(event.data))scheduleActiveRender();
+  if(code)updateCodeHighlightLayer(code,androidEditor?null:plainTextFromCode(code));
+  else if(!blinkEditor||!event.data||/[\s$`*]$/.test(event.data))scheduleActiveRender();
 });
 function trackDailyWriting(event){
   if(event.isComposing||composingStats)return;
@@ -1546,7 +1563,7 @@ function handleTab(e){
   }
   changeListLevel(e);
   // Keep a text Tab inside the editor, without overwriting a selection.
-  if(e.defaultPrevented||(e.target!==doc&&!e.target.matches('.diary-edit-window')))return;
+  if(e.defaultPrevented||e.target!==editorHost())return;
   const selection=window.getSelection();
   if(!doc.contains(selection.focusNode))return;
   e.preventDefault();
@@ -1972,7 +1989,7 @@ doc.addEventListener('focusout',function(e){
 });
 doc.addEventListener('compositionstart',e=>{
   if(e.target&&e.target.closest&&e.target.closest('pre code'))codeComposing=true;
-  if(windowsEditor)getCursorCode()?.closest('pre')?.querySelector('.code-highlight-layer')?.replaceChildren();
+  if(blinkEditor)getCursorCode()?.closest('pre')?.querySelector('.code-highlight-layer')?.replaceChildren();
 });
 doc.addEventListener('compositionend',e=>{
   const code=e.target&&e.target.closest&&e.target.closest('pre code');

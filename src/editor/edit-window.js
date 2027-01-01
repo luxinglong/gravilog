@@ -49,7 +49,7 @@ function expandEditor(focus = document.activeElement === editWindow) {
   }
   const selection = getSelection();
   const restore = focus && host.contains(selection.anchorNode) && host.contains(selection.focusNode);
-  // Windows sections are permanent layout containers. Only change which
+  // Grouped sections are permanent layout containers. Only change which
   // element owns the native selection, preserving all nodes and offsets.
   if (isEditorGroup(host)) {
     const points = restore ? [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset] : [];
@@ -79,7 +79,7 @@ function expandEditor(focus = document.activeElement === editWindow) {
 
 function narrowEditor() {
   if (editWindow || !doc.isContentEditable || document.activeElement !== doc ||
-      !syncReady || editorReadOnly || (windowsEditor ? !isEditorGroup(doc.firstElementChild) : doc.childElementCount < EDIT_WINDOW_MIN) ||
+      !syncReady || editorReadOnly || (blinkEditor ? !isEditorGroup(doc.firstElementChild) : doc.childElementCount < EDIT_WINDOW_MIN) ||
       composingStats || activeTex) return;
   const selection = getSelection();
   const caret = selection.anchorNode;
@@ -88,11 +88,14 @@ function narrowEditor() {
   if (!block || !block.matches('p,div,h1,h2,h3,h4,h5,h6,blockquote,ul,ol') ||
       !block.isContentEditable || block.closest('.folded-block')) return;
 
-  if (windowsEditor) {
+  if (blinkEditor) {
     // Limit Blink's IME text and selection queries to the current section.
     // Moving nodes would disturb live Ranges, lazy images and undo caches.
     const host = block.parentNode;
     if (!isEditorGroup(host) || host.parentNode !== doc) return;
+    // Software keyboards can delete across a boundary without a keydown.
+    // Leave those paragraphs in the outer host so the neighbour stays editable.
+    if (androidEditor && atSectionBoundary(host, block)) return;
     moveEditorFocus(() => {
       host.contentEditable = 'true';
       doc.removeAttribute('contenteditable');
@@ -117,33 +120,45 @@ function narrowEditor() {
   }, true, caret, selection.anchorOffset);
 }
 
+function atSectionBoundary(host, block) {
+  return (!block?.previousSibling && host.previousSibling) || (!block?.nextSibling && host.nextSibling);
+}
+
 function bindEditWindow() {
   // Keep the full document available for selection and navigation until
   // the user places a caret or starts typing in a grouped document.
-  let canNarrow = !windowsEditor;
+  let canNarrow = !blinkEditor;
   let pointerDown = false;
   let selecting = false;
   let pending = 0;
   let lastInput = -Infinity;
+  // A selection handle or a soft-keyboard join can reach a section edge
+  // without pointerup on the new caret and without a physical keydown.
+  function restoreAndroidBoundary() {
+    if (!androidEditor || !editWindow || composingStats || movingEditorFocus) return;
+    const sel = getSelection();
+    if (sel.isCollapsed && editWindow.contains(sel.anchorNode) &&
+        atSectionBoundary(editWindow, activeEditorBlockRoot())) expandEditor();
+  }
   function schedule() {
-    if (windowsEditor && (!canNarrow || editWindow || !isEditorGroup(doc.firstElementChild))) return;
+    if (blinkEditor && (!canNarrow || editWindow || !isEditorGroup(doc.firstElementChild))) return;
     if (pending || selecting || pointerDown || movingEditorFocus || composingStats || document.activeElement !== editorHost()) return;
     if (editWindow && editWindow.childElementCount < 150) return;
-    // On Windows let the first keystroke paint before switching the host.
+    // On Blink let the first keystroke paint before switching the host.
     // A pointer placement can prepare it ahead of the first key.
     const prepare = () => {
-      if (windowsEditor && canNarrow && performance.now() - lastInput < 85) {
+      if (blinkEditor && canNarrow && performance.now() - lastInput < 85) {
         pending = setTimeout(prepare, 90);
         return;
       }
       pending = 0;
-      if (windowsEditor && !canNarrow) return;
+      if (blinkEditor && !canNarrow) return;
       if (selecting || pointerDown || composingStats || CSS.highlights?.has('diary-search') || document.activeElement !== editorHost() || !getSelection().isCollapsed) return;
       if (editWindow) expandEditor();
       narrowEditor();
     };
     pending = requestAnimationFrame(() => {
-      if (windowsEditor) setTimeout(prepare, 0);
+      if (blinkEditor) setTimeout(prepare, 0);
       else prepare();
     });
   }
@@ -165,6 +180,10 @@ function bindEditWindow() {
     // Select All without dispatching a keyboard shortcut.
     if (editWindow && !composingStats && !pointerDown && !movingEditorFocus) {
       const sel = getSelection();
+      if (androidEditor && sel.isCollapsed) {
+        restoreAndroidBoundary();
+        return;
+      }
       if (!sel.isCollapsed && sel.rangeCount && editWindow.contains(sel.anchorNode) && editWindow.contains(sel.focusNode)) {
         const range = sel.getRangeAt(0);
         const first = editWindow.firstChild, last = editWindow.lastChild;
@@ -181,25 +200,38 @@ function bindEditWindow() {
     }
     schedule();
   });
-  doc.addEventListener('compositionend', schedule);
+  doc.addEventListener('compositionend', () => {
+    if (androidEditor) {
+      lastInput = performance.now();
+      canNarrow = true;
+      selecting = false;
+    }
+    schedule();
+  });
   window.addEventListener('pointerdown', event => {
     if(event.target.closest?.('.todo-hit,.todo-item input[type=checkbox]'))return;
     pointerDown = true;
     // Never replace the editing host between successive clicks or during a
     // native selection gesture. Re-enable windowing when typing resumes.
     if (doc.contains(event.target)) selecting = true;
-    if (windowsEditor) canNarrow = false;
+    if (blinkEditor) canNarrow = false;
+    // A touch in the current section may just be scrolling. Keep the IME
+    // attached until the user needs a different section or a range action.
+    if (androidEditor && event.pointerType === 'touch' && editWindow?.contains(event.target)) return;
     if (!composingStats) expandEditor();
   }, true);
-  doc.addEventListener('input', () => {
-    if (windowsEditor && !editWindow) lastInput = performance.now();
+  doc.addEventListener('input', event => {
+    if (androidEditor && (event.isComposing || composingStats)) return;
+    if (event.inputType?.startsWith('delete')) restoreAndroidBoundary();
+    if (blinkEditor && !editWindow) lastInput = performance.now();
     canNarrow = true;
     selecting = false;
     schedule();
   });
   function release(event) {
     pointerDown = false;
-    if (windowsEditor && event.type === 'pointerup' && event.button === 0 && doc.contains(event.target) && getSelection().isCollapsed) {
+    restoreAndroidBoundary();
+    if (blinkEditor && event.type === 'pointerup' && event.button === 0 && doc.contains(event.target) && getSelection().isCollapsed) {
       canNarrow = true;
       selecting = false;
     }
@@ -210,7 +242,7 @@ function bindEditWindow() {
   window.addEventListener('blur', () => { pointerDown = false; });
   doc.addEventListener('keydown', event => {
     if (event.isComposing || composingStats) return;
-    if (windowsEditor && (event.ctrlKey || event.metaKey || event.altKey || /^(Arrow|Page|Home|End|Tab)/.test(event.key))) {
+    if (blinkEditor && (event.ctrlKey || event.metaKey || event.altKey || /^(Arrow|Page|Home|End|Tab)/.test(event.key))) {
       canNarrow = false;
     }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
@@ -228,14 +260,12 @@ function bindEditWindow() {
       expandEditor();
     } else if (/^(Arrow|Backspace|Delete)/.test(event.key)) {
       const block = activeEditorBlockRoot();
-      const nearStart = !block?.previousSibling && editWindow.previousSibling;
-      const nearEnd = !block?.nextSibling && editWindow.nextSibling;
-      if (event.shiftKey || nearStart || nearEnd) expandEditor();
+      if (event.shiftKey || atSectionBoundary(editWindow, block)) expandEditor();
     }
   }, true);
   for (const type of ['copy', 'cut', 'paste', 'drop', 'contextmenu']) {
     doc.addEventListener(type, () => {
-      if (windowsEditor) canNarrow = false;
+      if (blinkEditor) canNarrow = false;
       if (!composingStats) expandEditor();
     }, true);
   }

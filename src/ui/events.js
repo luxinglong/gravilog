@@ -99,7 +99,8 @@ function updateFormatButtons(){
 let formatFrame=0,formatTimer=0;
 let typingCaret=null,typingOffset=0;
 function queueFormatButtons(event){
-  if(windowsEditor){
+  if(blinkEditor){
+    if(composingStats||event?.isComposing)return;
     const selection=getSelection();
     if(event?.type==='selectionchange'&&selection.isCollapsed&&selection.anchorNode===typingCaret&&
        typingCaret&&selection.anchorOffset===typingOffset)return;
@@ -112,7 +113,7 @@ function queueFormatButtons(event){
       typingOffset=selection.anchorOffset;
       if(formatFrame)cancelAnimationFrame(formatFrame);
       formatFrame=0;
-      formatTimer=setTimeout(()=>queueFormatButtons(),90);
+      formatTimer=setTimeout(()=>queueFormatButtons(),androidEditor?180:90);
       return;
     }
   }

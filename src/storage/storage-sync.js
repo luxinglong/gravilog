@@ -792,7 +792,10 @@ function persistDesktopDraft(snapshot){
 }
 function clearRecoveryDraft(id){
   draftTarget=null;
-  const result=draftTail.then(()=>desktopDirectoryAPI.clearDraft(id));
+  const result=draftTail.then(async()=>{
+    await desktopDirectoryAPI.clearDraft(id);
+    if(draftBase?.id===id)draftBase=null;
+  });
   draftTail=result.catch(error=>console.error('无法清理已同步的本地草稿',error));
   return result;
 }

@@ -144,7 +144,7 @@ function registerDouban(entry) {
     const field = key => entries.map(s => s.match(new RegExp(key+'\\s*[:：]\\s*(.+)'))?.[1]).find(Boolean) || '';
     const published = field('出版时间') || field('出版年');
     return {published,title:meta.get('og:title')[0],author:(meta.get('book:author') || []).join(' / '),
-      edition:[field('出版社'),published].filter(Boolean).join(' · '),
+      edition:[field('出版社'),published].filter(Boolean).join(' · '),pageCount:field('页数'),
       rating:html.match(/property="v:average"[^>]*>\s*(\d+(?:\.\d+)?)/)?.[1] || '',
       isbn:meta.get('book:isbn')?.[0] || '',douban,...(cover && {cover})};
   });

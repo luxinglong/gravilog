@@ -81,54 +81,49 @@ const librarySpines = (() => {
     return mark;
   }
 
-  function typeset(binding, { book, seed, height, width }) {
-    const face = (seed >>> 22) % 6;
+  // One title column, with a quieter byline only where it fits. Never
+  // break a narrow spine into two columns or stretch short titles to fill it.
+  function typeset(binding, { book, height, width }) {
     const latin = /^[\u0020-\u024f]+$/.test(book.title);
-    const sans = face === 0 || face === 5;
-    binding.dataset.face = sans ? 'sans' : face === 3 && !latin ? 'kai' : 'serif';
-    const title = span('-title', book.title);
-    let inset = Math.max(6, Math.round(height * 0.064));
-    const length = lengthInEm(book.title, sans ? 'Arial' : 'Georgia');
-    let tracking = latin ? 0.018 : length <= 4 ? 0.13 : length <= 7 ? 0.075 : 0.03;
-    let ems = length + tracking * Array.from(book.title).length;
-    if (latin && height - inset * 2 - 2 < ems * 9.25) {
-      const narrow = '"Avenir Next Condensed","Arial Narrow","Roboto Condensed",Arial,sans-serif';
-      title.style.fontFamily = narrow;
-      title.style.fontWeight = '400';
-      ems = lengthInEm(book.title, narrow) * 1.02;
-      tracking = 0;
-    }
-    // On a slim volume, tighten the spacing before dropping any characters.
-    const twoLines = (width - 2) / 2.4;
-    if (!latin && twoLines < 8 && height - inset * 2 < ems * 8) {
-      tracking = 0;
-      ems = length;
-      inset = Math.max(3, Math.floor((height - ems * 8) / 2));
-    }
-    binding.style.paddingInline = inset + 'px';
+    const font = latin ? 'Georgia, serif' : 'Arial, sans-serif';
+    const inset = Math.max(4, Math.round(height * 0.08));
     const usable = height - inset * 2 - 2;
-    const maxSize = Math.min(18, height * 0.11, width * 0.73, Math.max(11, width * (sans ? 0.57 : 0.63)));
-    const wrap = usable / ems < Math.min(9.5, twoLines) && twoLines >= 8;
-    const size = Math.max(8, Math.min(maxSize, wrap ? twoLines : usable / ems));
+    const maxSize = Math.min(latin ? 15 : 14, width * 0.73, Math.max(9, height * 0.112));
+    const minSize = Math.min(maxSize, latin ? 9 : 8.5);
+    let text = book.title.trim();
+    let length = lengthInEm(text, font);
+    if (length * minSize > usable) {
+      // Only abbreviate the binding. The preview and accessible label retain
+      // the complete title and edition, including any subtitle.
+      const main = text.split(/[：:（(]|——|\s[–—]\s/)[0].trim();
+      if (main.length >= 2) {
+        text = main;
+        length = lengthInEm(text, font);
+      }
+    }
+    const chars = Array.from(text).length;
+    const tracking = Math.min(latin ? 0.02 : length <= 4 ? 0.1 : 0.04,
+      Math.max(0, (usable / minSize - length) / (chars || 1)));
+    const ems = length + tracking * chars;
+    const size = Math.max(minSize, Math.min(maxSize, usable / (ems || 1)));
+    const title = span('-title', text);
+    if (latin) title.style.fontFamily = font;
     title.style.fontSize = size + 'px';
     title.style.letterSpacing = tracking + 'em';
-    if (wrap) title.classList.add('lib-spine-wrap');
+    binding.style.paddingInline = inset + 'px';
     binding.append(title);
 
-    // Leave breathing room around the title before fitting secondary type.
-    let free = wrap ? 0 : usable - ems * size;
+    const free = usable - ems * size;
     const author = book.author?.trim();
-    if (author && free > 16) {
+    if (author && free >= 28 && width >= 13) {
       const authorEms = lengthInEm(author) + 0.04 * Array.from(author).length;
-      const authorSize = Math.min(9.5, Math.max(6.5, size * 0.64), width * 0.5, (free - 10) / authorEms);
-      if (authorSize >= 6.5) {
+      const authorSize = Math.min(9, size * 0.72, (free - 12) / authorEms);
+      if (authorSize >= 7) {
         const byline = span('-author', author);
         byline.style.fontSize = authorSize + 'px';
         binding.append(byline);
-        free -= authorEms * authorSize + 10;
       }
     }
-
     return free;
   }
 
@@ -145,7 +140,7 @@ const librarySpines = (() => {
   function resize(binding, item) {
     const { book, seed, width, height, stack } = item;
     const photo = libraryArtwork.hasCover(book);
-    const [paper, ink, crop] = libraryArtwork.binding(book.title, seed);
+    const [paper, ink] = libraryArtwork.binding(book.title, seed);
     if (!geometry.has(binding) || colors.has(book)) print(binding, colors.get(book) || [paper, ink]);
     if (photo && !colors.has(book)) {
       pending.set(binding, book);
@@ -157,16 +152,10 @@ const librarySpines = (() => {
     geometry.set(binding, { width, height, stack });
     if (last) binding.replaceChildren();
     const free = typeset(binding, item);
-    const mark = !stack && free >= 27 && imprint(book.edition, width);
-    if (!photo && !stack && (crop || (!mark && seed % 4 === 0)) && free >= width + 6) {
-      const detail = span('-detail');
-      detail.innerHTML = libraryArtwork.cover(book, true);
-      binding.append(detail);
-    } else if (mark) {
-      binding.append(mark);
-      if (seed % 3 === 0) mark.classList.add('lib-spine-reverse');
+    if (!stack && width >= 22 && free >= 34 && binding.childElementCount === 1) {
+      const mark = imprint(book.edition, width);
+      if (mark) binding.append(mark);
     }
-    binding.dataset.layout = ['classic', 'modern', 'centered'][(seed >>> 16) % 3];
   }
 
   return { render, resize, release: node => observer.unobserve(node), disconnect: () => observer.disconnect() };
