@@ -2,17 +2,68 @@
 // metal rails between adjacent bays. A filter only ever plans for its own results.
 const libraryShelves = (() => {
   const rail = 2;
-  const maxColumns = 3;
+  const androidColumns = 3;
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+
+  // Desktop: the viewport sets the maximum grid. A small collection can
+  // use fewer, larger bays. Once full, keep that grid even on the last page.
+  const desktopPitch = 116 + rail;
+  const booksPerBay = 8;
+  function desktopGrid(count, width, height) {
+    const across = Math.max(1, Math.floor((width - rail) / desktopPitch));
+    const down = Math.max(1, Math.floor((height - rail) / desktopPitch));
+    const capacity = across * down * booksPerBay;
+    const ratio = Number.isFinite(height) ? width / Math.max(1, height) : 1;
+    const preferred = count <= 12
+      ? (width < 390 ? 1 : Math.ceil(count / 4))
+      : Math.ceil(Math.sqrt(count * ratio / 5));
+    const columns = Math.min(count, across, Math.max(1, preferred, Math.ceil(count / (down * booksPerBay))));
+    const rows = Math.min(down, Math.ceil(count / (columns * 5)));
+    const side = Math.max(1, Math.min(240, Math.floor((width - rail) / columns) - rail,
+      Math.floor((height - rail) / rows) - rail));
+    return { columns, rows, side, capacity };
+  }
+
+  function desktopPages(groups, width, height) {
+    const pages = [];
+    let start = 0;
+    for (const [label, books] of groups) {
+      if (!books.length) continue;
+      const heading = label ? 36 : 0;
+      const { columns, rows, side, capacity } = desktopGrid(books.length, width, height - heading);
+      const used = heading + rail + rows * (side + rail);
+      for (let offset = 0; offset < books.length; offset += capacity) {
+        let page = pages.at(-1);
+        if (!page || page.remaining < used) {
+          page = { start, end: start, remaining: height, sections: [] };
+          pages.push(page);
+        }
+        const end = start + Math.min(books.length - offset, capacity);
+        page.sections.push({ label, start, end, columns, rows, side, fixed: books.length > capacity });
+        page.remaining -= used;
+        page.end = end;
+        start = end;
+      }
+    }
+    return pages;
+  }
 
   // Measure the clear opening between rails. Derive the outer width from
   // integer openings too, so fractional grid tracks cannot change the ratio.
-  function plan(count, width, mode, { columns, rows, panel = rail, side, touch = false } = {}) {
+  function plan(count, width, mode, options = {}) {
+    let { columns, rows, side } = options;
+    const { panel = rail, touch = false, fixed = false, availableHeight = Infinity } = options;
     if (!count) return { width: 0, columns: 0, rows: 0, panel: 0, height: 0, bayWidth: 0 };
     // Narrow, scrolling phone layouts can drop a column. Expanded Android
     // uses the explicit columns and row budget from pages(), even in portrait.
-    columns ??= width >= 390 ? maxColumns : width >= 280 && count > 12 ? 2 : 1;
-    columns = clamp(columns, 1, count);
+    if (!options.android && !touch && columns == null) {
+      const fit = desktopGrid(count, width, availableHeight);
+      columns = fit.columns;
+      rows = fit.rows;
+      side = fit.side;
+    }
+    columns ??= width >= 390 ? androidColumns : width >= 280 && count > 12 ? 2 : 1;
+    if (!fixed) columns = clamp(columns, 1, count);
     const available = Math.floor((width - (columns + 1) * panel) / columns);
     const bayWidth = Math.max(1, Math.min(available, side ?? (count === 1 ? 208 : 240)));
     const perBay = touch ? 4.5 : count <= 54 ? 5 : mode === 'mixed' ? 7 : 8;
@@ -28,19 +79,19 @@ const libraryShelves = (() => {
     for (const [label, books] of groups) {
       if (!books.length) continue;
       const overhead = rail + (label ? 36 : 0);
-      const { bayWidth: side } = plan(maxColumns, width, 'mixed', {
-        columns: maxColumns, side: Math.min(192, Math.floor(availableHeight - overhead - rail)),
+      const { bayWidth: side } = plan(androidColumns, width, 'mixed', {
+        columns: androidColumns, side: Math.min(192, Math.floor(availableHeight - overhead - rail)),
       });
       const rowHeight = side + rail;
       const fit = Math.max(1, Math.floor((availableHeight - overhead) / rowHeight));
-      const capacity = fit * maxColumns * 4;
+      const capacity = fit * androidColumns * 4;
       // Spread the remainder over the first pages, even when only a
       // single row fits above the keyboard.
       const pageCount = Math.ceil(books.length / capacity);
       const size = Math.floor(books.length / pageCount);
       for (let index = 0; index < pageCount; index++) {
         const count = size + (index < books.length % pageCount ? 1 : 0);
-        const columns = Math.min(maxColumns, count);
+        const columns = Math.min(androidColumns, count);
         // Use the spare row on a balanced page to leave room for jackets.
         const rows = Math.min(fit, Math.ceil(count / (columns * 3.4)));
         const used = overhead + rows * rowHeight;
@@ -86,7 +137,10 @@ const libraryShelves = (() => {
     if (!books.length) return [];
     const { columns, rows, height, bayWidth } = plan(books.length, shelfWidth, mode, options);
     const mixed = mode === 'mixed';
-    const bays = columns * rows;
+    const slots = columns * rows;
+    // Leave the unused end of a sparse final page empty. One remaining
+    // volume must not expand to a new cabinet or create duplicate cards.
+    const bays = options?.fixed && books.length < slots * 4 ? Math.ceil(books.length / 5) : slots;
     const sculptureBay = options?.sculpture && mixed && rows >= 2 && bays >= 6 ? columns + Math.floor(columns / 2) : -1;
     const dense = books.length / bays > 5;
     const edge = Math.max(3, Math.floor(bayWidth * 0.05));
@@ -141,7 +195,10 @@ const libraryShelves = (() => {
       const total = thickness.reduce((a, b) => a + b, 0);
       // The jacket can give up some space to a thick volume. A sparse bay
       // retains its empty space instead of stretching the books to fill it.
-      const jacket = showCover ? clamp(room - total, room * 0.42, height * 0.52 + 3) : 0;
+      // An active book can fall into a denser bay after weighting. Reserve
+      // at least eight pixels per adjacent spine on desktop before sizing it.
+      const jacketMin = options?.touch ? room * 0.42 : Math.min(room * 0.42, Math.max(16, room - (size - 1) * 8));
+      const jacket = showCover ? clamp(room - total, jacketMin, height * 0.52 + 3) : 0;
       const free = room - jacket;
       const lean = !reserved && !bookend && !showCover && !stack && size > 2 && seed % 5 < 2
         ? clamp(free - total, 0, height * 0.13) : 0;
@@ -181,7 +238,8 @@ const libraryShelves = (() => {
       if (sculpture) sculpture.center += inset;
       result.push({ items, edge: inset, height, stack, sculpture, bookend });
     }
+    while (result.length < slots) result.push({ items: [], edge, height, stack: false });
     return result;
   }
-  return { plan, layout, pages };
+  return { plan, layout, pages, desktopPages };
 })();

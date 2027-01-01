@@ -52,6 +52,8 @@ const diaryLibrary = (() => {
   const controls = menu.parentElement;
   const compact = matchMedia('(max-width: 940px)');
   const bottomBar = matchMedia('(max-width: 740px), (max-width: 940px) and (orientation: portrait)');
+  const desktop = !android && (document.body.classList.contains('windows-client') ||
+    document.body.classList.contains('macos-client') || !matchMedia('(pointer: coarse)').matches);
   const expanded = () => android && document.body.classList.contains('phone-expanded');
   const isCompact = () => !expanded() && compact.matches;
   const hasBottomBar = () => !expanded() && bottomBar.matches;
@@ -704,7 +706,7 @@ const diaryLibrary = (() => {
 
   function arrangeCabinet(group) {
     const {books,cabinet,frame,cards,plan:before} = group;
-    const sizing = group.sizing || {touch:matchMedia('(pointer: coarse)').matches,sculpture:!!frame};
+    const sizing = group.sizing || {android,touch:matchMedia('(pointer: coarse)').matches,sculpture:!!frame};
     const plan = libraryShelves.plan(books.length,shelfWidth,view,sizing);
     group.plan = plan;
     const {width,columns,panel,bayWidth,height} = plan;
@@ -790,12 +792,21 @@ const diaryLibrary = (() => {
   pageNav.hidden = true;
   grid.after(pageNav);
 
+  // On desktop the grid is the remaining space after the header, selection,
+  // status and footer. Resizing the grid must not depend on its book count.
+  function availableHeight() {
+    return spread?.desktop ? grid.clientHeight : main.clientHeight;
+  }
   function paginate() {
-    // 46px top (including the cat), 12px bottom, and 52px only if paging.
-    const height = shelfHeight - 58 - (selected ? 40 : 0) - (refreshStatus.textContent ? 36 : 0);
-    const measure = available => libraryShelves.pages(spread.groups,shelfWidth,available);
-    spread.pages = measure(height);
-    if (spread.pages.length > 1) spread.pages = measure(height - 52);
+    if (spread.desktop) {
+      spread.pages = libraryShelves.desktopPages(spread.groups,shelfWidth,shelfHeight);
+    } else {
+      // 46px top (including the cat), 12px bottom, and 52px only if paging.
+      const height = shelfHeight - 58 - (selected ? 40 : 0) - (refreshStatus.textContent ? 36 : 0);
+      const measure = available => libraryShelves.pages(spread.groups,shelfWidth,available);
+      spread.pages = measure(height);
+      if (spread.pages.length > 1) spread.pages = measure(height - 52);
+    }
     const index = spread.entries.findIndex(({book})=>book.id === (previewId || activeBooks[0]?.id));
     showPage(spread.pages.findIndex(page=>index < page.end));
   }
@@ -803,18 +814,33 @@ const diaryLibrary = (() => {
     const page = spread.pages[index];
     if (!page) return;
     browser.stop();
-    librarySpines.disconnect();
-    cabinets.length = 0;
+    // Reuse the desktop frame and the original book buttons across resizes.
+    // Only replace the rows if the geometry or page contents changed.
+    const reuse = spread.desktop && cabinets.length === 1 && !page.sections[0].label;
+    if (!reuse) {
+      librarySpines.disconnect();
+      cabinets.length = 0;
+    }
     spread.current = index;
     const content = document.createDocumentFragment();
     for (const section of page.sections) {
-      const {label,start,end,columns,rows,side} = section;
+      const {label,start,end,...dimensions} = section;
       if (label) content.append(element('h3',label,'lib-group-heading'));
       const entries = spread.entries.slice(start,end);
-      const sizing = {columns,rows,side,touch:true,sculpture:!label};
-      content.append(makeCabinet(entries.map(e=>e.book),entries.map(e=>e.open.parentElement),!!label,sizing));
+      const sizing = {...dimensions,touch:!spread.desktop,sculpture:!label};
+      const books = entries.map(e=>e.book);
+      const cards = entries.map(e=>e.open.parentElement);
+      if (reuse) {
+        const group = cabinets[0];
+        if (group.cards[0] !== cards[0] || group.cards.length !== cards.length) {
+          librarySpines.disconnect();
+          group.plan = group.rows = null;
+        }
+        Object.assign(group,{books,cards,sizing});
+        arrangeCabinet(group);
+      } else content.append(makeCabinet(books,cards,!!label,sizing));
     }
-    surface.replaceChildren(content);
+    if (!reuse) surface.replaceChildren(content);
     main.scrollTop = 0;
     pageNav.hidden = spread.pages.length < 2;
     pageBack.disabled = index === 0;
@@ -834,6 +860,16 @@ const diaryLibrary = (() => {
     while (next < page.end && spread.entries[next].dim) next++;
     browser.choose(next < page.end ? next : page.start);
   }
+  shelf.addEventListener('keydown',event=>{
+    if (!spread?.desktop || pageNav.hidden || event.defaultPrevented || event.isComposing ||
+        event.altKey || event.metaKey || event.ctrlKey || event.shiftKey ||
+        event.target.closest('input,select,textarea,#libraryMenu')) return;
+    if (event.key !== 'PageUp' && event.key !== 'PageDown') return;
+    event.preventDefault();
+    const onGrid = grid.contains(event.target);
+    turnPage(event.key === 'PageUp' ? -1 : 1);
+    if (onGrid) grid.querySelector('[aria-current=true]')?.focus({preventScroll:true});
+  });
   let swipeStart = null;
   grid.addEventListener('touchstart',event=>{
     swipeStart = spread && spread.pages.length > 1 && event.touches.length === 1 ? event.touches[0] : null;
@@ -866,14 +902,14 @@ const diaryLibrary = (() => {
   let anchorY = 0;
   const resize = new ResizeObserver(() => {
     if (!shelf.open || !surface.isConnected) return;
-    const width = grid.clientWidth, height = main.clientHeight;
+    const width = grid.clientWidth, height = availableHeight();
     if (!width || !height || (width === shelfWidth && height === shelfHeight)) {
       if (resizeTimer) resetResize();
       return;
     }
     // Rotation and the Android keyboard usually arrive as a single large
     // jump. Fit the visible page before paint instead of clipping its footer.
-    if (spread && Math.max(Math.abs(width-shelfWidth),Math.abs(height-shelfHeight)) >= 32) {
+    if (spread && !spread.desktop && Math.max(Math.abs(width-shelfWidth),Math.abs(height-shelfHeight)) >= 32) {
       commit();
       return;
     }
@@ -882,7 +918,8 @@ const diaryLibrary = (() => {
       anchorY = main.scrollTop;
       grid.classList.add('lib-sizing');
     }
-    const scale = Math.min(1.2,width / Math.max(1,shelfWidth));
+    const scale = Math.min(1.2,width / Math.max(1,shelfWidth),
+      spread?.desktop ? height / Math.max(1,shelfHeight) : Infinity);
     const left = (width - shelfWidth * scale) / 2;
     surface.style.transform = 'translate3d('+left+'px,'+(anchorY * (1-scale))+'px,0) scale('+scale+')';
     // A busy frame can outlast the delay. Let ResizeObserver see any queued
@@ -895,7 +932,7 @@ const diaryLibrary = (() => {
     },100);
 
     function commit() {
-      if (width !== grid.clientWidth || height !== main.clientHeight) return;
+      if (width !== grid.clientWidth || height !== availableHeight()) return;
       resetResize();
       if (!shelf.open || !surface.isConnected) return;
       shelfWidth = width;
@@ -911,6 +948,7 @@ const diaryLibrary = (() => {
   resize.observe(main);
   shelf.addEventListener('close', () => {
     if (shelf.open) return;
+    shelf.classList.remove('lib-desktop-shelf');
     resetResize();
     spread = swipeStart = null;
     pageNav.hidden = true;
@@ -1062,7 +1100,8 @@ const diaryLibrary = (() => {
     }
 
     const content = document.createDocumentFragment();
-    const paged = physical && expanded() && groups.size > 0;
+    const paged = physical && (desktop || expanded()) && groups.size > 0;
+    shelf.classList.toggle('lib-desktop-shelf',desktop && paged);
     for (const [group,books] of groups) {
       if (groupBy && !paged) content.append(element('h3',group,'lib-group-heading'));
       if (!physical) {
@@ -1073,10 +1112,6 @@ const diaryLibrary = (() => {
         const cards = books.map(bookCard);
         if (!paged) content.append(makeCabinet(books,cards,!!groupBy));
       }
-    }
-    if (paged) {
-      spread = {groups,entries};
-      paginate();
     }
     if (selected) {
       const visible = new Set(entries.map(({book})=>book.id));
@@ -1093,6 +1128,12 @@ const diaryLibrary = (() => {
       if (collection.size) blank.append(button('清除筛选',()=>filterByState('',true)));
       else if (editable) blank.append(element('p','添加第一本书，或将封面、EPUB 拖到这里。'));
       content.append(blank);
+    }
+    if (paged) {
+      spread = {groups,entries,desktop};
+      shelfWidth = grid.clientWidth;
+      shelfHeight = availableHeight();
+      paginate();
     }
     if (entries.length) {
       sizeSurface();

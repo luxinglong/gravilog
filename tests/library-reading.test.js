@@ -144,9 +144,9 @@ test('the cabinet scales down to the filtered result and has no filler bays', ()
   const books = Array.from({ length: 184 }, (_, id) => ({ id, title: '第' + id + '本' }));
   books[40].state = '在读';
   const space = { availableHeight: 718 };
-  expect(shelves.plan(books.length, 670, 'mixed', space)).toMatchObject({ columns: 3, rows: 9 });
+  expect(shelves.plan(books.length, 670, 'mixed', space)).toMatchObject({ columns: 5, rows: 6 });
   const bays = shelves.layout(books, 670, 'mixed', space);
-  expect(bays).toHaveLength(27);
+  expect(bays).toHaveLength(30);
   expect(bays.some((bay) => bay.stack)).toBe(true);
   expect(bays.flatMap((bay) => bay.items).find((item) => item.book === books[40]).cover).toBe(true);
   const one = shelves.plan(1, 670, 'mixed', space);
@@ -160,7 +160,7 @@ test('David shares a bay with upright books on both sides without changing the r
   const books = Array.from({ length: 184 }, (_, id) => ({ id, title: '第' + id + '册' }));
   books[60].state = '在读';
   for (const [width, touch, position] of [
-    [670, false, 4],
+    [670, false, 7],
     [351, true, 3],
     [291, true, 3],
     [256, true, 1],
@@ -337,5 +337,53 @@ test('expanded pages use three square openings and fit the complete collection i
       }
     }
     expect(placed).toEqual(books.map(book => book.id));
+  }
+});
+
+test('desktop pages keep the same footprint even if the final page has a single book', () => {
+  for (const [width, height, columns, rows] of [[360, 722, 3, 6], [648, 600, 5, 5], [638, 722, 5, 6], [900, 540, 7, 4]]) {
+    const capacity = columns * rows * 8;
+    const books = Array.from({ length: 2 * capacity + 1 }, (_, id) => ({
+      id, title: '藏书' + id, pageCount: id % 2 ? 720 : 100, state: id === capacity ? '在读' : '想读',
+    }));
+    const pages = shelves.desktopPages(new Map([[null, books]]), width, height);
+    expect(pages.map(page => page.end - page.start)).toEqual([capacity, capacity, 1]);
+    const seen = [];
+    for (const page of pages) {
+      const section = page.sections[0];
+      expect(section).toMatchObject({ columns, rows, side: pages[0].sections[0].side });
+      const subset = books.slice(page.start, page.end);
+      const plan = shelves.plan(subset.length, width, 'mixed', section);
+      expect(plan.width).toBeLessThanOrEqual(width);
+      expect(plan.panel + rows * (plan.height + plan.panel)).toBeLessThanOrEqual(height);
+      const bays = shelves.layout(subset, width, 'mixed', { ...section, sculpture: true });
+      expect(bays).toHaveLength(columns * rows);
+      for (const item of bays.flatMap(bay => bay.items)) {
+        seen.push(item.book.id);
+        if (item.book.state === '在读') expect(item.cover).toBe(true);
+        expect(item.width).toBeGreaterThanOrEqual(8);
+      }
+    }
+    expect(seen).toEqual(books.map(book => book.id));
+  }
+});
+
+test('desktop grouped shelves budget each heading and do not split or lose books on resize', () => {
+  const groups = new Map([['A', Array(1)], ['B', Array(8)], ['C', Array(437)], ['D', Array(27)]]);
+  for (const [width, height] of [[305, 320], [485, 535], [640, 710], [800, 580], [970, 900]]) {
+    let cursor = 0;
+    for (const page of shelves.desktopPages(groups, width, height)) {
+      let used = 0;
+      expect(page.start).toBe(cursor);
+      for (const section of page.sections) {
+        expect(section.start).toBe(cursor);
+        expect(section.end).toBeGreaterThan(cursor);
+        used += 36 + 2 + section.rows * (section.side + 2);
+        cursor = section.end;
+      }
+      expect(page.end).toBe(cursor);
+      expect(used).toBeLessThanOrEqual(height);
+    }
+    expect(cursor).toBe(473);
   }
 });

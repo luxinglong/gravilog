@@ -679,3 +679,27 @@ body:has(> #library[open]) > .main {content-visibility:hidden}
   @keyframes lib-appear {from {opacity:0} to {opacity:1}}
   .lib-copy .lib-book-title,.lib-copy .lib-author {animation:lib-appear .14s ease-out}
 }
+
+
+/* The desktop bookcase owns the remaining space in the window. Reserve the
+   footer even on page one, so adding a page never changes the row budget. */
+#library.lib-desktop-shelf main {overflow:clip}
+#library.lib-desktop-shelf .lib-wrap {height:100%;grid-template-rows:minmax(0,1fr)}
+#library.lib-desktop-shelf .lib-collection {
+  display:flex;flex-direction:column;min-height:0;flex:1;height:100%;position:relative;
+  padding:max(36px,var(--lib-top)) 0 max(56px,var(--lib-top));
+}
+.lib-desktop-shelf .lib-collection > :is(small,button) {align-self:flex-start;flex:none}
+.lib-desktop-shelf #libraryGrid {flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center}
+.lib-desktop-shelf .lib-surface {flex:none;transform-origin:left center}
+.lib-desktop-shelf .lib-group-heading {height:36px;line-height:36px;margin:0}
+.lib-desktop-shelf .lib-pages {
+  position:absolute;inset:auto 0 0;display:flex;align-items:center;justify-content:center;
+  height:max(56px,var(--lib-top));gap:12px;
+}
+.lib-desktop-shelf #libraryGrid.lib-single + .lib-pages {display:none}
+.lib-desktop-shelf .lib-pages span {color:var(--lib-sub);font-size:13px;font-variant-numeric:tabular-nums;letter-spacing:.04em}
+#library.lib-desktop-shelf .lib-pages button {display:grid;place-items:center;width:40px;height:36px;border-radius:50%}
+.lib-desktop-shelf .lib-pages button:disabled {opacity:.3}
+.lib-desktop-shelf .lib-pages .lib-icon {width:18px;height:18px}
+#library.lib-desktop-shelf .lib-pages button:hover:not(:disabled) {background:var(--lib-hover)}
