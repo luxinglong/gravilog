@@ -40,6 +40,10 @@ test.skipIf(!fs.existsSync(chrome))('desktop shelf and footer fit the same windo
     const checkFigures = () => figures.evaluateAll(images => Promise.all(images.map(async img => {
       await img.decode();
       const bounds = img.getBoundingClientRect();
+      const tier = img.parentElement.getBoundingClientRect();
+      if (bounds.top < tier.top - .5 || Math.abs(bounds.bottom - tier.bottom) > .5) {
+        throw new Error('Sculpture must fit in the bay and sit on its shelf');
+      }
       const books = [...img.parentElement.querySelectorAll('.lib-card')].map(b => b.getBoundingClientRect());
       return [
         img.getAttribute('src'), img.decoding, getComputedStyle(img).filter,
@@ -49,7 +53,7 @@ test.skipIf(!fs.existsSync(chrome))('desktop shelf and footer fit the same windo
     })));
     const expected = [
       ['./src/assets/shelf-david.webp', 'async', 'none', 2, 'right'],
-      ['./src/assets/shelf-damo.webp', 'async', 'none', 2, 'left'],
+      ['./src/assets/shelf-damo.webp?v=met-63176', 'async', 'none', 2, 'left'],
     ];
     expect(await checkFigures()).toEqual(expected);
     const measure = () => page.evaluate(() => {

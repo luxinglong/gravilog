@@ -257,7 +257,8 @@ const libraryShelves = (() => {
         const left = bay.kind === 'david';
         inset = left ? opening : margin;
         const center = left ? opening * .49 : bayWidth - opening * .51;
-        const width = Math.min(opening * .98, bayWidth * (left ? .64 : 640 / 1070));
+        // Bound the whole image, including its baked-in contact shadow, by the bay height.
+        const width = Math.min(opening * .98, bayWidth * (left ? 448 / 700 : 400 / 669));
         sculpture = { kind: bay.kind, center, width };
       }
       const onLeft = bookend?.shape === 'wedge';

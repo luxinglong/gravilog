@@ -741,8 +741,8 @@ const diaryLibrary = (() => {
           const statue = element('img','','lib-sculpture');
           statue.decoding = 'async';
           statue.draggable = false;
-          statue.alt = kind === 'david' ? '米开朗基罗《大卫》大理石胸像' : '德化窑白釉达摩像，故宫博物院藏';
-          statue.src = './src/assets/shelf-' + kind + '.webp';
+          statue.alt = kind === 'david' ? '米开朗基罗《大卫》大理石胸像' : '明晚期德化窑白瓷达摩坐像，大都会艺术博物馆藏（63.176）';
+          statue.src = kind === 'david' ? './src/assets/shelf-david.webp' : './src/assets/shelf-damo.webp?v=met-63176';
           tier.append(statue);
         }
       }

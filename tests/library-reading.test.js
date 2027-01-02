@@ -175,6 +175,8 @@ test('the two figures face opposite pairs of books without changing their order'
       expect(items[0].center + items[0].width / 2).toBeCloseTo(items[1].center - items[1].width / 2);
       expect(sculpture.center - sculpture.width / 2).toBeGreaterThanOrEqual(-0.01);
       expect(sculpture.center + sculpture.width / 2).toBeLessThanOrEqual(plan.bayWidth + 0.01);
+      const height = sculpture.width * (sculpture.kind === 'david' ? 700 / 448 : 669 / 400);
+      expect(height).toBeLessThanOrEqual(plan.height + 0.01);
       for (const item of items) {
         expect(item.stack).toBe(false);
         expect(item.tilt).toBe(0);

@@ -868,12 +868,12 @@ test('the packaged Android cabinet displays both sculptures offline without chan
     await img.decode();
     return img.currentSrc;
   })).toBe(origin + 'src/assets/shelf-david.webp');
-  const damo = page.getByAltText('德化窑白釉达摩像，故宫博物院藏');
+  const damo = page.getByAltText('明晚期德化窑白瓷达摩坐像，大都会艺术博物馆藏（63.176）');
   await expect(damo).toBeVisible();
   expect(await damo.evaluate(async img => {
     await img.decode();
     return img.currentSrc;
-  })).toBe(origin + 'src/assets/shelf-damo.webp');
+  })).toBe(origin + 'src/assets/shelf-damo.webp?v=met-63176');
   await expect(page.locator('#libraryGrid .lib-open')).toHaveCount(48);
   await page.locator('#libraryMenuToggle').tap();
   await expect(page.locator('#libraryMenu')).toBeVisible();

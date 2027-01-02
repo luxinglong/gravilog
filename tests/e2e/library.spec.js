@@ -225,7 +225,8 @@ async function openFullShelf(page) {
 async function expectSharedSculpture(bay, kind = 'david') {
   const image = bay.locator('.lib-sculpture');
   await expect(image).toBeVisible();
-  await expect(image).toHaveAttribute('src', './src/assets/shelf-' + kind + '.webp');
+  const asset = kind === 'david' ? 'shelf-david.webp' : 'shelf-damo.webp?v=met-63176';
+  await expect(image).toHaveAttribute('src', './src/assets/' + asset);
   await image.evaluate(img => img.decode());
   const bounds = await bay.boundingBox();
   const statue = await image.boundingBox();
